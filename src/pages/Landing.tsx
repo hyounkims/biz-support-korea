@@ -14,6 +14,7 @@ import {
   SALES_BANDS,
   VERDICT_STYLE,
 } from "../domain/constants";
+import ModeToggle from "../components/ModeToggle";
 
 export default function Landing() {
   const navigate = useNavigate();
@@ -50,6 +51,9 @@ export default function Landing() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:py-12">
+      <div className="mb-6 flex justify-end">
+        <ModeToggle />
+      </div>
       <header className="mb-10 text-center">
         <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">
           AI 소상공인 금융지원 의사결정 체험
@@ -149,14 +153,6 @@ export default function Landing() {
         </form>
       </section>
 
-      <footer className="mt-10 text-center">
-        <button
-          onClick={() => navigate("/staff")}
-          className="text-sm text-slate-400 underline underline-offset-2 hover:text-slate-600"
-        >
-          담당자용 화면 보기 (시연)
-        </button>
-      </footer>
     </div>
   );
 }

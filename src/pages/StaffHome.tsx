@@ -1,17 +1,19 @@
 /**
  * 운영 홈 — 검토 큐 (PROJECT_DESIGN §7.2-3).
- * 지표 카드 / 자동처리 비율 바(목표 70%+) / 검토 대기 큐 테이블(기준선 근접순).
+ * 상단바 → 지표 카드 4개 → 처리 현황 3색 스택 바 + 범례 → 검토 큐 테이블(필터·CSV export).
  * 시연용 정적 데이터.
  */
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AUTO_PROCESS_RATE, staticStaffAdapter } from "../adapters/staff";
 import type { CaseResult } from "../domain/types";
+import ModeToggle from "../components/ModeToggle";
 
 export default function StaffHome() {
   const navigate = useNavigate();
   const [queue, setQueue] = useState<CaseResult[]>([]);
   const [loading, setLoading] = useState(true);
+  const [keyword, setKeyword] = useState("");
 
   useEffect(() => {
     staticStaffAdapter.getReviewQueue().then((q) => {
@@ -31,17 +33,65 @@ export default function StaffHome() {
     return { total, waiting, autoApproved, autoRejected, ratio };
   }, [queue]);
 
+  const filtered = useMemo(() => {
+    const k = keyword.trim();
+    if (!k) return queue;
+    return queue.filter(
+      (c) =>
+        c.industryName.includes(k) ||
+        c.lookupId.includes(k) ||
+        c.maskedName.includes(k),
+    );
+  }, [queue, keyword]);
+
+  function exportCsv() {
+    const header = [
+      "신청번호",
+      "신청자",
+      "업종",
+      "신청금액(만원)",
+      "예측PD(%)",
+      "허용기준선(%)",
+      "등급",
+      "판정",
+    ];
+    const rows = filtered.map((c) => [
+      c.lookupId,
+      c.maskedName,
+      c.industryName,
+      c.amountManwon,
+      c.pdPct.toFixed(2),
+      c.thresholdPct.toFixed(1),
+      c.grade,
+      c.verdict,
+    ]);
+    const csv = [header, ...rows]
+      .map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(","))
+      .join("\r\n");
+    // UTF-8 BOM — Excel 한글 깨짐 방지
+    const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "review-queue.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-xl font-bold text-slate-900">운영 홈 · 검토 큐</h1>
-        <button
-          onClick={() => navigate("/")}
-          className="text-sm text-slate-400 hover:text-slate-600"
-        >
-          체험 화면으로
-        </button>
-      </div>
+    <div className="mx-auto max-w-5xl px-4 py-6">
+      {/* 상단바 */}
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+        <div>
+          <h1 className="text-xl font-bold text-slate-900">
+            소상공인 금융지원 심사 운영
+          </h1>
+          <p className="text-xs text-slate-400">
+            2026-07-20 · 심사지원부 · 담당자 홍길동 (시연용 표기)
+          </p>
+        </div>
+        <ModeToggle />
+      </header>
 
       {loading ? (
         <p className="text-slate-400">불러오는 중…</p>
@@ -55,26 +105,24 @@ export default function StaffHome() {
             <Metric label="검토 대기" value={metrics.waiting} tone="warn" />
           </div>
 
-          {/* 자동처리 비율 바 */}
+          {/* 자동심사 처리 현황 — 3색 스택 바 + 범례 */}
           <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
             <div className="mb-2 flex items-center justify-between text-sm">
-              <span className="font-semibold text-slate-800">자동처리 비율</span>
+              <span className="font-semibold text-slate-800">자동심사 처리 현황</span>
               <span className="tabular-nums text-slate-600">
-                {(metrics.ratio * 100).toFixed(1)}%{" "}
-                <span className="text-xs text-slate-400">(목표 70%+)</span>
+                자동처리 비율 {(metrics.ratio * 100).toFixed(1)}%{" "}
+                <span className="text-xs text-slate-400">(목표 70% 이상)</span>
               </span>
             </div>
-            <div className="relative h-3 w-full overflow-hidden rounded bg-slate-100">
-              <div
-                className="h-full rounded bg-emerald-500"
-                style={{ width: `${metrics.ratio * 100}%` }}
-              />
-              {/* 목표선 70% */}
-              <div
-                className="absolute top-0 h-full w-0.5 bg-slate-900"
-                style={{ left: "70%" }}
-                title="목표 70%"
-              />
+            <div className="flex h-4 w-full overflow-hidden rounded bg-slate-100">
+              <Seg value={metrics.autoApproved} total={metrics.total} className="bg-emerald-500" />
+              <Seg value={metrics.autoRejected} total={metrics.total} className="bg-rose-500" />
+              <Seg value={metrics.waiting} total={metrics.total} className="bg-amber-400" />
+            </div>
+            <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-500">
+              <Legend color="bg-emerald-500" label="자동 승인" value={metrics.autoApproved} total={metrics.total} />
+              <Legend color="bg-rose-500" label="자동 거절" value={metrics.autoRejected} total={metrics.total} />
+              <Legend color="bg-amber-400" label="검토 대기" value={metrics.waiting} total={metrics.total} />
             </div>
             <p className="mt-2 text-xs text-slate-400">
               시연용 집계 — 검토대기 큐 규모와 근사 스코어링 자동처리율(89.5%)로 산출
@@ -83,27 +131,44 @@ export default function StaffHome() {
 
           {/* 검토 대기 큐 테이블 */}
           <section className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-100 px-5 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-5 py-3">
               <h2 className="text-sm font-semibold text-slate-800">
                 검토 대기 큐{" "}
-                <span className="text-slate-400">({queue.length}건, 기준선 근접순)</span>
+                <span className="text-slate-400">
+                  ({filtered.length}건, 기준선 근접순)
+                </span>
               </h2>
+              <div className="flex items-center gap-2">
+                <input
+                  type="search"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                  placeholder="업종·신청번호·신청자 필터"
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none"
+                />
+                <button
+                  onClick={exportCsv}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                >
+                  CSV 내보내기
+                </button>
+              </div>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-slate-50 text-left text-xs text-slate-500">
                   <tr>
-                    <th className="px-4 py-2.5 font-medium">조회번호</th>
+                    <th className="px-4 py-2.5 font-medium">신청번호</th>
+                    <th className="px-4 py-2.5 font-medium">신청자</th>
                     <th className="px-4 py-2.5 font-medium">업종</th>
-                    <th className="px-4 py-2.5 font-medium">신청금액</th>
+                    <th className="px-4 py-2.5 font-medium">금액</th>
+                    <th className="px-4 py-2.5 text-right font-medium">예측PD</th>
                     <th className="px-4 py-2.5 font-medium">등급</th>
-                    <th className="px-4 py-2.5 text-right font-medium">
-                      위험도 / 기준선
-                    </th>
+                    <th className="px-4 py-2.5 font-medium">상태</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {queue.map((c) => (
+                  {filtered.map((c) => (
                     <tr
                       key={c.lookupId}
                       onClick={() => navigate(`/staff/${c.lookupId}`)}
@@ -112,17 +177,23 @@ export default function StaffHome() {
                       <td className="px-4 py-3 font-mono text-xs text-slate-500">
                         {c.lookupId}
                       </td>
+                      <td className="px-4 py-3 text-slate-700">{c.maskedName}</td>
                       <td className="px-4 py-3 text-slate-700">{c.industryName}</td>
                       <td className="px-4 py-3 tabular-nums text-slate-700">
                         {c.amountManwon.toLocaleString()}만원
                       </td>
+                      <td className="px-4 py-3 text-right tabular-nums text-slate-600">
+                        {c.pdPct.toFixed(2)}%
+                      </td>
                       <td className="px-4 py-3">
-                        <span className="rounded bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-700">
+                        <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
                           {c.grade}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right tabular-nums text-slate-600">
-                        {c.pdPct.toFixed(2)}% / {c.thresholdPct.toFixed(1)}%
+                      <td className="px-4 py-3">
+                        <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-700">
+                          검토 대기
+                        </span>
                       </td>
                     </tr>
                   ))}
@@ -160,5 +231,38 @@ function Metric({
         {value.toLocaleString()}
       </p>
     </div>
+  );
+}
+
+function Seg({
+  value,
+  total,
+  className,
+}: {
+  value: number;
+  total: number;
+  className: string;
+}) {
+  const pct = total > 0 ? (value / total) * 100 : 0;
+  return <div className={`h-full ${className}`} style={{ width: `${pct}%` }} />;
+}
+
+function Legend({
+  color,
+  label,
+  value,
+  total,
+}: {
+  color: string;
+  label: string;
+  value: number;
+  total: number;
+}) {
+  const pct = total > 0 ? (value / total) * 100 : 0;
+  return (
+    <span className="flex items-center gap-1.5">
+      <span className={`h-2.5 w-2.5 rounded-full ${color}`} />
+      {label} {pct.toFixed(1)}%
+    </span>
   );
 }
