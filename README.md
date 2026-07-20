@@ -47,11 +47,41 @@ npm run dev      # http://localhost:5173
 npm run build    # tsc + vite build → dist/
 ```
 
-## 정적 데이터 재생성
+## 데이터 갱신 → 배포 워크플로
+
+새 심사 결과(`client_results.csv`)가 나오면 아래 순서로 배포한다.
+화면·어댑터는 서빙 스키마가 동일한 한 **무변경**(설계 §8) — 손댈 것은 "CSV → JSON 재추출 → 커밋"뿐이다.
+
+### 🙋 직접 해야 하는 일 (로컬)
 
 ```bash
-python scripts/extract.py   # ../data/client_results.csv → public/data/*.json
+# 1) 새 CSV를 final_package/data/ 에 교체
+#    client_results.csv + loan_raw.csv 둘 다 필요 (extract.py가 둘 다 읽음)
+
+# 2) 정적 JSON 3종 재생성 → public/data/{cases,match-index,staff-demo}.json
+npm run extract
+
+# 3) 커밋 & 푸시
+git add public/data && git commit -m "data: refresh" && git push
 ```
+
+### ⚙️ 자동으로 되는 일 (push 이후)
+
+- `master` push → Vercel이 감지해 `npm run build`(tsc + vite) → **프로덕션 자동 배포**
+- PR 생성 → **프리뷰 URL 자동 생성**
+
+> **`extract.py`는 자동 실행되지 않는다.** Vercel 빌드 환경엔 Python·pandas가 없고
+> 원본 CSV도 리포에 없다(설계상 `data/`는 webapp 밖). 따라서 재추출은 **커밋 전 로컬 단계**다.
+> `prebuild`로 묶어 Vercel에서 돌리는 방식은 불가능.
+
+### 최초 1회 준비 (extract 실행 환경)
+
+```bash
+python -m pip install pandas numpy   # extract.py 의존성
+```
+
+경로는 스크립트 위치 기준 상대경로라 어느 디렉토리에서 실행해도 동작한다
+(입력 `../../data/`, 출력 `../public/data/`).
 
 ## 확장 (설계 §3)
 
