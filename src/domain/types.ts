@@ -1,0 +1,79 @@
+/**
+ * 도메인 타입 — 화면 계층이 의존하는 유일한 계약.
+ * 데이터가 정적 JSON(L1), Supabase(L2), 스코어링 API(L1.5) 어디서 오든
+ * 이 형태로 변환되어 화면에 전달된다.
+ */
+
+export type Verdict = "자동승인" | "담당자검토" | "자동거절";
+
+export type Grade = "A" | "B" | "C" | "D1" | "D2" | "E";
+
+export const GRADE_ORDER: Grade[] = ["A", "B", "C", "D1", "D2", "E"];
+
+/** 판정 사유 1건 — 텍스트와 PD 영향(pp) */
+export interface Reason {
+  text: string;
+  /** 양수 = 위험 증가 요인, 음수 = 위험 감소(긍정) 요인 */
+  impactPp: number;
+}
+
+/** 결과 객체 — client_results 1행에 대응 */
+export interface CaseResult {
+  /** 무작위 조회번호 (개인정보 아님) */
+  lookupId: string;
+  maskedName: string;
+  industryName: string;
+  region: string;
+  fundType: string;
+  appliedDate: string;      // YYYY-MM-DD
+  amountManwon: number;
+
+  pdPct: number;            // 예측 부도확률 (%)
+  grade: Grade;
+  thresholdPct: number;     // 허용 부실률 기준선 (%)
+  verdict: Verdict;
+
+  reasons: Reason[];        // 항상 1~3건, 영향 절대값 내림차순
+  noticeText: string;       // 신청자 안내문 (판정별 템플릿)
+
+  /** L2에서 채워짐: 담당자 확정/이의제기 상태. L1에서는 항상 undefined */
+  status?: CaseStatus;
+}
+
+/** 대표 사례 카드 (체험 시작 화면) */
+export interface CuratedCase {
+  result: CaseResult;
+  /** 카드에 표시할 한 줄 스토리 */
+  storyLine: string;
+}
+
+/** 유사매칭 입력 — 체험자가 고르는 4개 조건 */
+export interface MatchQuery {
+  industryGroup: string;    // 업종 그룹 키
+  bizAgeBand: string;       // 업력 구간 키
+  salesBand: string;        // 연매출 구간 키
+  amountBand: string;       // 신청금액 구간 키
+}
+
+/** ---------- 확장용 (L1에서는 스텁이 사용) ---------- */
+
+/** L2: 상태 머신. 자동판정 이후의 후속 상태 */
+export type CaseStatus =
+  | { kind: "auto" }                                   // 자동판정 그대로
+  | { kind: "appealed"; appealedAt: string }           // 이의제기 접수됨
+  | { kind: "reviewed"; finalVerdict: "승인" | "거절"; reviewedAt: string };
+
+/** L2: 이의제기 요청 */
+export interface AppealRequest {
+  lookupId: string;
+  reasonText: string;
+}
+
+/** L1.5: 즉시 스코어링 요청 — AWS API 계약 (프론트는 호출부만 보유) */
+export interface ScoringRequest {
+  industryGroup: string;
+  bizAgeBand: string;
+  salesBand: string;
+  amountBand: string;
+  fundType?: string;
+}

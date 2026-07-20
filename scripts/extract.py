@@ -1,0 +1,116 @@
+"""빌드 타임 추출: client_results.csv -> 정적 JSON 3종
+배포 전 1회 실행. 원본 CSV는 배포물에 포함되지 않는다.
+[v2] 원천이 4테이블 분리 구조에서 실데이터 형식(44열 플랫, loan_raw.csv)으로 교체됨.
+     서빙 스키마(client_results.csv)는 v1과 동일하여 화면·어댑터는 무변경.
+"""
+import json
+import numpy as np
+import pandas as pd
+
+SYNTH = "/home/claude/synth2/"
+OUT = "/home/claude/webapp/public/data/"
+
+INDUSTRY_GROUPS = {
+    "food":     ("음식점업", ["10796", "10802", "10611"]),
+    "retail":   ("소매업", ["47111", "47221"]),
+    "wholesale":("도매업", ["46419"]),
+    "beauty":   ("미용·개인서비스", ["96112", "75121"]),
+    "manuf":    ("제조업", ["10712", "25992"]),
+    "constr":   ("건설·운송업", ["42101", "49301"]),
+    "it":       ("IT·전문서비스", ["62012", "71531", "68111"]),
+    "edu":      ("교육·보건·여가", ["85501", "86902", "91121"]),
+}
+BIZ_AGE_BANDS = {"lt1": (0, 1), "y1_3": (1, 3), "y3_7": (3, 7), "ge7": (7, 100)}
+SALES_BANDS = {"lt5k": (0, 5000), "k5_15": (5000, 15000), "k15_30": (15000, 30000), "ge30": (30000, 10**9)}
+AMOUNT_BANDS = {"lt2k": (0, 2000), "k2_4": (2000, 4000), "ge4k": (4000, 10**9)}
+
+def band_of(v, bands):
+    for k, (lo, hi) in bands.items():
+        if lo <= v < hi:
+            return k
+    return list(bands)[-1]
+
+res = pd.read_csv(SYNTH + "client_results.csv")
+raw = pd.read_csv(SYNTH + "loan_raw.csv")
+raw["대출일_dt"] = pd.to_datetime(raw["대출실행일"], format="%Y%m")
+raw["개업일_dt"] = pd.to_datetime(raw["개업일자"], format="%Y%m")
+raw["업력년"] = (raw["대출일_dt"] - raw["개업일_dt"]).dt.days / 365.25
+sales_cols = ["매출액(실행연도Y-3년)", "매출액(실행연도Y-2년)", "매출액(실행연도Y-1년)"]
+raw["평균매출_만원"] = raw[sales_cols].mean(axis=1) / 10000
+
+df = res.merge(raw[["대출계좌번호", "업력년", "평균매출_만원"]],
+               left_on="대출ID", right_on="대출계좌번호", how="left")
+
+code2group = {c: g for g, (_, codes) in INDUSTRY_GROUPS.items() for c in codes}
+df["ig"] = df["업종코드"].astype(str).map(code2group)
+df["ab"] = df["업력년"].apply(lambda v: band_of(v, BIZ_AGE_BANDS))
+df["sb"] = df["평균매출_만원"].fillna(8000).apply(lambda v: band_of(v, SALES_BANDS))
+df["mb"] = (df["신청금액_원"] / 10000).apply(lambda v: band_of(v, AMOUNT_BANDS))
+
+def to_result(r):
+    reasons = []
+    for k in (1, 2, 3):
+        t, v = r[f"사유{k}"], r[f"사유{k}_영향_pp"]
+        if isinstance(t, str) and t.strip():
+            reasons.append({"text": t, "impactPp": round(float(v), 2)})
+    ymd = str(r["신청일"])
+    date_iso = f"{ymd[:4]}-{ymd[4:6]}-01"
+    return {
+        "lookupId": r["조회번호"], "maskedName": r["신청자명_마스킹"], "industryName": r["업종명"],
+        "region": r["사업장소재지"], "fundType": r["자금유형"], "appliedDate": date_iso,
+        "amountManwon": int(round(r["신청금액_원"] / 10000)), "pdPct": float(r["예측부도확률_pct"]),
+        "grade": r["위험등급"], "thresholdPct": float(r["허용부실률기준_pct"]), "verdict": r["자동판정"],
+        "reasons": reasons, "noticeText": r["신청자_안내문"],
+    }
+
+def pick(cond, sort_key=None, asc=True):
+    sub = df[cond]
+    if sort_key is not None:
+        if isinstance(sort_key, str):
+            sub = sub.sort_values(sort_key, ascending=asc)
+        else:
+            sub = sub.assign(_k=sort_key.loc[sub.index]).sort_values("_k", ascending=asc)
+    return sub.iloc[0]
+
+c1_cond = ((df["자동판정"] == "자동승인") & df["사유1"].str.contains("성실상환") & (df["기여도_신용점수_pp"] > 0))
+mask_food = df["업종코드"].astype(str).str.startswith("107")
+c1 = pick(c1_cond & mask_food if (c1_cond & mask_food).any() else c1_cond, "예측부도확률_pct")
+c2 = pick((df["자동판정"] == "자동거절") & df["사유1"].str.contains("매출 변동성|월매출") & (df["기여도_신용점수_pp"] < 0),
+          "예측부도확률_pct", asc=False)
+c3 = pick((df["자동판정"] == "자동승인") & (df["위험등급"] == "A") & (df["업종코드"].astype(str) == "96112"),
+          "예측부도확률_pct")
+c4 = pick((df["자동판정"] == "담당자검토"), (df["예측부도확률_pct"] - df["허용부실률기준_pct"]).abs())
+c5 = pick((df["자동판정"] == "자동승인") & (df["기여도_씬파일러보정_pp"] > 0), "예측부도확률_pct")
+c6 = pick((df["자동판정"] == "자동거절") & df["사유1"].str.contains("연체"), "예측부도확률_pct", asc=False)
+
+stories = [
+    "신용점수는 낮지만 정책자금 성실상환 이력이 긍정 반영되어 승인된 사례",
+    "신용점수는 좋지만 매출 변동성 급증이 위험 신호로 잡혀 거절된 사례",
+    "안정적인 매출과 충분한 업력으로 자동 승인된 사례",
+    "판정 경계 구간에 해당해 담당자 검토로 연결된 사례",
+    "금융 이력이 부족한 초기 사업자도 평가 가능했던 사례",
+    "반복 연체 이력과 높은 상환 부담이 겹쳐 자동 거절된 사례",
+]
+cases = [{"result": to_result(r), "storyLine": s} for r, s in zip([c1, c2, c3, c4, c5, c6], stories)]
+
+index = {}
+for (ig, ab, sb, mb), g in df.groupby(["ig", "ab", "sb", "mb"]):
+    if pd.isna(ig):
+        continue
+    rep = g.iloc[(g["예측부도확률_pct"] - g["예측부도확률_pct"].median()).abs().argmin()]
+    index[f"{ig}|{ab}|{sb}|{mb}"] = to_result(rep)
+
+rev = df[df["자동판정"] == "담당자검토"].copy()
+rev["gap"] = (rev["예측부도확률_pct"] - rev["허용부실률기준_pct"]).abs()
+staff = [to_result(r) for _, r in rev.nsmallest(30, "gap").iterrows()]
+
+import os
+os.makedirs(OUT, exist_ok=True)
+for name, obj in [("cases.json", cases), ("match-index.json", index), ("staff-demo.json", staff)]:
+    with open(OUT + name, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
+    print(f"{name}: {os.path.getsize(OUT + name)/1024:.0f} KB",
+          f"({len(obj)}건)" if not isinstance(obj, dict) else f"({len(obj)}버킷)")
+
+total = len(INDUSTRY_GROUPS) * len(BIZ_AGE_BANDS) * len(SALES_BANDS) * len(AMOUNT_BANDS)
+print(f"버킷 커버리지: {len(index)}/{total} ({len(index)/total*100:.0f}%)")

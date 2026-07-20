@@ -1,11 +1,17 @@
+@import 'tailwindcss';
+
 :root {
-  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
-  line-height: 1.5;
   color-scheme: light;
 }
 
+html,
 body {
   margin: 0;
+  font-family: 'Pretendard', system-ui, -apple-system, 'Segoe UI', Roboto,
+    'Malgun Gothic', sans-serif;
+  background: #f8fafc;
+  color: #0f172a;
+  -webkit-font-smoothing: antialiased;
 }
 
 #root {
