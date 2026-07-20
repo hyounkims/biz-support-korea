@@ -8,6 +8,7 @@ import { useNavigate } from "react-router-dom";
 import { AUTO_PROCESS_RATE, staticStaffAdapter } from "../adapters/staff";
 import type { CaseResult } from "../domain/types";
 import ModeToggle from "../components/ModeToggle";
+import StaffTabs from "../components/StaffTabs";
 
 export default function StaffHome() {
   const navigate = useNavigate();
@@ -90,7 +91,10 @@ export default function StaffHome() {
             2026-07-20 · 심사지원부 · 담당자 홍길동 (시연용 표기)
           </p>
         </div>
-        <ModeToggle />
+        <div className="flex items-center gap-2">
+          <StaffTabs />
+          <ModeToggle />
+        </div>
       </header>
 
       {loading ? (

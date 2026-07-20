@@ -43,8 +43,10 @@ raw["업력년"] = (raw["대출일_dt"] - raw["개업일_dt"]).dt.days / 365.25
 sales_cols = ["매출액(실행연도Y-3년)", "매출액(실행연도Y-2년)", "매출액(실행연도Y-1년)"]
 raw["평균매출_만원"] = raw[sales_cols].mean(axis=1) / 10000
 
-df = res.merge(raw[["대출계좌번호", "업력년", "평균매출_만원"]],
+df = res.merge(raw[["대출계좌번호", "업력년", "평균매출_만원", "사고여부"]],
                left_on="대출ID", right_on="대출계좌번호", how="left")
+# 실측 부실 라벨(calibration용): 사고여부 == 'Y'
+df["부실"] = (df["사고여부"] == "Y").astype(int)
 
 code2group = {c: g for g, (_, codes) in INDUSTRY_GROUPS.items() for c in codes}
 df["ig"] = df["업종코드"].astype(str).map(code2group)
@@ -109,8 +111,58 @@ rev = df[df["자동판정"] == "담당자검토"].copy()
 rev["gap"] = (rev["예측부도확률_pct"] - rev["허용부실률기준_pct"]).abs()
 staff = [to_result(r) for _, r in rev.nsmallest(30, "gap").iterrows()]
 
+# ---- stats.json : 모니터링 통계 (담당자 화면 §7.2-6, 정적 집계) ----
+# 원천 4만여 건을 브라우저에 내리지 않고, 집계 수치만 추출한다 (설계 §4.5).
+GRADE_ORDER = ["A", "B", "C", "D1", "D2", "E"]
+VERDICT_ORDER = ["자동승인", "담당자검토", "자동거절"]
+n = len(df)
+
+verdict_dist = [
+    {"verdict": v, "count": int((df["자동판정"] == v).sum()),
+     "pct": round(float((df["자동판정"] == v).mean()) * 100, 1)}
+    for v in VERDICT_ORDER
+]
+grade_dist = [
+    {"grade": g, "count": int((df["위험등급"] == g).sum())}
+    for g in GRADE_ORDER
+]
+auto_rate = round(float(df["자동판정"].isin(["자동승인", "자동거절"]).mean()) * 100, 1)
+
+# 등급별 예측 PD 평균 vs 실측 부실률 (calibration)
+calibration = []
+for g in GRADE_ORDER:
+    sub = df[df["위험등급"] == g]
+    if len(sub) == 0:
+        continue
+    calibration.append({
+        "grade": g,
+        "predPd": round(float(sub["예측부도확률_pct"].mean()), 2),
+        "actualPd": round(float(sub["부실"].mean()) * 100, 2),
+        "count": int(len(sub)),
+    })
+
+# 월별 자동처리 비중 추이 (신청일 YYYYMM 기준)
+df["월"] = df["신청일"].astype(str).str.slice(0, 6)
+trend = []
+for m, g in sorted(df.groupby("월")):
+    trend.append({
+        "month": f"{m[:4]}-{m[4:6]}",
+        "autoRate": round(float(g["자동판정"].isin(["자동승인", "자동거절"]).mean()) * 100, 1),
+        "count": int(len(g)),
+    })
+
+stats = {
+    "total": int(n),
+    "autoProcessRate": auto_rate,
+    "verdictDist": verdict_dist,
+    "gradeDist": grade_dist,
+    "calibration": calibration,
+    "trend": trend,
+}
+
 os.makedirs(OUT, exist_ok=True)
-for name, obj in [("cases.json", cases), ("match-index.json", index), ("staff-demo.json", staff)]:
+for name, obj in [("cases.json", cases), ("match-index.json", index),
+                  ("staff-demo.json", staff), ("stats.json", stats)]:
     with open(OUT + name, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
     print(f"{name}: {os.path.getsize(OUT + name)/1024:.0f} KB",
