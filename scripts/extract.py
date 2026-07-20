@@ -4,11 +4,16 @@
      서빙 스키마(client_results.csv)는 v1과 동일하여 화면·어댑터는 무변경.
 """
 import json
+import os
 import numpy as np
 import pandas as pd
 
-SYNTH = "/home/claude/synth2/"
-OUT = "/home/claude/webapp/public/data/"
+# 스크립트 위치 기준 경로 — 어느 디렉토리에서 실행해도 동작한다.
+#   입력 CSV: final_package/data/        (webapp 밖, 설계 §4.5/§10)
+#   출력 JSON: biz-support-korea/public/data/
+_HERE = os.path.dirname(os.path.abspath(__file__))
+SYNTH = os.path.join(_HERE, "..", "..", "data") + os.sep
+OUT = os.path.join(_HERE, "..", "public", "data") + os.sep
 
 INDUSTRY_GROUPS = {
     "food":     ("음식점업", ["10796", "10802", "10611"]),
@@ -104,7 +109,6 @@ rev = df[df["자동판정"] == "담당자검토"].copy()
 rev["gap"] = (rev["예측부도확률_pct"] - rev["허용부실률기준_pct"]).abs()
 staff = [to_result(r) for _, r in rev.nsmallest(30, "gap").iterrows()]
 
-import os
 os.makedirs(OUT, exist_ok=True)
 for name, obj in [("cases.json", cases), ("match-index.json", index), ("staff-demo.json", staff)]:
     with open(OUT + name, "w", encoding="utf-8") as f:

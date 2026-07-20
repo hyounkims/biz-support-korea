@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "extract": "python scripts/extract.py",
     "lint": "oxlint",
     "preview": "vite preview"
   },

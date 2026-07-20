@@ -25,3 +25,5 @@ dist-ssr
 
 # 로컬 비밀 파일
 .supabase-db-password.txt
+
+.vercel
