@@ -188,19 +188,35 @@ function TrendChart({ trend }: { trend: Stats["trend"] }) {
 function GradeBars({ gradeDist }: { gradeDist: Stats["gradeDist"] }) {
   const max = Math.max(...gradeDist.map((g) => g.count), 1);
   return (
-    <div className="flex h-40 items-end gap-3">
-      {gradeDist.map((g) => (
-        <div key={g.grade} className="flex flex-1 flex-col items-center gap-1">
-          <span className="text-[11px] tabular-nums text-slate-500">
-            {g.count.toLocaleString()}
-          </span>
+    <div>
+      {/* 막대 영역 — 열마다 h-full 로 확정 높이 체인 유지 (%높이 계산용) */}
+      <div className="flex h-40 items-end gap-3">
+        {gradeDist.map((g) => (
           <div
-            className={`w-full rounded-t ${GRADE_COLOR[g.grade]}`}
-            style={{ height: `${(g.count / max) * 100}%` }}
-          />
-          <span className="text-xs font-medium text-slate-600">{g.grade}</span>
-        </div>
-      ))}
+            key={g.grade}
+            className="flex h-full flex-1 flex-col justify-end items-center gap-1"
+          >
+            <span className="text-[11px] tabular-nums text-slate-500">
+              {g.count.toLocaleString()}
+            </span>
+            <div
+              className={`w-full rounded-t ${GRADE_COLOR[g.grade]}`}
+              style={{ height: `${(g.count / max) * 85}%` }}
+            />
+          </div>
+        ))}
+      </div>
+      {/* 축 라벨 */}
+      <div className="mt-1 flex gap-3">
+        {gradeDist.map((g) => (
+          <div
+            key={g.grade}
+            className="flex-1 text-center text-xs font-medium text-slate-600"
+          >
+            {g.grade}
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -211,12 +227,23 @@ function Calibration({ points }: { points: Stats["calibration"] }) {
     <div>
       <div className="flex h-48 items-end gap-4">
         {points.map((p) => (
-          <div key={p.grade} className="flex flex-1 flex-col items-center gap-1">
-            <div className="flex h-full w-full items-end justify-center gap-1">
-              <Bar value={p.predPd} max={max} className="bg-slate-400" />
-              <Bar value={p.actualPd} max={max} className="bg-indigo-500" />
-            </div>
-            <span className="text-xs font-medium text-slate-600">{p.grade}</span>
+          <div
+            key={p.grade}
+            className="flex h-full flex-1 items-end justify-center gap-1"
+          >
+            <Bar value={p.predPd} max={max} className="bg-slate-400" />
+            <Bar value={p.actualPd} max={max} className="bg-indigo-500" />
+          </div>
+        ))}
+      </div>
+      {/* 축 라벨 */}
+      <div className="mt-1 flex gap-4">
+        {points.map((p) => (
+          <div
+            key={p.grade}
+            className="flex-1 text-center text-xs font-medium text-slate-600"
+          >
+            {p.grade}
           </div>
         ))}
       </div>
@@ -248,7 +275,7 @@ function Bar({
       </span>
       <div
         className={`w-full rounded-t ${className}`}
-        style={{ height: `${(value / max) * 100}%` }}
+        style={{ height: `${(value / max) * 85}%` }}
       />
     </div>
   );
