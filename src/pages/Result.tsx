@@ -5,7 +5,7 @@
  */
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { staticLookupAdapter } from "../adapters/lookup";
+import { resolveCase } from "../adapters/resolve";
 import { stubStateAdapter } from "../adapters/state";
 import type { CaseResult } from "../domain/types";
 import { VERDICT_STYLE } from "../domain/constants";
@@ -16,7 +16,9 @@ export default function Result() {
   const { lookupId } = useParams<{ lookupId: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const matched = (location.state as { matched?: boolean } | null)?.matched ?? false;
+  const navState = location.state as { matched?: boolean; applied?: boolean } | null;
+  const matched = navState?.matched ?? false;
+  const applied = navState?.applied ?? false;
 
   const [result, setResult] = useState<CaseResult | null>(null);
   const [loading, setLoading] = useState(true);
@@ -24,7 +26,7 @@ export default function Result() {
 
   useEffect(() => {
     if (!lookupId) return;
-    staticLookupAdapter.getByLookupId(lookupId).then((r) => {
+    resolveCase(lookupId).then((r) => {
       setResult(r);
       setLoading(false);
     });
@@ -69,6 +71,14 @@ export default function Result() {
         <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-700">
           귀하의 실제 결과가 아닌 <strong>유사 사례</strong>입니다. 입력 조건과 가장
           비슷한 사례의 판정을 보여드립니다.
+        </div>
+      )}
+
+      {applied && result && (
+        <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+          신규 신청이 접수되었습니다. 조회번호{" "}
+          <strong className="font-mono">{result.lookupId}</strong> 로 언제든 이
+          결과를 다시 확인할 수 있습니다. (체험용 가상 심사입니다)
         </div>
       )}
 

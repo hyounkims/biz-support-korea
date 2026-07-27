@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { staticLookupAdapter } from "../adapters/lookup";
+import { submitApplication } from "../adapters/applications";
 import type { CuratedCase, MatchQuery } from "../domain/types";
 import {
   AMOUNT_BANDS,
@@ -28,6 +29,7 @@ export default function Landing() {
     amountBand: AMOUNT_BANDS[0].key,
   });
   const [matchError, setMatchError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     staticLookupAdapter.getCuratedCases().then((c) => {
@@ -47,6 +49,19 @@ export default function Landing() {
       return;
     }
     navigate(`/result/${result.lookupId}`, { state: { matched: true } });
+  }
+
+  async function handleApply() {
+    setMatchError(null);
+    setSubmitting(true);
+    try {
+      const result = await submitApplication(query);
+      navigate(`/result/${result.lookupId}`, { state: { applied: true } });
+    } catch (err) {
+      setMatchError(err instanceof Error ? err.message : "신청 접수에 실패했습니다.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -141,15 +156,33 @@ export default function Landing() {
             <p className="text-sm text-rose-600">{matchError}</p>
           )}
 
-          <button
-            type="submit"
-            className="w-full rounded-lg bg-slate-900 px-4 py-3 font-semibold text-white transition hover:bg-slate-700"
-          >
-            유사 사례로 결과 보기
-          </button>
-          <p className="text-center text-xs text-slate-400">
-            입력하신 정보는 저장되지 않습니다.
-          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full rounded-lg border border-slate-900 bg-white px-4 py-3 font-semibold text-slate-900 transition hover:bg-slate-100 disabled:opacity-50"
+              >
+                유사 사례로 결과 보기
+              </button>
+              <p className="mt-1.5 text-center text-xs text-slate-400">
+                입력하신 정보는 저장되지 않습니다.
+              </p>
+            </div>
+            <div>
+              <button
+                type="button"
+                onClick={handleApply}
+                disabled={submitting}
+                className="w-full rounded-lg bg-slate-900 px-4 py-3 font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50"
+              >
+                {submitting ? "심사 중…" : "이 조건으로 신규 신청"}
+              </button>
+              <p className="mt-1.5 text-center text-xs text-slate-400">
+                체험용으로 조건과 결과가 저장되며, 조회번호로 재조회할 수 있습니다.
+              </p>
+            </div>
+          </div>
         </form>
       </section>
 
