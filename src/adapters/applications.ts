@@ -31,3 +31,28 @@ export async function getApplication(lookupId: string): Promise<CaseResult | nul
   if (error || !data) return null;
   return data.result as CaseResult;
 }
+
+export interface ApplicationRow {
+  lookupId: string;
+  result: CaseResult;
+  inputQuery: ScoringRequest;
+  createdAt: string;
+}
+
+/**
+ * 담당자용 신규 신청 큐 — 접수 최신순.
+ * RLS select 정책이 `using (true)`라 anon 키로 전체 조회가 허용된다(설계 §4.5).
+ */
+export async function getApplicationQueue(): Promise<ApplicationRow[]> {
+  const { data, error } = await supabase
+    .from("new_applications")
+    .select("lookup_id, result, input_query, created_at")
+    .order("created_at", { ascending: false });
+  if (error || !data) return [];
+  return data.map((r) => ({
+    lookupId: r.lookup_id,
+    result: r.result as CaseResult,
+    inputQuery: r.input_query as ScoringRequest,
+    createdAt: r.created_at,
+  }));
+}

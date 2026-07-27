@@ -5,6 +5,8 @@ import Result from "./pages/Result";
 import StaffHome from "./pages/StaffHome";
 import StaffDetail from "./pages/StaffDetail";
 import StaffStats from "./pages/StaffStats";
+import StaffNewApplications from "./pages/StaffNewApplications";
+import StaffNewApplicationDetail from "./pages/StaffNewApplicationDetail";
 
 export default function App() {
   return (
@@ -15,6 +17,8 @@ export default function App() {
         <Route path="/result/:lookupId" element={<Result />} />
         <Route path="/staff" element={<StaffHome />} />
         <Route path="/staff/stats" element={<StaffStats />} />
+        <Route path="/staff/new" element={<StaffNewApplications />} />
+        <Route path="/staff/new/:lookupId" element={<StaffNewApplicationDetail />} />
         <Route path="/staff/:lookupId" element={<StaffDetail />} />
       </Routes>
     </BrowserRouter>
