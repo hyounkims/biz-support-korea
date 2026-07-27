@@ -11,7 +11,10 @@ import type { CuratedCase, MatchQuery } from "../domain/types";
 import {
   AMOUNT_BANDS,
   BIZ_AGE_BANDS,
+  FUND_TYPES,
   INDUSTRY_GROUPS,
+  INDUSTRY_NAMES_BY_GROUP,
+  REGIONS,
   SALES_BANDS,
   VERDICT_STYLE,
 } from "../domain/constants";
@@ -30,6 +33,13 @@ export default function Landing() {
   });
   const [matchError, setMatchError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  // 표시용 입력 필드 (스코어링 피처 아님 — 결과 화면·저장에 그대로 반영)
+  const [industryName, setIndustryName] = useState(
+    INDUSTRY_NAMES_BY_GROUP[INDUSTRY_GROUPS[0].key][0],
+  );
+  const [region, setRegion] = useState(REGIONS[0]);
+  const [fundType, setFundType] = useState(FUND_TYPES[0]);
 
   useEffect(() => {
     staticLookupAdapter.getCuratedCases().then((c) => {
@@ -55,7 +65,12 @@ export default function Landing() {
     setMatchError(null);
     setSubmitting(true);
     try {
-      const result = await submitApplication(query);
+      const result = await submitApplication({
+        ...query,
+        industryName,
+        region,
+        fundType,
+      });
       navigate(`/result/${result.lookupId}`, { state: { applied: true } });
     } catch (err) {
       setMatchError(err instanceof Error ? err.message : "신청 접수에 실패했습니다.");
@@ -119,10 +134,11 @@ export default function Landing() {
       {/* 경로 B: 조건 입력 폼 */}
       <section className="rounded-xl border border-slate-200 bg-white p-6">
         <h2 className="mb-1 text-lg font-semibold text-slate-800">
-          내 조건으로 유사 사례 보기
+          내 조건으로 체험하기
         </h2>
         <p className="mb-5 text-sm text-slate-500">
-          4가지 조건을 선택하면 가장 유사한 사례의 판정 결과를 보여드립니다.
+          조건을 선택해 유사 사례를 조회하거나, 신규 신청으로 즉석 심사 결과를 받아볼 수
+          있습니다. (유사 사례 매칭은 업종·업력·연매출·희망 금액 4개 조건 기준)
         </p>
         <form onSubmit={handleMatch} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -130,7 +146,19 @@ export default function Landing() {
               label="업종"
               value={query.industryGroup}
               options={INDUSTRY_GROUPS}
-              onChange={(v) => setQuery((q) => ({ ...q, industryGroup: v }))}
+              onChange={(v) => {
+                setQuery((q) => ({ ...q, industryGroup: v }));
+                setIndustryName(INDUSTRY_NAMES_BY_GROUP[v][0]);
+              }}
+            />
+            <Select
+              label="세부 업종"
+              value={industryName}
+              options={INDUSTRY_NAMES_BY_GROUP[query.industryGroup].map((n) => ({
+                key: n,
+                label: n,
+              }))}
+              onChange={setIndustryName}
             />
             <Select
               label="업력"
@@ -149,6 +177,18 @@ export default function Landing() {
               value={query.amountBand}
               options={AMOUNT_BANDS}
               onChange={(v) => setQuery((q) => ({ ...q, amountBand: v }))}
+            />
+            <Select
+              label="사업장 소재지"
+              value={region}
+              options={REGIONS.map((r) => ({ key: r, label: r }))}
+              onChange={setRegion}
+            />
+            <Select
+              label="정책자금 유형"
+              value={fundType}
+              options={FUND_TYPES.map((f) => ({ key: f, label: f }))}
+              onChange={setFundType}
             />
           </div>
 

@@ -76,4 +76,7 @@ export interface ScoringRequest {
   salesBand: string;
   amountBand: string;
   fundType?: string;
+  /** 표시용 입력 필드 — 스코어링 피처가 아니라 결과 화면·저장에 그대로 반영된다 */
+  industryName?: string;
+  region?: string;
 }

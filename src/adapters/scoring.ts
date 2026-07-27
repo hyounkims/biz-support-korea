@@ -46,6 +46,10 @@ export const bucketScoringAdapter: ScoringAdapter = {
       maskedName: "신규신청",
       appliedDate: today,
       amountManwon: AMOUNT_REPRESENTATIVE[req.amountBand] ?? base.amountManwon,
+      // 신청자가 직접 입력한 표시 필드 — 버킷 대표값 대신 입력값을 우선 사용
+      industryName: req.industryName ?? base.industryName,
+      region: req.region ?? base.region,
+      fundType: req.fundType ?? base.fundType,
     };
   },
 };
