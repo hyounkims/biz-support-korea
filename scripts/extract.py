@@ -15,15 +15,21 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 SYNTH = os.path.join(_HERE, "..", "..", "data") + os.sep
 OUT = os.path.join(_HERE, "..", "public", "data") + os.sep
 
-INDUSTRY_GROUPS = {
-    "food":     ("음식점업", ["10796", "10802", "10611"]),
-    "retail":   ("소매업", ["47111", "47221"]),
-    "wholesale":("도매업", ["46419"]),
-    "beauty":   ("미용·개인서비스", ["96112", "75121"]),
-    "manuf":    ("제조업", ["10712", "25992"]),
-    "constr":   ("건설·운송업", ["42101", "49301"]),
-    "it":       ("IT·전문서비스", ["62012", "71531", "68111"]),
-    "edu":      ("교육·보건·여가", ["85501", "86902", "91121"]),
+# 실데이터는 표준산업분류코드(5자리, KSIC)가 1000개 이상이라 개별 코드 나열 대신
+# 상위 2자리(중분류) 단위로 8개 그룹에 매핑한다. serving_table2.py의 DIV_RISK와 계열을 맞출 것.
+# 농업/광업/공공행정 등 8개 그룹 밖 분류(전체의 약 1.6%)는 매칭에서 제외된다.
+DIV2GROUP = {
+    "10":"manuf","11":"manuf","13":"manuf","14":"manuf","15":"manuf","16":"manuf","17":"manuf",
+    "18":"manuf","19":"manuf","20":"manuf","21":"manuf","22":"manuf","23":"manuf","24":"manuf",
+    "25":"manuf","26":"manuf","27":"manuf","28":"manuf","29":"manuf","30":"manuf","31":"manuf",
+    "32":"manuf","33":"manuf","34":"manuf",
+    "41":"constr","42":"constr","49":"constr","50":"constr","52":"constr",
+    "45":"wholesale","46":"wholesale",
+    "47":"retail",
+    "55":"food","56":"food",
+    "58":"it","59":"it","60":"it","61":"it","62":"it","63":"it","68":"it","70":"it","71":"it","72":"it","73":"it","76":"it",
+    "74":"beauty","75":"beauty","95":"beauty","96":"beauty",
+    "85":"edu","86":"edu","87":"edu","90":"edu","91":"edu",
 }
 BIZ_AGE_BANDS = {"lt1": (0, 1), "y1_3": (1, 3), "y3_7": (3, 7), "ge7": (7, 100)}
 SALES_BANDS = {"lt5k": (0, 5000), "k5_15": (5000, 15000), "k15_30": (15000, 30000), "ge30": (30000, 10**9)}
@@ -48,8 +54,7 @@ df = res.merge(raw[["대출계좌번호", "업력년", "평균매출_만원", "�
 # 실측 부실 라벨(calibration용): 사고여부 == 'Y'
 df["부실"] = (df["사고여부"] == "Y").astype(int)
 
-code2group = {c: g for g, (_, codes) in INDUSTRY_GROUPS.items() for c in codes}
-df["ig"] = df["업종코드"].astype(str).map(code2group)
+df["ig"] = df["업종코드"].astype(str).str.zfill(5).str[:2].map(DIV2GROUP)
 df["ab"] = df["업력년"].apply(lambda v: band_of(v, BIZ_AGE_BANDS))
 df["sb"] = df["평균매출_만원"].fillna(8000).apply(lambda v: band_of(v, SALES_BANDS))
 df["mb"] = (df["신청금액_원"] / 10000).apply(lambda v: band_of(v, AMOUNT_BANDS))
@@ -80,11 +85,16 @@ def pick(cond, sort_key=None, asc=True):
     return sub.iloc[0]
 
 c1_cond = ((df["자동판정"] == "자동승인") & df["사유1"].str.contains("성실상환") & (df["기여도_신용점수_pp"] > 0))
-mask_food = df["업종코드"].astype(str).str.startswith("107")
+mask_food = df["ig"] == "food"
 c1 = pick(c1_cond & mask_food if (c1_cond & mask_food).any() else c1_cond, "예측부도확률_pct")
-c2 = pick((df["자동판정"] == "자동거절") & df["사유1"].str.contains("매출 변동성|월매출") & (df["기여도_신용점수_pp"] < 0),
+vol_in_top3 = (
+    df["사유1"].str.contains("매출 변동성|월매출", na=False)
+    | df["사유2"].str.contains("매출 변동성|월매출", na=False)
+    | df["사유3"].str.contains("매출 변동성|월매출", na=False)
+)
+c2 = pick((df["자동판정"] == "자동거절") & vol_in_top3 & (df["기여도_신용점수_pp"] <= 0),
           "예측부도확률_pct", asc=False)
-c3 = pick((df["자동판정"] == "자동승인") & (df["위험등급"] == "A") & (df["업종코드"].astype(str) == "96112"),
+c3 = pick((df["자동판정"] == "자동승인") & (df["위험등급"] == "A") & (df["ig"] == "beauty"),
           "예측부도확률_pct")
 c4 = pick((df["자동판정"] == "담당자검토"), (df["예측부도확률_pct"] - df["허용부실률기준_pct"]).abs())
 c5 = pick((df["자동판정"] == "자동승인") & (df["기여도_씬파일러보정_pp"] > 0), "예측부도확률_pct")
@@ -168,5 +178,5 @@ for name, obj in [("cases.json", cases), ("match-index.json", index),
     print(f"{name}: {os.path.getsize(OUT + name)/1024:.0f} KB",
           f"({len(obj)}건)" if not isinstance(obj, dict) else f"({len(obj)}버킷)")
 
-total = len(INDUSTRY_GROUPS) * len(BIZ_AGE_BANDS) * len(SALES_BANDS) * len(AMOUNT_BANDS)
+total = len(set(DIV2GROUP.values())) * len(BIZ_AGE_BANDS) * len(SALES_BANDS) * len(AMOUNT_BANDS)
 print(f"버킷 커버리지: {len(index)}/{total} ({len(index)/total*100:.0f}%)")
