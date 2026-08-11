@@ -14,6 +14,7 @@ import {
 } from "../domain/constants";
 import ReasonBars from "../components/ReasonBars";
 import RiskSpectrum from "../components/RiskSpectrum";
+import { surnameOnly } from "../lib/mask";
 
 function bandLabel(options: { key: string; label: string }[], key?: string) {
   return options.find((o) => o.key === key)?.label ?? key ?? "-";
@@ -118,7 +119,7 @@ export default function StaffNewApplicationDetail() {
 
       {/* 신청정보 요약 */}
       <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
-        <Field label="신청자" value={c.maskedName} />
+        <Field label="신청자" value={surnameOnly(c.maskedName)} />
         <Field label="업종" value={c.industryName} />
         <Field label="소재지" value={c.region} />
         <Field label="자금유형" value={c.fundType} />

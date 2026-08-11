@@ -11,13 +11,13 @@ import type { CaseResult } from "../domain/types";
 import { VERDICT_STYLE } from "../domain/constants";
 import RiskSpectrum from "../components/RiskSpectrum";
 import ReasonBars from "../components/ReasonBars";
+import { surnameOnly } from "../lib/mask";
 
 export default function Result() {
   const { lookupId } = useParams<{ lookupId: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const navState = location.state as { matched?: boolean; applied?: boolean } | null;
-  const matched = navState?.matched ?? false;
+  const navState = location.state as { applied?: boolean } | null;
   const applied = navState?.applied ?? false;
 
   const [result, setResult] = useState<CaseResult | null>(null);
@@ -115,13 +115,6 @@ export default function Result() {
         ← 처음으로
       </button>
 
-      {matched && (
-        <div className="mb-4 rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-700">
-          귀하의 실제 결과가 아닌 <strong>유사 사례</strong>입니다. 입력 조건과 가장
-          비슷한 사례의 판정을 보여드립니다.
-        </div>
-      )}
-
       {applied && result && (
         <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
           신규 신청이 접수되었습니다. 조회번호{" "}
@@ -145,7 +138,7 @@ export default function Result() {
 
       {/* 신청 정보 요약 */}
       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
-        <Field label="신청자" value={result.maskedName} />
+        <Field label="신청자" value={surnameOnly(result.maskedName)} />
         <Field label="업종" value={result.industryName} />
         <Field label="소재지" value={result.region} />
         <Field label="자금유형" value={result.fundType} />

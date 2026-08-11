@@ -58,7 +58,7 @@ export default function Landing() {
       );
       return;
     }
-    navigate(`/result/${result.lookupId}`, { state: { matched: true } });
+    navigate("/match", { state: { result } });
   }
 
   async function handleApply() {

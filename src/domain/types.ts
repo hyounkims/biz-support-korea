@@ -55,6 +55,24 @@ export interface MatchQuery {
   amountBand: string;       // 신청금액 구간 키
 }
 
+/**
+ * 유사 사례 조회 결과 — 개별 사례 1건이 아니라 해당 조건 버킷의 집계 통계다.
+ * 원천 데이터가 전부 승인·실행된 대출이라(생존자 편향), 대표 1건을 보여주면
+ * "이 조건은 항상 좋게 나온다"는 착시가 생긴다. 그래서 표본수·실제부실률을
+ * 그대로 보여주고, 등급/판정은 그 실제부실률로부터 사후에 매긴다.
+ */
+export interface GroupMatchResult {
+  query: MatchQuery;
+  sampleSize: number;            // 이 조건과 일치하는 승인 사례 수
+  actualDefaultRatePct: number;  // 그중 실제 부실률(%)
+  predPdPct: number;             // 참고용 평균 예측부도확률(%)
+  grade: Grade;
+  thresholdPct: number;
+  verdict: Verdict;
+  reasons: Reason[];             // 버킷 평균 기여도 기준 top3
+  noticeText: string;
+}
+
 /** ---------- 확장용 (L1에서는 스텁이 사용) ---------- */
 
 /** L2: 상태 머신. 자동판정 이후의 후속 상태 */

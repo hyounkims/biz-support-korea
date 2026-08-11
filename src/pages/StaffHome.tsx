@@ -9,6 +9,7 @@ import { AUTO_PROCESS_RATE, staticStaffAdapter } from "../adapters/staff";
 import type { CaseResult } from "../domain/types";
 import ModeToggle from "../components/ModeToggle";
 import StaffTabs from "../components/StaffTabs";
+import { surnameOnly } from "../lib/mask";
 
 export default function StaffHome() {
   const navigate = useNavigate();
@@ -181,7 +182,7 @@ export default function StaffHome() {
                       <td className="px-4 py-3 font-mono text-xs text-slate-500">
                         {c.lookupId}
                       </td>
-                      <td className="px-4 py-3 text-slate-700">{c.maskedName}</td>
+                      <td className="px-4 py-3 text-slate-700">{surnameOnly(c.maskedName)}</td>
                       <td className="px-4 py-3 text-slate-700">{c.industryName}</td>
                       <td className="px-4 py-3 tabular-nums text-slate-700">
                         {c.amountManwon.toLocaleString()}만원

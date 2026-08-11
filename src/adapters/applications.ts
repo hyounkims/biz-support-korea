@@ -2,13 +2,13 @@
  * 신규 신청 어댑터 — L2 (설계 §4.5 new_applications) + 비동기 스코어링(웹훅 콜백).
  *
  * 흐름:
- *   1) lookupId 발급 → /api/score 로 FastAPI에 "제출"만 시도 (콜백 URL 동봉, 응답은 즉시 옴)
- *   2) 제출 성공 → "pending" 행 저장 → 화면은 폴링하며 대기
- *   3) 제출 실패(모델 서버 미가용) → 버킷 폴백으로 즉시 계산 → "done" 행 저장 (기존과 동일 UX)
- *   4) FastAPI가 나중에 /api/score-callback 으로 결과를 보내면 그 행이 "done"/"error"로 갱신됨
+ *   1) lookupId 발급 → /api/score 로 FastAPI에 "제출" 요청 (콜백 URL 동봉)
+ *   2) 결과와 무관하게 항상 "pending" 행 저장 → 화면은 폴링하며 "심사 중" 표시
+ *   3) FastAPI가 실제로 계산을 끝내고 /api/score-callback 으로 결과를 보내야만
+ *      그 행이 "done"/"error"로 갱신된다 — 클라이언트에서 임의로 즉시 완료 처리하지 않는다
+ *      (모델 서버 미가용 시에도 가짜 결과를 만들지 않고 계속 "심사 중"으로 남긴다).
  */
 import type { CaseResult, ScoringRequest } from "../domain/types";
-import { bucketScoringAdapter, newLookupId } from "./scoring";
 import { supabase } from "./supabaseClient";
 
 export type ApplicationStatus = "pending" | "done" | "error";
@@ -22,43 +22,34 @@ export interface ApplicationRow {
   createdAt: string;
 }
 
-/** FastAPI에 비동기 제출만 시도 — 계산 완료를 기다리지 않는다. 수락 여부만 반환 */
-async function tryRemoteSubmit(lookupId: string, req: ScoringRequest): Promise<boolean> {
+/** 기존 조회번호와 같은 형식(12자 대문자 hex)의 새 조회번호 발급 */
+function newLookupId(): string {
+  return crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase();
+}
+
+/** FastAPI에 비동기 제출 시도 — 계산 완료를 기다리지 않는다. 실패해도 접수 자체는 진행한다 */
+async function tryRemoteSubmit(lookupId: string, req: ScoringRequest): Promise<void> {
   try {
-    const res = await fetch("/api/score", {
+    await fetch("/api/score", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ lookupId, ...req }),
     });
-    return res.ok;
   } catch {
-    return false;
+    // best-effort — 제출 실패해도 아래에서 pending 접수는 그대로 진행한다.
   }
 }
 
-/** 조건 입력 → 접수(제출 또는 즉시 폴백) → 조회번호 반환. 결과는 나중에 getApplicationRow로 조회 */
+/** 조건 입력 → 접수(항상 pending) → 조회번호 반환. 결과는 서버 콜백 이후 getApplicationRow로 조회 */
 export async function submitApplication(req: ScoringRequest): Promise<{ lookupId: string }> {
   const lookupId = newLookupId();
-  const accepted = await tryRemoteSubmit(lookupId, req);
+  await tryRemoteSubmit(lookupId, req);
 
-  if (accepted) {
-    const { error } = await supabase.from("new_applications").insert({
-      lookup_id: lookupId,
-      input_query: req,
-      result: null,
-      status: "pending",
-    });
-    if (error) throw new Error(`신청 접수에 실패했습니다: ${error.message}`);
-    return { lookupId };
-  }
-
-  // 폴백: 모델 서버 미가용 — 버킷 대표값으로 즉시 완료 처리
-  const result = await bucketScoringAdapter.score(req, lookupId);
   const { error } = await supabase.from("new_applications").insert({
     lookup_id: lookupId,
     input_query: req,
-    result,
-    status: "done",
+    result: null,
+    status: "pending",
   });
   if (error) throw new Error(`신청 접수에 실패했습니다: ${error.message}`);
   return { lookupId };
