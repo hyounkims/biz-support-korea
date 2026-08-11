@@ -22,14 +22,39 @@ export default function Result() {
 
   const [result, setResult] = useState<CaseResult | null>(null);
   const [loading, setLoading] = useState(true);
+  const [pending, setPending] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [appealMsg, setAppealMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (!lookupId) return;
-    resolveCase(lookupId).then((r) => {
-      setResult(r);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+
+    async function poll() {
+      const outcome = await resolveCase(lookupId!);
+      if (cancelled) return;
       setLoading(false);
-    });
+      if (outcome.kind === "ready") {
+        setResult(outcome.result);
+        setPending(false);
+      } else if (outcome.kind === "pending") {
+        setPending(true);
+        timer = setTimeout(poll, 3000);
+      } else if (outcome.kind === "error") {
+        setErrorMsg(outcome.message);
+        setPending(false);
+      } else {
+        setResult(null);
+        setPending(false);
+      }
+    }
+    poll();
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [lookupId]);
 
   async function handleAppeal() {
@@ -43,6 +68,29 @@ export default function Result() {
 
   if (loading) {
     return <CenterMsg>불러오는 중…</CenterMsg>;
+  }
+  if (pending) {
+    return (
+      <CenterMsg>
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
+          <p>심사 중입니다… 결과가 나오는 대로 자동으로 표시됩니다.</p>
+          <p className="font-mono text-xs text-slate-400">조회번호 {lookupId}</p>
+        </div>
+      </CenterMsg>
+    );
+  }
+  if (errorMsg) {
+    return (
+      <CenterMsg>
+        <div className="flex flex-col items-center gap-2 text-rose-600">
+          <p>{errorMsg}</p>
+          <button onClick={() => navigate("/")} className="text-sm underline">
+            처음으로
+          </button>
+        </div>
+      </CenterMsg>
+    );
   }
   if (!result) {
     return (
@@ -78,7 +126,7 @@ export default function Result() {
         <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
           신규 신청이 접수되었습니다. 조회번호{" "}
           <strong className="font-mono">{result.lookupId}</strong> 로 언제든 이
-          결과를 다시 확인할 수 있습니다. (체험용 가상 심사입니다)
+          결과를 다시 확인할 수 있습니다. (체험판 심사 결과입니다)
         </div>
       )}
 

@@ -4,9 +4,7 @@
  */
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { getApplication } from "../adapters/applications";
-import { supabase } from "../adapters/supabaseClient";
-import type { CaseResult, ScoringRequest } from "../domain/types";
+import { getApplicationRow, type ApplicationRow } from "../adapters/applications";
 import {
   AMOUNT_BANDS,
   BIZ_AGE_BANDS,
@@ -24,32 +22,36 @@ function bandLabel(options: { key: string; label: string }[], key?: string) {
 export default function StaffNewApplicationDetail() {
   const { lookupId } = useParams<{ lookupId: string }>();
   const navigate = useNavigate();
-  const [c, setC] = useState<CaseResult | null>(null);
-  const [input, setInput] = useState<ScoringRequest | null>(null);
-  const [createdAt, setCreatedAt] = useState<string | null>(null);
+  const [row, setRow] = useState<ApplicationRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [action, setAction] = useState<string | null>(null);
 
   useEffect(() => {
     if (!lookupId) return;
-    (async () => {
-      const result = await getApplication(lookupId);
-      const { data } = await supabase
-        .from("new_applications")
-        .select("input_query, created_at")
-        .eq("lookup_id", lookupId)
-        .maybeSingle();
-      setC(result);
-      setInput((data?.input_query as ScoringRequest) ?? null);
-      setCreatedAt(data?.created_at ?? null);
-      setNotice(result?.noticeText ?? "");
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+
+    async function poll() {
+      const r = await getApplicationRow(lookupId!);
+      if (cancelled) return;
+      setRow(r);
+      setNotice(r?.result?.noticeText ?? "");
       setLoading(false);
-    })();
+      if (r?.status === "pending") {
+        timer = setTimeout(poll, 3000);
+      }
+    }
+    poll();
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [lookupId]);
 
   if (loading) return <Center>불러오는 중…</Center>;
-  if (!c)
+  if (!row)
     return (
       <Center>
         건을 찾을 수 없습니다.{" "}
@@ -58,6 +60,33 @@ export default function StaffNewApplicationDetail() {
         </button>
       </Center>
     );
+  if (row.status === "pending") {
+    return (
+      <Center>
+        <div className="flex flex-col items-center gap-3">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
+          <p>모델 계산 대기 중입니다…</p>
+          <p className="font-mono text-xs text-slate-400">{row.lookupId}</p>
+        </div>
+      </Center>
+    );
+  }
+  if (row.status === "error" || !row.result) {
+    return (
+      <Center>
+        <div className="flex flex-col items-center gap-2 text-rose-600">
+          <p>{row.errorMessage ?? "심사 중 오류가 발생했습니다."}</p>
+          <button onClick={() => navigate("/staff/new")} className="text-sm underline">
+            큐로 돌아가기
+          </button>
+        </div>
+      </Center>
+    );
+  }
+
+  const c = row.result;
+  const input = row.inputQuery;
+  const createdAt = row.createdAt;
 
   const v = VERDICT_STYLE[c.verdict];
   const diffPp = c.pdPct - c.thresholdPct;
@@ -83,8 +112,7 @@ export default function StaffNewApplicationDetail() {
       </header>
 
       <p className="mb-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
-        이 건은 체험 화면에서 사용자가 직접 접수한 신규 신청입니다. 결과는 임시
-        스코어링(유사 버킷 대표값 기반)으로 산출되었으며, 접수일시는{" "}
+        이 건은 체험 화면에서 사용자가 직접 접수한 신규 신청입니다. 접수일시는{" "}
         {createdAt ? new Date(createdAt).toLocaleString("ko-KR") : "-"} 입니다.
       </p>
 

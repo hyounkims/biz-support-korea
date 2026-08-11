@@ -39,15 +39,18 @@ export default function StaffNewApplications() {
     if (!k) return rows;
     return rows.filter(
       (r) =>
-        r.result.industryName.includes(k) ||
-        r.result.region.includes(k) ||
+        (r.result?.industryName.includes(k) ?? false) ||
+        (r.result?.region.includes(k) ?? false) ||
         r.lookupId.includes(k),
     );
   }, [rows, keyword]);
 
   const verdictCounts = useMemo(() => {
-    const c = { 자동승인: 0, 담당자검토: 0, 자동거절: 0 };
-    for (const r of rows) c[r.result.verdict]++;
+    const c = { 자동승인: 0, 담당자검토: 0, 자동거절: 0, 심사중: 0 };
+    for (const r of rows) {
+      if (r.result) c[r.result.verdict]++;
+      else c.심사중++;
+    }
     return c;
   }, [rows]);
 
@@ -58,7 +61,7 @@ export default function StaffNewApplications() {
         <div>
           <h1 className="text-xl font-bold text-slate-900">신규 신청 큐</h1>
           <p className="text-xs text-slate-400">
-            체험 화면에서 접수된 즉석 신청 · 임시 스코어링(버킷 대표값) 결과
+            체험 화면에서 접수된 신청 · 모델 서버 비동기 심사(미가용 시 버킷 대표값 폴백)
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -68,8 +71,9 @@ export default function StaffNewApplications() {
       </header>
 
       {/* 지표 카드 */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <Metric label="총 접수" value={rows.length} />
+        <Metric label="심사 중" value={verdictCounts.심사중} tone="warn" />
         <Metric label="자동 승인" value={verdictCounts.자동승인} tone="good" />
         <Metric label="담당자 검토" value={verdictCounts.담당자검토} tone="warn" />
         <Metric label="자동 거절" value={verdictCounts.자동거절} tone="bad" />
@@ -125,6 +129,38 @@ export default function StaffNewApplications() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((r) => {
+                  if (r.status !== "done" || !r.result) {
+                    return (
+                      <tr
+                        key={r.lookupId}
+                        onClick={() => navigate(`/staff/new/${r.lookupId}`)}
+                        className="cursor-pointer hover:bg-slate-50"
+                      >
+                        <td className="px-4 py-3 whitespace-nowrap text-xs text-slate-500">
+                          {formatDateTime(r.createdAt)}
+                        </td>
+                        <td className="px-4 py-3 font-mono text-xs text-slate-500">
+                          {r.lookupId}
+                        </td>
+                        <td className="px-4 py-3 text-slate-500" colSpan={4}>
+                          {r.status === "error"
+                            ? r.errorMessage ?? "심사 중 오류가 발생했습니다."
+                            : "모델 계산 대기 중…"}
+                        </td>
+                        <td className="px-4 py-3">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                              r.status === "error"
+                                ? "bg-rose-100 text-rose-700"
+                                : "bg-amber-100 text-amber-700"
+                            }`}
+                          >
+                            {r.status === "error" ? "오류" : "심사중"}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  }
                   const v = VERDICT_STYLE[r.result.verdict];
                   return (
                     <tr

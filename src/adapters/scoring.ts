@@ -1,26 +1,16 @@
 /**
  * 스코어링 어댑터 — L1.5 소켓.
  *
- * [현재 구현: 임시 클라이언트 스코어링]
- * AWS 모델링 존 API가 아직 개방되지 않아, 유사매칭 버킷 대표값(match-index)을 기반으로
- * 즉석 결과를 생성한다. 인터페이스(ScoringRequest → CaseResult)는 아래 API 계약과 동일하므로
- * 서버 스코어링 개방 시 이 파일의 구현만 fetch 호출로 교체하면 된다 (화면·저장·조회 무변경).
- *
- * [AWS 측과 합의할 API 계약 초안 — 교체 시 이 형태로]
- *   POST /score
- *   요청:  ScoringRequest (업종그룹, 업력구간, 매출구간, 금액구간, 자금유형?)
- *   응답:  CaseResult와 동일 스키마 (조회번호는 임시 발급, 저장 여부는 L2 정책에 따름)
- *   오류:  422 (입력 검증 실패), 503 (모델 미가용)
+ * 모델 서버(FastAPI)는 계산에 1분 이상 걸릴 수 있어 동기 호출로 기다릴 수 없다.
+ * 그래서 스코어링은 applications.ts가 "제출(submit) → 콜백 대기" 방식으로 처리하며,
+ * 이 파일은 그 제출이 실패했을 때(모델 서버 미가용) 즉시 결과를 내는 폴백만 담당한다.
+ * 폴백은 유사매칭 버킷 대표값을 재사용하므로 항상 동기적으로 즉시 끝난다.
  */
 import type { CaseResult, ScoringRequest } from "../domain/types";
 import { staticLookupAdapter } from "./lookup";
 
-export interface ScoringAdapter {
-  score(req: ScoringRequest): Promise<CaseResult>;
-}
-
 /** 기존 조회번호와 같은 형식(12자 대문자 hex)의 새 조회번호 발급 */
-function newLookupId(): string {
+export function newLookupId(): string {
   return crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase();
 }
 
@@ -31,8 +21,13 @@ const AMOUNT_REPRESENTATIVE: Record<string, number> = {
   ge4k: 5000,
 };
 
+export interface ScoringAdapter {
+  score(req: ScoringRequest, lookupId?: string): Promise<CaseResult>;
+}
+
+/** 폴백: 유사매칭 버킷 대표값 기반 임시 스코어링 (모델 서버 미가용 시 사용) */
 export const bucketScoringAdapter: ScoringAdapter = {
-  async score(req) {
+  async score(req, lookupId = newLookupId()) {
     const base = await staticLookupAdapter.findSimilar(req);
     if (!base) {
       throw new Error(
@@ -42,7 +37,7 @@ export const bucketScoringAdapter: ScoringAdapter = {
     const today = new Date().toISOString().slice(0, 10);
     return {
       ...base,
-      lookupId: newLookupId(),
+      lookupId,
       maskedName: "신규신청",
       appliedDate: today,
       amountManwon: AMOUNT_REPRESENTATIVE[req.amountBand] ?? base.amountManwon,
