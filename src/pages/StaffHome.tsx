@@ -105,8 +105,8 @@ export default function StaffHome() {
           {/* 지표 카드 */}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <Metric label="금일 접수" value={metrics.total} />
-            <Metric label="자동 승인" value={metrics.autoApproved} tone="good" />
-            <Metric label="자동 거절" value={metrics.autoRejected} tone="bad" />
+            <Metric label="승인 유력" value={metrics.autoApproved} tone="good" />
+            <Metric label="거절 유력" value={metrics.autoRejected} tone="bad" />
             <Metric label="검토 대기" value={metrics.waiting} tone="warn" />
           </div>
 
@@ -125,8 +125,8 @@ export default function StaffHome() {
               <Seg value={metrics.waiting} total={metrics.total} className="bg-amber-400" />
             </div>
             <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-500">
-              <Legend color="bg-emerald-500" label="자동 승인" value={metrics.autoApproved} total={metrics.total} />
-              <Legend color="bg-rose-500" label="자동 거절" value={metrics.autoRejected} total={metrics.total} />
+              <Legend color="bg-emerald-500" label="승인 유력" value={metrics.autoApproved} total={metrics.total} />
+              <Legend color="bg-rose-500" label="거절 유력" value={metrics.autoRejected} total={metrics.total} />
               <Legend color="bg-amber-400" label="검토 대기" value={metrics.waiting} total={metrics.total} />
             </div>
             <p className="mt-2 text-xs text-slate-400">

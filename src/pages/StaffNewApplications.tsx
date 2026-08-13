@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getApplicationQueue, type ApplicationRow } from "../adapters/applications";
-import { VERDICT_STYLE } from "../domain/constants";
+import VerdictBadge from "../components/VerdictBadge";
 import ModeToggle from "../components/ModeToggle";
 import StaffTabs from "../components/StaffTabs";
 
@@ -74,9 +74,9 @@ export default function StaffNewApplications() {
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         <Metric label="총 접수" value={rows.length} />
         <Metric label="심사 중" value={verdictCounts.심사중} tone="warn" />
-        <Metric label="자동 승인" value={verdictCounts.자동승인} tone="good" />
+        <Metric label="승인 유력" value={verdictCounts.자동승인} tone="good" />
         <Metric label="담당자 검토" value={verdictCounts.담당자검토} tone="warn" />
-        <Metric label="자동 거절" value={verdictCounts.자동거절} tone="bad" />
+        <Metric label="거절 유력" value={verdictCounts.자동거절} tone="bad" />
       </div>
 
       {/* 목록 */}
@@ -161,7 +161,6 @@ export default function StaffNewApplications() {
                       </tr>
                     );
                   }
-                  const v = VERDICT_STYLE[r.result.verdict];
                   return (
                     <tr
                       key={r.lookupId}
@@ -190,11 +189,7 @@ export default function StaffNewApplications() {
                         </span>
                       </td>
                       <td className="px-4 py-3">
-                        <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${v.badge}`}
-                        >
-                          {v.label}
-                        </span>
+                        <VerdictBadge verdict={r.result.verdict} size="sm" />
                       </td>
                     </tr>
                   );

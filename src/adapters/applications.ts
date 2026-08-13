@@ -82,6 +82,41 @@ export async function submitApplication(req: ScoringRequest): Promise<{ lookupId
   return { lookupId };
 }
 
+/**
+ * 심사 대기 순번 — "심사 중" 옆에 몇 번째인지 보여주기 위한 값.
+ *
+ * 현재 출처는 **우리 DB의 pending 행 수**다(나보다 먼저 접수돼 아직 안 끝난 건 + 나 자신).
+ * 모델 서버가 자기 큐의 순번을 내려주기 시작하면 이 함수의 구현만 그 값으로 교체한다
+ * (호출부·화면은 무변경). 서버 순번이 우리 값보다 정확하므로 그때는 그쪽을 우선한다.
+ *
+ * 실패하면 null을 반환하고 화면은 순번 없이 "심사 중"만 보여준다 — 순번을 못 구했다고
+ * 폴링 자체가 깨지면 안 된다.
+ */
+const STALE_PENDING_MINUTES = 30;
+
+/**
+ * 창(cutoff)을 **내 접수 시각 기준**으로 잡는다 — `Date.now()` 기준이 아니다.
+ *
+ * now 기준으로 잡으면 내 행이 창 밖으로 밀려나는 순간 범위가 비어 count=0이 되고,
+ * `Math.max(1, 0)` 때문에 **한 시간 기다린 사람에게 "대기 1번째"가 표시된다**(더 나쁜 거짓말).
+ * 내 시각 기준이면 내 행은 항상 범위에 들어가므로 순번이 1 미만으로 떨어질 수 없다.
+ */
+export async function getQueuePosition(createdAt: string): Promise<number | null> {
+  // 오래된 pending은 큐가 아니라 "멈춘 건"이다 — 모델 서버가 응답하지 못한 채 남은 행은
+  // 영구히 pending으로 남아 순번을 계속 부풀린다(실제로 이틀 전 행이 남아 있는 걸 확인).
+  const cutoff = new Date(
+    new Date(createdAt).getTime() - STALE_PENDING_MINUTES * 60_000,
+  ).toISOString();
+  const { count, error } = await supabase
+    .from("new_applications")
+    .select("lookup_id", { count: "exact", head: true })
+    .eq("status", "pending")
+    .lte("created_at", createdAt)
+    .gte("created_at", cutoff);
+  if (error || count == null) return null;
+  return Math.max(1, count);
+}
+
 /** 신규 신청 건 1개 조회 (상태 포함 — 화면 폴링용) */
 export async function getApplicationRow(lookupId: string): Promise<ApplicationRow | null> {
   const { data, error } = await supabase

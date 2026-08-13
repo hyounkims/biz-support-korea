@@ -5,31 +5,40 @@
  * 업종·자금유형 목록은 코드에 없다 — `adapters/taxonomy.ts`가 detail-stats.json에서 읽는다
  * (손으로 적은 25개가 전체의 39.2%만 덮은 사고 이후, 설계 §9.2 ②).
  *
- * 제출 순서가 중요하다: **비교 결과를 먼저 계산**하고 접수를 시도한다. 접수(Supabase)나
- * 모델 서버가 실패해도 비교 화면은 그대로 보여야 하므로(설계 §7.1 마지막 항목).
+ * 이 화면은 **심사를 걸지 않는다.** 제출하면 통계 비교(가상 결과)만 계산해 `/preview`로
+ * 넘긴다 — 심사는 거기서 사용자가 명시적으로 시작한다(건당 1분·취소 불가라서).
+ *
+ * `/preview`에서 "조건 수정"으로 돌아오면 `location.state.prefill`에 이전 입력이 실려 와
+ * 폼이 그 값으로 복원된다(일부만 바꿔 다시 비교해 볼 수 있게).
  */
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { staticLookupAdapter } from "../adapters/lookup";
 import { getDetailMatch } from "../adapters/detailStats";
 import { getFundTypes, getIndustries, getIndustryGroups } from "../adapters/taxonomy";
-import { submitApplication } from "../adapters/applications";
 import type {
   CuratedCase,
   IndustryGroupOption,
   IndustryOption,
   MatchQuery,
-  ScoringRequest,
 } from "../domain/types";
 import {
   AMOUNT_BANDS,
   BIZ_AGE_BANDS,
   REGIONS,
   SALES_BANDS,
-  VERDICT_STYLE,
 } from "../domain/constants";
-import { bandMismatch, bandOfAge, bandOfAmount, bandOfSales } from "../domain/bands";
+import {
+  bandMismatch,
+  bandOfAge,
+  bandOfAmount,
+  bandOfSales,
+  placeholderAge,
+  placeholderAmount,
+  placeholderSales,
+} from "../domain/bands";
 import ModeToggle from "../components/ModeToggle";
+import VerdictBadge from "../components/VerdictBadge";
 
 /** 빈 문자열·공백·음수는 "미입력"으로 본다 (밴드 대표값으로 폴백된다) */
 function parseNumber(raw: string): number | null {
@@ -41,6 +50,11 @@ function parseNumber(raw: string): number | null {
 
 export default function Landing() {
   const navigate = useNavigate();
+  const location = useLocation();
+  // "조건 수정"으로 돌아온 경우의 이전 입력값. 최초 렌더에서만 의미가 있다.
+  const navState = (location.state as { prefill?: MatchQuery; region?: string } | null) ?? {};
+  const prefill = navState.prefill;
+
   const [cases, setCases] = useState<CuratedCase[]>([]);
   const [loadingCases, setLoadingCases] = useState(true);
 
@@ -49,21 +63,32 @@ export default function Landing() {
   const [industries, setIndustries] = useState<IndustryOption[]>([]);
   const [fundTypes, setFundTypes] = useState<string[]>([]);
 
-  const [industryGroup, setIndustryGroup] = useState("");
-  const [industryKey, setIndustryKey] = useState("");
-  const [fundType, setFundType] = useState("");
-  const [region, setRegion] = useState(REGIONS[0]);
+  const [industryGroup, setIndustryGroup] = useState(prefill?.industryGroup ?? "");
+  const [industryKey, setIndustryKey] = useState(prefill?.industryKey ?? "");
+  const [fundType, setFundType] = useState(prefill?.fundType ?? "");
+  const [region, setRegion] = useState(navState.region ?? REGIONS[0]);
 
   // 구간(밴드) + 실제 수치. 비교·추천은 수치 기준, 밴드는 표시·폴백용 (설계 §5.4-(2))
-  const [bizAgeBand, setBizAgeBand] = useState(BIZ_AGE_BANDS[0].key);
-  const [salesBand, setSalesBand] = useState(SALES_BANDS[0].key);
-  const [amountBand, setAmountBand] = useState(AMOUNT_BANDS[0].key);
-  const [bizAgeInput, setBizAgeInput] = useState("");
-  const [salesInput, setSalesInput] = useState("");
-  const [amountInput, setAmountInput] = useState("");
+  const [bizAgeBand, setBizAgeBand] = useState(prefill?.bizAgeBand ?? BIZ_AGE_BANDS[0].key);
+  const [salesBand, setSalesBand] = useState(prefill?.salesBand ?? SALES_BANDS[0].key);
+  const [amountBand, setAmountBand] = useState(prefill?.amountBand ?? AMOUNT_BANDS[0].key);
+  const [bizAgeInput, setBizAgeInput] = useState(prefill?.bizAgeYears?.toString() ?? "");
+  const [salesInput, setSalesInput] = useState(prefill?.salesManwon?.toString() ?? "");
+  const [amountInput, setAmountInput] = useState(prefill?.amountManwon?.toString() ?? "");
 
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+
+  /**
+   * 복원해야 할 세부업종 키. 업종 목록은 비동기로 오므로 목록이 도착할 때까지 들고 있다가,
+   * 그 안에 있으면 첫 항목 대신 이 값을 고른다.
+   *
+   * **effect 안에서 소비(null 대입)하지 않는다.** StrictMode는 개발 중 effect를 두 번
+   * 실행하므로, 첫 실행에서 비우면 두 번째 실행이 null을 보고 첫 항목으로 되돌려
+   * 복원이 dev에서만 깨진다(프로덕션은 정상 → 재현되지 않는 버그로 오해하게 된다).
+   * 대신 사용자가 업종그룹을 실제로 바꿀 때만 비운다.
+   */
+  const pendingIndustryKey = useRef<string | null>(prefill?.industryKey ?? null);
 
   useEffect(() => {
     staticLookupAdapter.getCuratedCases().then((c) => {
@@ -77,19 +102,27 @@ export default function Landing() {
       .then(([g, f]) => {
         setGroups(g);
         setFundTypes(f);
-        if (g.length > 0) setIndustryGroup(g[0].key);
-        if (f.length > 0) setFundType(f[0]);
+        // prefill이 있으면 그 값을 유지한다(비어 있을 때만 기본값으로 채움).
+        setIndustryGroup((cur) => cur || g[0]?.key || "");
+        setFundType((cur) => cur || f[0] || "");
       })
       .catch(() => setError("업종 정보를 불러오지 못했습니다. 페이지를 새로고침해 주세요."));
   }, []);
 
-  // 업종그룹이 바뀌면 세부업종 목록을 다시 받고 첫 항목을 선택한다.
+  // 업종그룹이 바뀌면 세부업종 목록을 다시 받는다.
   useEffect(() => {
     if (!industryGroup) return;
+    let cancelled = false;
     getIndustries(industryGroup).then((list) => {
+      if (cancelled) return;
       setIndustries(list);
-      setIndustryKey(list[0]?.key ?? "");
+      const wanted = pendingIndustryKey.current;
+      const restore = wanted && list.some((i) => i.key === wanted) ? wanted : null;
+      setIndustryKey(restore ?? list[0]?.key ?? "");
     });
+    return () => {
+      cancelled = true;
+    };
   }, [industryGroup]);
 
   const bizAgeYears = parseNumber(bizAgeInput);
@@ -119,42 +152,16 @@ export default function Landing() {
     };
 
     try {
-      // ① 비교를 먼저 계산한다 — 이건 정적 JSON만 쓰므로 외부 의존이 없다.
+      // 통계 비교만 계산한다 — 정적 JSON만 쓰므로 외부 의존이 없고 즉시 끝난다.
+      // 심사(모델 서버 제출·DB 저장)는 여기서 하지 않는다: /preview에서 사용자가 시작한다.
       const match = await getDetailMatch(query);
       if (!match) {
         setError(
           "입력하신 조건에 해당하는 통계를 찾지 못했습니다. 업종이나 자금유형을 바꿔 다시 시도해 주세요.",
         );
-        setSubmitting(false);
         return;
       }
-
-      // ② 접수를 시도한다. 실패해도 비교는 보여준다 (설계 §7.1).
-      const scoringRequest: ScoringRequest = {
-        industryGroup,
-        industryKey,
-        industryName,
-        region,
-        fundType,
-        bizAgeBand,
-        salesBand,
-        amountBand,
-        ...(bizAgeYears != null ? { bizAgeYears } : {}),
-        ...(salesManwon != null ? { salesManwon } : {}),
-        ...(amountManwon != null ? { amountManwon } : {}),
-      };
-
-      let lookupId: string | null = null;
-      let submitError: string | null = null;
-      try {
-        ({ lookupId } = await submitApplication(scoringRequest));
-      } catch (err) {
-        submitError = err instanceof Error ? err.message : "접수에 실패했습니다.";
-      }
-
-      navigate(lookupId ? `/result/${lookupId}` : "/result", {
-        state: { match, applied: lookupId != null, submitError },
-      });
+      navigate("/preview", { state: { match, region } });
     } finally {
       setSubmitting(false);
     }
@@ -183,24 +190,31 @@ export default function Landing() {
           <p className="text-slate-400">불러오는 중…</p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {cases.map((c) => {
-              const v = VERDICT_STYLE[c.result.verdict];
-              return (
-                <button
-                  key={c.result.lookupId}
-                  onClick={() => navigate(`/result/${c.result.lookupId}`)}
-                  className="flex flex-col items-start gap-3 rounded-xl border border-slate-200 bg-white p-5 text-left transition hover:border-slate-300 hover:shadow-md"
+            {/*
+              배지는 링크 바깥에 둔다 — VerdictBadge가 포커스 가능한 툴팁 트리거라
+              링크/버튼 안에 넣으면 중첩 인터랙티브 요소가 된다. 배지 아래 영역 전체가
+              링크라 클릭 대상은 충분히 넓다.
+            */}
+            {cases.map((c) => (
+              <div
+                key={c.result.lookupId}
+                className="flex flex-col items-start gap-3 rounded-xl border border-slate-200 bg-white p-5 text-left transition hover:border-slate-300 hover:shadow-md focus-within:border-slate-400"
+              >
+                <VerdictBadge verdict={c.result.verdict} size="sm" />
+                <Link
+                  to={`/result/${c.result.lookupId}`}
+                  className="flex w-full flex-1 flex-col gap-3 focus:outline-none"
                 >
-                  <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${v.badge}`}>
-                    {v.label}
-                  </span>
                   <p className="text-sm leading-relaxed text-slate-700">{c.storyLine}</p>
-                  <span className="mt-auto text-xs text-slate-400">
-                    {c.result.industryName} · {c.result.amountManwon.toLocaleString()}만원
+                  <span className="mt-auto flex w-full items-center justify-between gap-2 text-xs text-slate-400">
+                    <span>
+                      {c.result.industryName} · {c.result.amountManwon.toLocaleString()}만원
+                    </span>
+                    <span className="shrink-0 font-semibold text-slate-600">자세히 →</span>
                   </span>
-                </button>
-              );
-            })}
+                </Link>
+              </div>
+            ))}
           </div>
         )}
       </section>
@@ -209,9 +223,9 @@ export default function Landing() {
       <section className="rounded-xl border border-slate-200 bg-white p-6">
         <h2 className="mb-1 text-lg font-semibold text-slate-800">내 조건으로 체험하기</h2>
         <p className="mb-5 text-sm text-slate-500">
-          조건을 입력하면 <strong>같은 업종·자금유형으로 대출받은 분들의 평균과 비교</strong>해
-          드리고, 이어서 심사 결과를 보여드립니다. 업력·연매출·희망금액은 실제 수치를 넣으면
-          훨씬 정확하게 비교됩니다.
+          조건을 입력하면 <strong>같은 업종·자금유형으로 대출받은 분들의 평균과 비교</strong>한
+          <strong> 가상 결과</strong>를 보여드립니다. 심사는 걸리지 않으니 조건을 바꿔가며 얼마든지
+          확인해 보세요. 실제 심사는 가상 결과 화면에서 따로 신청할 수 있습니다.
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-5">
@@ -223,7 +237,11 @@ export default function Landing() {
                 key: g.key,
                 label: `${g.label} (${g.n.toLocaleString()}건)`,
               }))}
-              onChange={setIndustryGroup}
+              onChange={(v) => {
+                // 사용자가 업종을 직접 바꾼 시점 = 복원 대상이 더 이상 유효하지 않은 시점
+                pendingIndustryKey.current = null;
+                setIndustryGroup(v);
+              }}
             />
             <Select
               label="세부 업종"
@@ -251,7 +269,8 @@ export default function Landing() {
           <div className="space-y-4 rounded-lg border border-slate-100 bg-slate-50 p-4">
             <p className="text-xs text-slate-500">
               아래 3개 항목은 구간을 고르거나 실제 수치를 입력할 수 있습니다.
-              <strong> 수치를 넣으면 그 값을 기준으로 비교</strong>합니다.
+              <strong> 수치를 넣으면 그 값을 기준으로 비교</strong>하고, 비워두면 회색으로 보이는
+              구간 기본값이 그대로 쓰입니다.
             </p>
             <BandWithNumber
               label="업력"
@@ -262,7 +281,7 @@ export default function Landing() {
               onNumberChange={setBizAgeInput}
               unit="년"
               step="0.1"
-              placeholder="예: 3.5"
+              placeholder={placeholderAge(bizAgeBand)}
               mismatch={bandMismatch(bizAgeYears, bizAgeBand, bandOfAge)}
             />
             <BandWithNumber
@@ -274,7 +293,7 @@ export default function Landing() {
               onNumberChange={setSalesInput}
               unit="만원"
               step="100"
-              placeholder="예: 28000 (2.8억)"
+              placeholder={placeholderSales(salesBand)}
               mismatch={bandMismatch(salesManwon, salesBand, bandOfSales)}
             />
             <BandWithNumber
@@ -286,7 +305,7 @@ export default function Landing() {
               onNumberChange={setAmountInput}
               unit="만원"
               step="100"
-              placeholder="예: 4000"
+              placeholder={placeholderAmount(amountBand)}
               mismatch={bandMismatch(amountManwon, amountBand, bandOfAmount)}
             />
           </div>
@@ -299,12 +318,15 @@ export default function Landing() {
               disabled={submitting || !ready}
               className="w-full rounded-lg bg-slate-900 px-4 py-3 font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50"
             >
-              {submitting ? "조회 중…" : "내 조건으로 결과 보기"}
+              {submitting ? "조회 중…" : "내 조건으로 가상 결과 보기"}
             </button>
-            {/* 접수 건이 서버에 저장되므로 "저장되지 않습니다"라고 쓸 수 없다 (설계 §1.1-1) */}
+            {/*
+              이 버튼은 저장·심사를 하지 않으므로 무보존이 사실이다. 저장 고지는 실제 심사를
+              시작하는 지점(/preview의 확인 팝업)에서 한다 — 설계 §1.1-1.
+            */}
             <p className="mt-2 text-center text-xs text-slate-400">
-              입력한 조건과 결과는 체험 기록으로 저장되며, 조회번호로 다시 확인할 수 있습니다.
-              이름·연락처 등 개인정보는 받지 않습니다.
+              가상 결과는 저장되지 않고 심사도 접수되지 않습니다. 이름·연락처 등 개인정보는
+              받지 않습니다.
             </p>
           </div>
         </form>
@@ -369,6 +391,7 @@ function BandWithNumber({
   onNumberChange: (v: string) => void;
   unit: string;
   step: string;
+  /** 선택한 구간의 실제 기본값 — 비워두면 이 값이 쓰인다는 걸 그대로 보여준다 */
   placeholder: string;
   mismatch: boolean;
 }) {

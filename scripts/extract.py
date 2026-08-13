@@ -41,6 +41,21 @@ GROUP_LABELS = [
 ]
 GROUP_LABEL = dict(GROUP_LABELS)
 
+
+def display_industry_name(raw):
+    """표준산업분류명을 화면 표시용으로 다듬는다.
+
+    "그 외 기타 종합 소매업"처럼 '그 외'와 '기타'가 겹쳐 나오는 이름이 많아(45건 중 44건)
+    **선행 '그 외 ' 접두만** 떼고 "기타 종합 소매업"으로 보여준다.
+    문장 중간의 '그 외'는 건드리지 않는다 — "과실 및 그 외 채소 절임식품 제조업"은
+    접두가 아니므로 그대로 둔다(떼면 뜻이 깨진다).
+    표시 라벨만 바뀌고 조회 키는 5자리 코드라 통계 매칭에는 영향이 없다.
+    """
+    name = str(raw)
+    prefix = "그 외 "
+    return name[len(prefix):] if name.startswith(prefix) else name
+
+
 res = pd.read_csv(SYNTH + "client_results.csv")
 raw = pd.read_csv(SYNTH + "loan_raw.csv")
 raw["대출일_dt"] = pd.to_datetime(raw["대출실행일"], format="%Y%m")
@@ -71,7 +86,8 @@ def to_result(r):
     date_iso = f"{ymd[:4]}-{ymd[4:6]}-01"
     ig = r.get("ig") if hasattr(r, "get") else r["ig"]
     return {
-        "lookupId": r["조회번호"], "maskedName": r["신청자명_마스킹"], "industryName": r["업종명"],
+        "lookupId": r["조회번호"], "maskedName": r["신청자명_마스킹"],
+        "industryName": display_industry_name(r["업종명"]),
         "region": r["사업장소재지"], "fundType": r["자금유형"], "appliedDate": date_iso,
         "amountManwon": int(round(r["신청금액_원"] / 10000)), "pdPct": float(r["예측부도확률_pct"]),
         "grade": r["위험등급"], "thresholdPct": float(r["허용부실률기준_pct"]), "verdict": r["자동판정"],
@@ -179,7 +195,7 @@ for gkey, glabel in GROUP_LABELS:
     for code in named_in_group:
         g_code = g_all[g_all["code5"] == code]
         # 같은 5자리 코드에 표기가 여러 개인 경우가 있어 최빈 업종명을 라벨로 쓴다.
-        name = str(g_code["업종명"].mode().iat[0])
+        name = display_industry_name(g_code["업종명"].mode().iat[0])
         industries.append({"key": code, "name": name, "group": gkey, "n": int(len(g_code))})
         leaf_keys.append((code, g_code))
 
@@ -187,7 +203,8 @@ for gkey, glabel in GROUP_LABELS:
     g_rest = g_all[~g_all["code5"].isin(named_codes)]
     if len(g_rest) > 0:
         rkey = gkey + ROLLUP_SUFFIX
-        rname = "기타 업종 전체" if gkey == "etc" else f"그 외 {glabel} 업종"
+        # rollup은 "그 외" 대신 "기타"를 쓴다 — 접두를 그냥 떼면 그룹 전체와 구분이 안 된다.
+        rname = "기타 업종 전체" if gkey == "etc" else f"기타 {glabel} 업종"
         industries.append({"key": rkey, "name": rname, "group": gkey, "n": int(len(g_rest))})
         leaf_keys.append((rkey, g_rest))
 

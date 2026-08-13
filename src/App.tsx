@@ -1,6 +1,7 @@
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import ExperienceBadge from "./components/ExperienceBadge";
 import Landing from "./pages/Landing";
+import Preview from "./pages/Preview";
 import Result from "./pages/Result";
 import StaffHome from "./pages/StaffHome";
 import StaffDetail from "./pages/StaffDetail";
@@ -14,8 +15,8 @@ export default function App() {
       <ExperienceBadge />
       <Routes>
         <Route path="/" element={<Landing />} />
-        {/* 조회번호 없는 /result — 접수(Supabase)가 실패해도 통계 비교는 보여준다 (설계 §7.1) */}
-        <Route path="/result" element={<Result />} />
+        {/* 가상 결과 — 통계 비교만. 심사·저장 없음 (설계 §7.1) */}
+        <Route path="/preview" element={<Preview />} />
         <Route path="/result/:lookupId" element={<Result />} />
         <Route path="/staff" element={<StaffHome />} />
         <Route path="/staff/stats" element={<StaffStats />} />

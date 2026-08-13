@@ -11,12 +11,21 @@
  */
 import type { CaseResult, ScoringRequest } from "../domain/types";
 import { staticLookupAdapter } from "./lookup";
-import { getApplicationRow } from "./applications";
+import { getApplicationRow, getQueuePosition } from "./applications";
 import { supabase } from "./supabaseClient";
 
 export type ResolveOutcome =
   | { kind: "ready"; result: CaseResult; inputQuery?: ScoringRequest }
-  | { kind: "pending"; inputQuery: ScoringRequest }
+  /**
+   * queuePosition: 심사 대기 순번(구하지 못하면 null).
+   * createdAt: 접수 시각 — 화면이 "예상 N분"이 아니라 **실제 경과 시간**을 보여주기 위해 필요하다.
+   */
+  | {
+      kind: "pending";
+      inputQuery: ScoringRequest;
+      queuePosition: number | null;
+      createdAt: string;
+    }
   | { kind: "error"; message: string; inputQuery?: ScoringRequest }
   | { kind: "not_found" };
 
@@ -43,7 +52,14 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
 
   const row = await getApplicationRow(lookupId);
   if (!row) return { kind: "not_found" };
-  if (row.status === "pending") return { kind: "pending", inputQuery: row.inputQuery };
+  if (row.status === "pending") {
+    return {
+      kind: "pending",
+      inputQuery: row.inputQuery,
+      queuePosition: await getQueuePosition(row.createdAt),
+      createdAt: row.createdAt,
+    };
+  }
   if (row.status === "error") {
     return {
       kind: "error",

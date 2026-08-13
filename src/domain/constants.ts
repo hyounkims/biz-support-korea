@@ -68,30 +68,50 @@ export const REGIONS: string[] = [
   "제주특별자치도",
 ];
 
-/** 판정별 색상/스타일 토큰 (Tailwind 클래스) */
+/**
+ * 판정 표시 라벨 + 색상 토큰.
+ *
+ * **"자동승인/자동거절"이라는 표현은 쓰지 않는다.** 모형 판정은 참고 자료일 뿐이고
+ * 최종 결정은 담당자가 직접 한다 — "자동"이라고 쓰면 시스템이 사람 없이 결정한다는
+ * 뜻으로 읽혀 사실과 다르다. 그래서 "승인 유력 / 거절 유력"처럼 **경향**으로만 표기한다.
+ *
+ * 데이터(`client_results.자동판정`)의 값 자체는 그대로 두고 표시 라벨만 바꾼다 —
+ * 모델링 존과의 스키마 계약(§5.2)을 건드리지 않기 위해서다.
+ */
 export const VERDICT_STYLE: Record<
   Verdict,
-  { label: string; banner: string; badge: string; text: string }
+  { label: string; banner: string; badge: string; text: string; hint: string }
 > = {
   자동승인: {
-    label: "자동승인",
+    label: "승인 유력",
     banner: "bg-emerald-50 border-emerald-200",
     badge: "bg-emerald-100 text-emerald-700",
     text: "text-emerald-700",
+    hint: "모형이 위험도를 낮게 본 구간입니다. 승인 여부는 담당자가 서류를 직접 확인한 뒤 결정합니다.",
   },
   담당자검토: {
-    label: "담당자검토",
+    label: "담당자 검토",
     banner: "bg-amber-50 border-amber-200",
     badge: "bg-amber-100 text-amber-700",
     text: "text-amber-700",
+    hint: "허용 기준선에 가까워 담당자가 더 자세히 살펴보는 구간입니다.",
   },
   자동거절: {
-    label: "자동거절",
+    label: "거절 유력",
     banner: "bg-rose-50 border-rose-200",
     badge: "bg-rose-100 text-rose-700",
     text: "text-rose-700",
+    hint: "모형이 위험도를 높게 본 구간입니다. 다만 모형이 보지 못한 사정이 있을 수 있어 담당자가 직접 확인합니다.",
   },
 };
+
+/** 판정 배지 호버 툴팁 — 어디에 표시되든 같은 문구를 쓴다 */
+export const HUMAN_REVIEW_TOOLTIP =
+  "모든 심사는 담당자가 직접 합니다. 이 표시는 모형이 본 경향일 뿐이어서 실제 결과와 다를 수 있습니다.";
+
+/** 결과 화면 본문에 넣는 강조 문구 */
+export const HUMAN_REVIEW_NOTICE =
+  "이 결과는 최종 결정이 아닙니다. 모든 신청은 담당자가 서류와 사업 상황을 직접 확인한 뒤 심사하며, 모형 판정은 담당자가 참고하는 자료 중 하나입니다.";
 
 /** 등급별 색상 (스펙트럼 바) */
 export const GRADE_COLOR: Record<Grade, string> = {

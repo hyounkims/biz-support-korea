@@ -135,6 +135,22 @@ export function bandMismatch(
   return derive(value) !== selectedBand;
 }
 
+/**
+ * 폼 placeholder용 문자열 — 숫자를 비워두면 **실제로 이 값이 쓰인다**는 사실을 보여준다.
+ * 단위는 입력칸 우측에 따로 붙으므로 여기서는 숫자만 낸다.
+ */
+export function placeholderAge(band: string): string {
+  return String(representativeAge(band));
+}
+
+export function placeholderSales(band: string): string {
+  return String(Math.round(representativeSales(band)));
+}
+
+export function placeholderAmount(band: string): string {
+  return String(Math.round(representativeAmount(band)));
+}
+
 /** 라벨 조회 — 밴드 키 → 사람이 읽는 문구 */
 export function ageBandLabel(key: string): string {
   return BIZ_AGE_BANDS.find((b) => b.key === key)?.label ?? key;

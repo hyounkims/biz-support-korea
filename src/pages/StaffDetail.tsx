@@ -10,6 +10,7 @@ import type { CaseResult } from "../domain/types";
 import { VERDICT_STYLE } from "../domain/constants";
 import ReasonBars from "../components/ReasonBars";
 import RiskSpectrum from "../components/RiskSpectrum";
+import VerdictBadge from "../components/VerdictBadge";
 import { surnameOnly } from "../lib/mask";
 
 export default function StaffDetail() {
@@ -56,10 +57,8 @@ export default function StaffDetail() {
         </button>
         <h1 className="ml-1 text-lg font-bold text-slate-900">건 상세</h1>
         <span className="font-mono text-xs text-slate-400">{c.lookupId}</span>
-        <span
-          className={`ml-auto rounded-full px-3 py-1 text-sm font-bold ${v.badge}`}
-        >
-          {v.label}
+        <span className="ml-auto">
+          <VerdictBadge verdict={c.verdict} showHint />
         </span>
       </header>
 
@@ -100,7 +99,7 @@ export default function StaffDetail() {
             <strong className={overLine ? "text-rose-600" : "text-emerald-600"}>
               {Math.abs(diffPp).toFixed(2)}%p {overLine ? "초과" : "이내"}
             </strong>
-            로 {c.verdict} 처리되었습니다.
+            로 <strong>{v.label}</strong>으로 분류되었습니다 (최종 결정은 담당자 확인 후).
           </p>
         </section>
 

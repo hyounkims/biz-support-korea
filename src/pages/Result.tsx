@@ -17,14 +17,15 @@ import type {
   CaseResult,
   DetailMatchResult,
   DistributionStat,
-  MatchQuery,
   ScoringRequest,
 } from "../domain/types";
-import { VERDICT_STYLE } from "../domain/constants";
+import { matchQueryOf } from "../domain/query";
+import { HUMAN_REVIEW_NOTICE, VERDICT_STYLE } from "../domain/constants";
 import RiskSpectrum from "../components/RiskSpectrum";
 import ReasonBars from "../components/ReasonBars";
 import DistributionChart from "../components/DistributionChart";
 import BaselineComparison from "../components/BaselineComparison";
+import VerdictBadge from "../components/VerdictBadge";
 import { surnameOnly } from "../lib/mask";
 import { getIndustryStat, getIndustryFundStat } from "../adapters/industryStats";
 import { comparePosition } from "../lib/comparePosition";
@@ -32,24 +33,6 @@ import { comparePosition } from "../lib/comparePosition";
 interface NavState {
   match?: DetailMatchResult;
   applied?: boolean;
-  submitError?: string | null;
-}
-
-/** 저장된 신청 조건에서 비교 입력을 복원 — 새로고침·URL 재방문 경로 */
-function queryFromInput(input: ScoringRequest): MatchQuery | null {
-  if (!input.industryKey || !input.fundType) return null;
-  return {
-    industryGroup: input.industryGroup,
-    industryKey: input.industryKey,
-    industryName: input.industryName ?? input.industryKey,
-    fundType: input.fundType,
-    bizAgeBand: input.bizAgeBand,
-    salesBand: input.salesBand,
-    amountBand: input.amountBand,
-    bizAgeYears: input.bizAgeYears ?? null,
-    salesManwon: input.salesManwon ?? null,
-    amountManwon: input.amountManwon ?? null,
-  };
 }
 
 export default function Result() {
@@ -63,12 +46,14 @@ export default function Result() {
   const [match, setMatch] = useState<DetailMatchResult | null>(navState.match ?? null);
   const [loading, setLoading] = useState(Boolean(lookupId));
   const [pending, setPending] = useState(false);
+  const [queuePosition, setQueuePosition] = useState<number | null>(null);
+  const [pendingSince, setPendingSince] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [scoreError, setScoreError] = useState<string | null>(null);
   const [appealMsg, setAppealMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    // 조회번호가 없는 경우(접수 실패) — 폴링하지 않고 nav state의 비교만 보여준다.
+    // 라우트가 /result/:lookupId 하나뿐이라 실제로는 항상 존재한다(방어적 가드).
     if (!lookupId) return;
 
     let cancelled = false;
@@ -77,7 +62,7 @@ export default function Result() {
     /** nav state가 없을 때(새로고침 등) 저장된 조건으로 비교를 복원한다 */
     async function restoreMatch(inputQuery?: ScoringRequest) {
       if (!inputQuery) return;
-      const q = queryFromInput(inputQuery);
+      const q = matchQueryOf(inputQuery);
       if (!q) return;
       const restored = await getDetailMatch(q);
       if (!cancelled && restored) setMatch(restored);
@@ -94,6 +79,8 @@ export default function Result() {
         if (!navState.match) void restoreMatch(outcome.inputQuery);
       } else if (outcome.kind === "pending") {
         setPending(true);
+        setQueuePosition(outcome.queuePosition);
+        setPendingSince(outcome.createdAt);
         if (!navState.match) void restoreMatch(outcome.inputQuery);
         timer = setTimeout(poll, 3000);
       } else if (outcome.kind === "error") {
@@ -122,21 +109,6 @@ export default function Result() {
       reasonText: "(체험판) 이의제기 절차 안내 요청",
     });
     setAppealMsg(res.message);
-  }
-
-  // 조회번호도 비교 결과도 없는 경우 — 조회번호 없는 /result를 직접 입력·북마크로 열었을 때.
-  // 이 상태로 그냥 렌더하면 "비교만 표시합니다"라고 말하면서 비교가 없는 모순된 화면이 된다.
-  if (!lookupId && !match) {
-    return (
-      <CenterMsg>
-        <div className="flex flex-col items-center gap-2 text-center">
-          <p>표시할 결과가 없습니다. 조건을 다시 입력해 주세요.</p>
-          <button onClick={() => navigate("/")} className="text-sm underline">
-            조건 입력으로 →
-          </button>
-        </div>
-      </CenterMsg>
-    );
   }
 
   // 보여줄 것이 아무것도 없는 경우에만 전면 메시지를 띄운다.
@@ -173,24 +145,27 @@ export default function Result() {
           있습니다. (체험판 심사입니다)
         </div>
       )}
-      {navState.submitError && (
-        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
-          접수 처리에 실패해 조회번호가 발급되지 않았습니다({navState.submitError}). 아래
-          <strong> 업종 평균 대비 비교 결과는 정상적으로 확인</strong>하실 수 있습니다.
-        </div>
-      )}
 
       {/* 판정 결과 — 서버 계산이 끝나야 채워진다 */}
       {result && v ? (
         <>
           <section className={`rounded-xl border p-5 ${v.banner}`}>
-            <div className="flex items-center gap-2">
-              <span className={`rounded-full px-3 py-1 text-sm font-bold ${v.badge}`}>
-                {v.label}
-              </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <VerdictBadge verdict={result.verdict} showHint />
               <span className="text-xs text-slate-500">조회번호 {result.lookupId}</span>
             </div>
-            <p className="mt-3 text-sm leading-relaxed text-slate-700">{result.noticeText}</p>
+            {/*
+              noticeText는 모형이 생성한 문장(client_results.신청자_안내문, 설계 §5.2)이라
+              "지원 가능 기준을 충족하였습니다"처럼 최종 결정처럼 읽힌다. 데이터를 고칠 수는
+              없으므로 출처를 밝혀 감싸고, 바로 아래에 사람 심사 문구를 붙인다.
+            */}
+            <p className="mt-3 text-xs font-medium text-slate-500">모형이 생성한 안내문</p>
+            <p className="mt-1 text-sm leading-relaxed text-slate-700">{result.noticeText}</p>
+            {/* 사람이 직접 심사한다는 점을 판정 바로 아래에서 강조한다 */}
+            <p className="mt-3 flex gap-2 rounded-lg bg-white/70 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
+              <span aria-hidden>👤</span>
+              <span>{HUMAN_REVIEW_NOTICE}</span>
+            </p>
           </section>
 
           <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
@@ -240,7 +215,13 @@ export default function Result() {
         </>
       ) : (
         /* 결과 자리를 비워두지 않고 진행 상태를 알린다 — 비교 섹션은 아래에서 이미 보인다 */
-        <ScoringStatusBanner pending={pending} error={scoreError} notFound={notFound} />
+        <ScoringStatusBanner
+          pending={pending}
+          error={scoreError}
+          notFound={notFound}
+          queuePosition={queuePosition}
+          pendingSince={pendingSince}
+        />
       )}
 
       {/* 업종 평균 대비 내 조건 비교 + 추천 + 자금유형 현황 */}
@@ -283,6 +264,11 @@ export default function Result() {
 
       {/* 하단 고지 */}
       <footer className="mt-8 rounded-lg bg-slate-100 px-4 py-4 text-xs leading-relaxed text-slate-500">
+        <strong>모든 심사는 담당자가 직접 합니다.</strong> 모형이 산출한 "승인 유력 / 거절 유력"은
+        담당자가 참고하는 자료일 뿐이며, 시스템이 사람 없이 지원 여부를 결정하지 않습니다.
+        따라서 실제 심사 결과는 이 화면의 표시와 다를 수 있습니다.
+        <br />
+        <br />
         본 화면의 심사 결과는 체험용이며 실제 심사 결과가 아닙니다. 비교에 쓰인 통계는{" "}
         <strong>실제로 승인·실행된 대출만 모은 것</strong>으로 거절된 신청은 포함되지 않으며,
         표시된 비교·추천은 통계적 경향을 보여주는 것이라 심사 결과를 예측·보장하지 않습니다.
@@ -292,15 +278,24 @@ export default function Result() {
   );
 }
 
+/** 이 시간을 넘기면 "평소보다 오래 걸린다"고 알린다 (건당 1분 기준의 여유값) */
+const SLOW_WAIT_MINUTES = 5;
+
 /** 심사 진행 상태 — 결과가 아직 없을 때 판정 섹션 자리에 들어간다 */
 function ScoringStatusBanner({
   pending,
   error,
   notFound,
+  queuePosition,
+  pendingSince,
 }: {
   pending: boolean;
   error: string | null;
   notFound: boolean;
+  /** 심사 대기 순번. null이면 순번 없이 표시한다 */
+  queuePosition: number | null;
+  /** 접수 시각(ISO) — 경과 시간 계산용 */
+  pendingSince: string | null;
 }) {
   if (error) {
     return (
@@ -316,14 +311,47 @@ function ScoringStatusBanner({
       </div>
     );
   }
+  const elapsedMin =
+    pendingSince != null
+      ? Math.floor((Date.now() - new Date(pendingSince).getTime()) / 60_000)
+      : null;
+
   if (pending) {
     return (
-      <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-600">
-        <div className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
-        <span>
-          심사 중입니다 — 결과가 나오는 대로 이 화면에 자동으로 표시됩니다. 그동안 아래
-          비교 결과를 먼저 확인해 보세요.
-        </span>
+      <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-600">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
+          <span className="font-semibold text-slate-700">심사 중</span>
+          {/* 대기 순번 — 서버가 자기 큐 순번을 주기 시작하면 그 값으로 교체된다 */}
+          {queuePosition != null && (
+            <>
+              <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700 tabular-nums">
+                대기 {queuePosition}번째
+              </span>
+            </>
+          )}
+          {/*
+            "예상 N분"처럼 완료 시점을 약속하지 않는다 — 모형 서버 처리량을 알 수 없고,
+            서버가 응답하지 못하는 동안에도 카운트다운이 그럴듯하게 흘러가 거짓 기대를 만든다.
+            대신 이미 일어난 사실(경과 시간)만 보여주고, 오래 걸리면 그 사실을 알린다.
+          */}
+          {elapsedMin != null && (
+            <span className="text-xs tabular-nums text-slate-500">
+              경과 {elapsedMin < 1 ? "1분 미만" : `${elapsedMin}분`}
+            </span>
+          )}
+        </div>
+        <p className="mt-2 text-xs leading-relaxed text-slate-500">
+          모형 심사는 보통 건당 1분 정도 걸립니다. 결과가 나오는 대로 이 화면에 자동으로
+          표시되며, 창을 닫아도 조회번호로 다시 확인할 수 있습니다. 그동안 아래 비교 결과를
+          먼저 확인해 보세요.
+        </p>
+        {elapsedMin != null && elapsedMin >= SLOW_WAIT_MINUTES && (
+          <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-700">
+            평소보다 오래 걸리고 있습니다. 모형 서버가 응답하지 못하는 상태일 수 있습니다 —
+            조회번호를 저장해 두시면 나중에 결과를 확인하실 수 있습니다.
+          </p>
+        )}
       </div>
     );
   }
