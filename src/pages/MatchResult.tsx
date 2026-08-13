@@ -216,14 +216,20 @@ function LeverBar({
   const baselinePct = (baseline / maxMean) * 100;
   const worse = favorable === undefined ? mean > baseline : !favorable;
   return (
-    <div title={hoverText} className={hoverText ? "cursor-help" : undefined}>
-      <div className="mb-1 flex items-center justify-between text-sm">
+    <div className={hoverText ? "group relative" : undefined}>
+      {hoverText && (
+        <div className="pointer-events-none absolute -top-8 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-md bg-slate-900 px-2.5 py-1.5 text-xs font-medium text-white opacity-0 shadow-lg group-hover:opacity-100">
+          {hoverText}
+          <div className="absolute left-1/2 top-full h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-slate-900" />
+        </div>
+      )}
+      <div className={`mb-1 flex items-center justify-between text-sm ${hoverText ? "cursor-help" : ""}`}>
         <span className="text-slate-700">{label}</span>
         <span className={`font-semibold tabular-nums ${worse ? "text-rose-600" : "text-emerald-600"}`}>
           {mean.toFixed(1)}%{n < 10 && <span className="ml-1 text-xs text-slate-400">(표본 {n}건)</span>}
         </span>
       </div>
-      <div className="relative h-3 w-full rounded bg-slate-100">
+      <div className={`relative h-3 w-full rounded bg-slate-100 ${hoverText ? "cursor-help" : ""}`}>
         <div
           className={`h-full rounded ${worse ? "bg-rose-400" : "bg-emerald-400"}`}
           style={{ width: `${Math.min(widthPct, 100)}%` }}
