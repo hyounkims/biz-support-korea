@@ -1,64 +1,118 @@
 /**
- * 결과 화면 (PROJECT_DESIGN §7.1-2).
- * 판정 배너 / 유사사례 고지 / 위험등급 스펙트럼 / 위험도 카드 / 사유 Top3 /
- * 다음 행동 3종(이의제기는 상태 어댑터 호출) / 하단 권리 고지.
+ * 결과 화면 (설계 §7.1-2). 통계 비교와 서버 심사 결과가 **같은 화면에 순차적으로** 채워진다.
+ *
+ * 렌더 순서: 접수 안내 → (결과 도착 시) 판정·PD·사유 → 신청 정보 → 업종 평균 대비 비교 →
+ *           추천 → 자금유형 현황 → 권리 고지
+ *
+ * 핵심 제약: **비교 섹션은 모델 서버·Supabase 가용성과 무관하게 보여야 한다.**
+ * 데이터 출처 2단 폴백 — ① nav state(첫 렌더) → ② new_applications.input_query(새로고침).
+ * localStorage는 쓰지 않는다(설계 §11).
  */
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { resolveCase } from "../adapters/resolve";
 import { stubStateAdapter } from "../adapters/state";
-import type { CaseResult } from "../domain/types";
+import { getDetailMatch } from "../adapters/detailStats";
+import type {
+  CaseResult,
+  DetailMatchResult,
+  DistributionStat,
+  MatchQuery,
+  ScoringRequest,
+} from "../domain/types";
 import { VERDICT_STYLE } from "../domain/constants";
 import RiskSpectrum from "../components/RiskSpectrum";
 import ReasonBars from "../components/ReasonBars";
 import DistributionChart from "../components/DistributionChart";
+import BaselineComparison from "../components/BaselineComparison";
 import { surnameOnly } from "../lib/mask";
 import { getIndustryStat, getIndustryFundStat } from "../adapters/industryStats";
 import { comparePosition } from "../lib/comparePosition";
-import type { DistributionStat } from "../domain/types";
+
+interface NavState {
+  match?: DetailMatchResult;
+  applied?: boolean;
+  submitError?: string | null;
+}
+
+/** 저장된 신청 조건에서 비교 입력을 복원 — 새로고침·URL 재방문 경로 */
+function queryFromInput(input: ScoringRequest): MatchQuery | null {
+  if (!input.industryKey || !input.fundType) return null;
+  return {
+    industryGroup: input.industryGroup,
+    industryKey: input.industryKey,
+    industryName: input.industryName ?? input.industryKey,
+    fundType: input.fundType,
+    bizAgeBand: input.bizAgeBand,
+    salesBand: input.salesBand,
+    amountBand: input.amountBand,
+    bizAgeYears: input.bizAgeYears ?? null,
+    salesManwon: input.salesManwon ?? null,
+    amountManwon: input.amountManwon ?? null,
+  };
+}
 
 export default function Result() {
-  const { lookupId } = useParams<{ lookupId: string }>();
+  const { lookupId } = useParams<{ lookupId?: string }>();
   const location = useLocation();
   const navigate = useNavigate();
-  const navState = location.state as { applied?: boolean } | null;
-  const applied = navState?.applied ?? false;
+  const navState = (location.state as NavState | null) ?? {};
 
   const [result, setResult] = useState<CaseResult | null>(null);
-  const [loading, setLoading] = useState(true);
+  // 비교 결과는 nav state에서 먼저 받는다 — 접수 성공/실패와 무관하게 항상 존재한다.
+  const [match, setMatch] = useState<DetailMatchResult | null>(navState.match ?? null);
+  const [loading, setLoading] = useState(Boolean(lookupId));
   const [pending, setPending] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [notFound, setNotFound] = useState(false);
+  const [scoreError, setScoreError] = useState<string | null>(null);
   const [appealMsg, setAppealMsg] = useState<string | null>(null);
 
   useEffect(() => {
+    // 조회번호가 없는 경우(접수 실패) — 폴링하지 않고 nav state의 비교만 보여준다.
     if (!lookupId) return;
+
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
+
+    /** nav state가 없을 때(새로고침 등) 저장된 조건으로 비교를 복원한다 */
+    async function restoreMatch(inputQuery?: ScoringRequest) {
+      if (!inputQuery) return;
+      const q = queryFromInput(inputQuery);
+      if (!q) return;
+      const restored = await getDetailMatch(q);
+      if (!cancelled && restored) setMatch(restored);
+    }
 
     async function poll() {
       const outcome = await resolveCase(lookupId!);
       if (cancelled) return;
       setLoading(false);
+
       if (outcome.kind === "ready") {
         setResult(outcome.result);
         setPending(false);
+        if (!navState.match) void restoreMatch(outcome.inputQuery);
       } else if (outcome.kind === "pending") {
         setPending(true);
+        if (!navState.match) void restoreMatch(outcome.inputQuery);
         timer = setTimeout(poll, 3000);
       } else if (outcome.kind === "error") {
-        setErrorMsg(outcome.message);
+        setScoreError(outcome.message);
         setPending(false);
+        if (!navState.match) void restoreMatch(outcome.inputQuery);
       } else {
-        setResult(null);
+        setNotFound(true);
         setPending(false);
       }
     }
-    poll();
+    void poll();
 
     return () => {
       cancelled = true;
       clearTimeout(timer);
     };
+    // navState.match는 최초 마운트 시점의 값만 의미가 있다(라우팅으로 들어온 직후).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lookupId]);
 
   async function handleAppeal() {
@@ -70,33 +124,26 @@ export default function Result() {
     setAppealMsg(res.message);
   }
 
-  if (loading) {
-    return <CenterMsg>불러오는 중…</CenterMsg>;
-  }
-  if (pending) {
+  // 조회번호도 비교 결과도 없는 경우 — 조회번호 없는 /result를 직접 입력·북마크로 열었을 때.
+  // 이 상태로 그냥 렌더하면 "비교만 표시합니다"라고 말하면서 비교가 없는 모순된 화면이 된다.
+  if (!lookupId && !match) {
     return (
       <CenterMsg>
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
-          <p>심사 중입니다… 결과가 나오는 대로 자동으로 표시됩니다.</p>
-          <p className="font-mono text-xs text-slate-400">조회번호 {lookupId}</p>
-        </div>
-      </CenterMsg>
-    );
-  }
-  if (errorMsg) {
-    return (
-      <CenterMsg>
-        <div className="flex flex-col items-center gap-2 text-rose-600">
-          <p>{errorMsg}</p>
+        <div className="flex flex-col items-center gap-2 text-center">
+          <p>표시할 결과가 없습니다. 조건을 다시 입력해 주세요.</p>
           <button onClick={() => navigate("/")} className="text-sm underline">
-            처음으로
+            조건 입력으로 →
           </button>
         </div>
       </CenterMsg>
     );
   }
-  if (!result) {
+
+  // 보여줄 것이 아무것도 없는 경우에만 전면 메시지를 띄운다.
+  if (loading && !match) {
+    return <CenterMsg>불러오는 중…</CenterMsg>;
+  }
+  if (notFound && !match) {
     return (
       <CenterMsg>
         결과를 찾을 수 없습니다.{" "}
@@ -107,8 +154,7 @@ export default function Result() {
     );
   }
 
-  const v = VERDICT_STYLE[result.verdict];
-  const diffPp = result.pdPct - result.thresholdPct;
+  const v = result ? VERDICT_STYLE[result.verdict] : null;
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
@@ -119,80 +165,90 @@ export default function Result() {
         ← 처음으로
       </button>
 
-      {applied && result && (
+      {/* 접수 안내 / 접수 실패 안내 */}
+      {navState.applied && lookupId && (
         <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
           신규 신청이 접수되었습니다. 조회번호{" "}
-          <strong className="font-mono">{result.lookupId}</strong> 로 언제든 이
-          결과를 다시 확인할 수 있습니다. (체험판 심사 결과입니다)
+          <strong className="font-mono">{lookupId}</strong>로 언제든 이 결과를 다시 확인할 수
+          있습니다. (체험판 심사입니다)
+        </div>
+      )}
+      {navState.submitError && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+          접수 처리에 실패해 조회번호가 발급되지 않았습니다({navState.submitError}). 아래
+          <strong> 업종 평균 대비 비교 결과는 정상적으로 확인</strong>하실 수 있습니다.
         </div>
       )}
 
-      {/* 판정 배너 */}
-      <section className={`rounded-xl border p-5 ${v.banner}`}>
-        <div className="flex items-center gap-2">
-          <span className={`rounded-full px-3 py-1 text-sm font-bold ${v.badge}`}>
-            {v.label}
-          </span>
-          <span className="text-xs text-slate-500">조회번호 {result.lookupId}</span>
-        </div>
-        <p className="mt-3 text-sm leading-relaxed text-slate-700">
-          {result.noticeText}
-        </p>
-      </section>
+      {/* 판정 결과 — 서버 계산이 끝나야 채워진다 */}
+      {result && v ? (
+        <>
+          <section className={`rounded-xl border p-5 ${v.banner}`}>
+            <div className="flex items-center gap-2">
+              <span className={`rounded-full px-3 py-1 text-sm font-bold ${v.badge}`}>
+                {v.label}
+              </span>
+              <span className="text-xs text-slate-500">조회번호 {result.lookupId}</span>
+            </div>
+            <p className="mt-3 text-sm leading-relaxed text-slate-700">{result.noticeText}</p>
+          </section>
 
-      {/* 신청 정보 요약 */}
-      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
-        <Field label="신청자" value={surnameOnly(result.maskedName)} />
-        <Field label="업종" value={result.industryName} />
-        <Field label="소재지" value={result.region} />
-        <Field label="자금유형" value={result.fundType} />
-        <Field label="신청일" value={result.appliedDate} />
-        <Field label="신청금액" value={`${result.amountManwon.toLocaleString()}만원`} />
-      </dl>
+          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
+            <Field label="신청자" value={surnameOnly(result.maskedName)} />
+            <Field label="업종" value={result.industryName} />
+            <Field label="소재지" value={result.region} />
+            <Field label="자금유형" value={result.fundType} />
+            <Field label="신청일" value={result.appliedDate} />
+            <Field label="신청금액" value={`${result.amountManwon.toLocaleString()}만원`} />
+          </dl>
 
-      {/* 위험등급 스펙트럼 */}
-      <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="mb-3 text-sm font-semibold text-slate-800">위험등급</h2>
-        <RiskSpectrum
-          grade={result.grade}
-          pdPct={result.pdPct}
-          thresholdPct={result.thresholdPct}
-        />
-      </section>
+          <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+            <h2 className="mb-3 text-sm font-semibold text-slate-800">위험등급</h2>
+            <RiskSpectrum
+              grade={result.grade}
+              pdPct={result.pdPct}
+              thresholdPct={result.thresholdPct}
+            />
+          </section>
 
-      {/* 예측 위험도 카드 */}
-      <section className="mt-4 grid grid-cols-2 gap-3">
-        <Stat label="예측 위험도" value={`${result.pdPct.toFixed(2)}%`} />
-        <Stat
-          label="허용 기준선 대비"
-          value={`${diffPp >= 0 ? "+" : ""}${diffPp.toFixed(2)}%p`}
-          tone={diffPp > 0 ? "bad" : "good"}
-        />
-      </section>
+          <section className="mt-4 grid grid-cols-2 gap-3">
+            <Stat label="예측 위험도" value={`${result.pdPct.toFixed(2)}%`} />
+            <Stat
+              label="허용 기준선 대비"
+              value={`${result.pdPct - result.thresholdPct >= 0 ? "+" : ""}${(
+                result.pdPct - result.thresholdPct
+              ).toFixed(2)}%p`}
+              tone={result.pdPct - result.thresholdPct > 0 ? "bad" : "good"}
+            />
+          </section>
 
-      {/* 업종 분포 대비 위치 */}
-      {result.industryGroup && (
-        <IndustryComparisonSection
-          industryGroup={result.industryGroup}
-          fundType={result.fundType}
-          pdPct={result.pdPct}
-        />
+          {result.industryGroup && (
+            <IndustryComparisonSection
+              industryGroup={result.industryGroup}
+              fundType={result.fundType}
+              pdPct={result.pdPct}
+            />
+          )}
+
+          <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+            <h2 className="mb-3 text-sm font-semibold text-slate-800">주요 판정 사유</h2>
+            <ReasonBars reasons={result.reasons} />
+            <p className="mt-3 text-xs text-slate-400">
+              빨강 = 위험 증가 요인, 파랑 = 위험 감소(긍정) 요인
+            </p>
+          </section>
+        </>
+      ) : (
+        /* 결과 자리를 비워두지 않고 진행 상태를 알린다 — 비교 섹션은 아래에서 이미 보인다 */
+        <ScoringStatusBanner pending={pending} error={scoreError} notFound={notFound} />
       )}
 
-      {/* 사유 Top3 */}
-      <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
-        <h2 className="mb-3 text-sm font-semibold text-slate-800">
-          주요 판정 사유
-        </h2>
-        <ReasonBars reasons={result.reasons} />
-        <p className="mt-3 text-xs text-slate-400">
-          빨강 = 위험 증가 요인, 파랑 = 위험 감소(긍정) 요인
-        </p>
-      </section>
+      {/* 업종 평균 대비 내 조건 비교 + 추천 + 자금유형 현황 */}
+      {match && <BaselineComparison match={match} />}
 
-      {/* 다음 행동 3종 */}
+      {/* 다음 행동 */}
       <section className="mt-4 grid gap-3 sm:grid-cols-3">
-        <ActionCard title="재신청 안내" desc="조건 변경 후 재평가받을 수 있습니다.">
+        <ActionCard title="재신청 안내" desc="조건 변경 후 다시 확인할 수 있습니다.">
           <button
             onClick={() => navigate("/")}
             className="text-sm font-semibold text-slate-700 hover:underline"
@@ -211,7 +267,8 @@ export default function Result() {
         <ActionCard title="이의제기 접수" desc="결과에 이의가 있으면 접수합니다.">
           <button
             onClick={handleAppeal}
-            className="text-sm font-semibold text-slate-700 hover:underline"
+            disabled={!result}
+            className="text-sm font-semibold text-slate-700 hover:underline disabled:text-slate-300 disabled:hover:no-underline"
           >
             이의제기 →
           </button>
@@ -226,9 +283,53 @@ export default function Result() {
 
       {/* 하단 고지 */}
       <footer className="mt-8 rounded-lg bg-slate-100 px-4 py-4 text-xs leading-relaxed text-slate-500">
-        본 화면의 데이터는 체험을 위한 가상 사례이며 실제 심사 결과가 아닙니다.
+        본 화면의 심사 결과는 체험용이며 실제 심사 결과가 아닙니다. 비교에 쓰인 통계는{" "}
+        <strong>실제로 승인·실행된 대출만 모은 것</strong>으로 거절된 신청은 포함되지 않으며,
+        표시된 비교·추천은 통계적 경향을 보여주는 것이라 심사 결과를 예측·보장하지 않습니다.
         신청인은 심사 결과에 대해 설명을 요구하고 이의를 제기할 권리가 있습니다.
       </footer>
+    </div>
+  );
+}
+
+/** 심사 진행 상태 — 결과가 아직 없을 때 판정 섹션 자리에 들어간다 */
+function ScoringStatusBanner({
+  pending,
+  error,
+  notFound,
+}: {
+  pending: boolean;
+  error: string | null;
+  notFound: boolean;
+}) {
+  if (error) {
+    return (
+      <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-4 text-sm text-rose-700">
+        심사 중 오류가 발생했습니다: {error}
+      </div>
+    );
+  }
+  if (notFound) {
+    return (
+      <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-600">
+        심사 결과를 찾을 수 없습니다. 아래 비교 결과만 표시합니다.
+      </div>
+    );
+  }
+  if (pending) {
+    return (
+      <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-600">
+        <div className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
+        <span>
+          심사 중입니다 — 결과가 나오는 대로 이 화면에 자동으로 표시됩니다. 그동안 아래
+          비교 결과를 먼저 확인해 보세요.
+        </span>
+      </div>
+    );
+  }
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-600">
+      심사 결과 없이 업종 평균 비교만 표시합니다.
     </div>
   );
 }
@@ -252,11 +353,7 @@ function Stat({
   tone?: "good" | "bad";
 }) {
   const color =
-    tone === "bad"
-      ? "text-rose-600"
-      : tone === "good"
-        ? "text-emerald-600"
-        : "text-slate-900";
+    tone === "bad" ? "text-rose-600" : tone === "good" ? "text-emerald-600" : "text-slate-900";
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4">
       <p className="text-xs text-slate-400">{label}</p>
@@ -283,7 +380,7 @@ function ActionCard({
   );
 }
 
-/** 업종 PD 분포 대비 현재 값 위치 — 업종그룹 단위 / 업종×자금유형 단위 토글 */
+/** 업종 PD 분포 대비 현재 값 위치 — 모델이 낸 PD가 있을 때만 의미가 있다 */
 function IndustryComparisonSection({
   industryGroup,
   fundType,
@@ -318,13 +415,13 @@ function IndustryComparisonSection({
     <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-slate-800">
-          같은 조건군과 비교한 내 위치
+          위험도 분포에서 내 위치
         </h2>
         <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
           <button
             onClick={() => setMode("industry")}
             className={`rounded-md px-2.5 py-1 font-medium ${
-              mode === "industry" ? "bg-white shadow-sm text-slate-900" : "text-slate-500"
+              mode === "industry" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
             }`}
           >
             업종 단위
@@ -333,7 +430,7 @@ function IndustryComparisonSection({
             onClick={() => setMode("industryFund")}
             disabled={!fundStat}
             className={`rounded-md px-2.5 py-1 font-medium disabled:opacity-40 ${
-              mode === "industryFund" ? "bg-white shadow-sm text-slate-900" : "text-slate-500"
+              mode === "industryFund" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
             }`}
             title={!fundStat ? "이 자금유형은 표본이 적어 업종 단위만 제공됩니다" : ""}
           >
@@ -348,8 +445,6 @@ function IndustryComparisonSection({
 
 function CenterMsg({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-[50vh] items-center justify-center text-slate-500">
-      {children}
-    </div>
+    <div className="flex min-h-[50vh] items-center justify-center text-slate-500">{children}</div>
   );
 }

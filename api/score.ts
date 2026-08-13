@@ -7,6 +7,20 @@
  * 이 함수 → FastAPI: { lookupId, callbackUrl, ...ScoringRequest }
  * FastAPI 응답: 제출 수락 여부만 즉시 반환 (계산 결과 아님)
  *
+ * 이 함수는 body를 그대로 전달한다(pass-through) — ScoringRequest 필드가 늘어나도
+ * 여기는 손댈 필요가 없다. 단, **아래 변경을 모델 서버 담당자와 확인해야 한다**:
+ *
+ *   1) 추가된 수치 필드 3개: bizAgeYears(년, 소수점) / salesManwon / amountManwon.
+ *      요청 스키마가 strict validation이면 미지의 필드로 **422가 나 전 건 실패**한다.
+ *   2) salesBand / amountBand의 **값 목록이 바뀌었다**(필드명은 동일).
+ *      mock 스케일 경계가 실데이터에서 한 구간에 50~59%씩 쏠려 재조정했다(설계 §9.2 ③).
+ *        salesBand:  lt5k/k5_15/k15_30/ge30  →  lt15k/k15_30/k30_70/ge70
+ *        amountBand: lt2k/k2_4/ge4k          →  lt2k/k2_4/k4_6/ge6k
+ *   3) industryKey: 5자리 표준산업분류 코드지만, 표본이 적은 업종은
+ *      "food:__other__" 같은 **합성 rollup 키**가 온다(대응 코드가 없음).
+ *      따라서 표시·저장용으로만 쓸 수 있다 — 모델 피처로 쓰려면
+ *      rollup일 때 null + industryGroup 폴백을 합의해야 한다(설계 §5.4-(1)).
+ *
  * 필요 환경변수 (Vercel):
  *   MODEL_API_URL — FastAPI 베이스 URL
  *   MODEL_API_KEY — 공유 비밀키 (제출 시 Authorization 헤더, 콜백 수신 시 검증에도 동일하게 사용)

@@ -5,19 +5,25 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { getApplicationRow, type ApplicationRow } from "../adapters/applications";
-import {
-  AMOUNT_BANDS,
-  BIZ_AGE_BANDS,
-  INDUSTRY_GROUPS,
-  SALES_BANDS,
-  VERDICT_STYLE,
-} from "../domain/constants";
+import { VERDICT_STYLE } from "../domain/constants";
+import { ageBandLabel, amountBandLabel, salesBandLabel } from "../domain/bands";
+import { formatManwon, formatYears } from "../lib/format";
 import ReasonBars from "../components/ReasonBars";
 import RiskSpectrum from "../components/RiskSpectrum";
 import { surnameOnly } from "../lib/mask";
 
-function bandLabel(options: { key: string; label: string }[], key?: string) {
-  return options.find((o) => o.key === key)?.label ?? key ?? "-";
+/**
+ * 입력 조건 표시 — 신청자가 실제 수치를 넣었으면 그 값을, 구간만 골랐으면 구간 라벨을 보여준다.
+ * 담당자가 "이 사람이 정확한 수치를 제출했는지"를 구분할 수 있어야 하므로 둘을 섞지 않는다.
+ */
+function inputValueLabel(
+  exact: number | undefined,
+  band: string | undefined,
+  bandLabelOf: (k: string) => string,
+  format: (v: number) => string,
+): string {
+  if (exact != null) return format(exact);
+  return band ? `${bandLabelOf(band)} (구간만 선택)` : "-";
 }
 
 export default function StaffNewApplicationDetail() {
@@ -127,14 +133,41 @@ export default function StaffNewApplicationDetail() {
         <Field label="신청금액" value={`${c.amountManwon.toLocaleString()}만원`} />
       </dl>
 
-      {/* 입력 조건 (input_query) */}
+      {/* 입력 조건 (input_query) — 신청자가 제출한 원본 값 */}
       {input && (
-        <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-4">
-          <Field label="입력 업종그룹" value={bandLabel(INDUSTRY_GROUPS, input.industryGroup)} />
-          <Field label="입력 업력" value={bandLabel(BIZ_AGE_BANDS, input.bizAgeBand)} />
-          <Field label="입력 연매출" value={bandLabel(SALES_BANDS, input.salesBand)} />
-          <Field label="입력 희망금액" value={bandLabel(AMOUNT_BANDS, input.amountBand)} />
-        </dl>
+        <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+          <h2 className="mb-3 text-sm font-semibold text-slate-800">신청자 입력 조건</h2>
+          <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
+            <Field label="세부업종" value={input.industryName ?? input.industryKey ?? "-"} />
+            <Field
+              label="업력"
+              value={inputValueLabel(
+                input.bizAgeYears,
+                input.bizAgeBand,
+                ageBandLabel,
+                formatYears,
+              )}
+            />
+            <Field
+              label="연매출"
+              value={inputValueLabel(
+                input.salesManwon,
+                input.salesBand,
+                salesBandLabel,
+                formatManwon,
+              )}
+            />
+            <Field
+              label="희망금액"
+              value={inputValueLabel(
+                input.amountManwon,
+                input.amountBand,
+                amountBandLabel,
+                formatManwon,
+              )}
+            />
+          </dl>
+        </section>
       )}
 
       {/* 2열: PD 카드 | 사유 카드 */}

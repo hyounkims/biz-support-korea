@@ -1,119 +1,247 @@
 /**
- * 세부업종 통계 어댑터 — extract.py가 빌드 타임에 뽑은 detail-stats.json을 fetch.
- * 유사사례 조회를 "4조건 버킷 매칭"에서 "세부업종×자금유형 평균(Level 1) 대비 내 위치"로
- * 대체한다. 화면은 이 어댑터를 통해서만 접근한다.
+ * 유사조건 통계 비교 어댑터 (설계 §5.4 / §7.1).
+ *
+ * 하는 일: "같은 세부업종·자금유형으로 대출받은 사람들의 **실제 스펙 평균**(업력 년 /
+ * 연매출 만원 / 신청금액 만원) 대비 내가 입력한 실제 수치는 어디쯤인가"를 계산하고,
+ * 모자란 부분에 대한 추천을 최대 2건 만든다.
+ *
+ * 하지 않는 일: **PD(부도확률) 추정.** 그건 모델 서버 몫이다. 과거 이 어댑터가 구간별
+ * 평균 PD를 마진 집계해 보여줬는데, 신청자가 이해할 수 없는 숫자였고 모델과 역할이
+ * 겹쳤다(설계 §9.2 ⑤). `pdPct`는 참고 수치로만 남아 있다.
+ *
+ * 이 계산은 100% 클라이언트에서 끝난다 — Supabase·모델 서버가 죽어도 동작해야 한다(설계 §7.1).
  */
-import type { DetailStat, DetailMatchResult, LeverRecommendation, MatchQuery } from "../domain/types";
+import type {
+  DetailMatchResult,
+  DetailStat,
+  DimensionCompare,
+  DimensionKey,
+  DimensionStat,
+  LeverRecommendation,
+  MatchQuery,
+} from "../domain/types";
+import {
+  ageBandLabel,
+  amountBandLabel,
+  resolveAge,
+  resolveAmount,
+  resolveSales,
+  salesBandLabel,
+} from "../domain/bands";
+import { formatManwon, formatYears } from "../lib/format";
+import { loadDetailStats } from "./taxonomy";
 
-const DATA_BASE = "/data";
+/**
+ * 평균 대비 ±10% 안이면 "비슷함"으로 본다.
+ *
+ * 비교 판정과 추천 하한이 **같은 상수를 공유**한다 — 화면에 "비슷함"으로 표시된 차원이
+ * 추천에는 뜨는 모순을 구조적으로 막기 위해서다. 사소한 격차로 잔소리하지 않는 효과도 있다.
+ */
+export const NEAR_THRESHOLD_PCT = 10;
 
-interface DetailStatsFile {
-  byDetailFund: Record<string, DetailStat>;
-  byDetail: Record<string, DetailStat>;
-}
+/** 추천 최대 개수 */
+const MAX_RECOMMENDATIONS = 2;
 
-let cache: DetailStatsFile | null = null;
-
-async function load(): Promise<DetailStatsFile> {
-  if (!cache) {
-    const res = await fetch(`${DATA_BASE}/detail-stats.json`);
-    cache = (await res.json()) as DetailStatsFile;
-  }
-  return cache;
-}
-
-/** 세부업종×자금유형 우선, 표본 부족(빌드 시 제외)이면 세부업종 단독으로 폴백 */
-async function resolveBaseline(industryName: string, fundType: string): Promise<DetailStat | null> {
-  const data = await load();
-  return data.byDetailFund[`${industryName}|${fundType}`] ?? data.byDetail[industryName] ?? null;
-}
-
-// 방향: age/sales는 값이 클수록(뒤 인덱스) 유리.
-// amount(희망금액)는 추천 대상에서 제외한다 — 실데이터 확인 결과 마진 평균이 반대로 나옴
-// (작은 금액 요청 집단이 오히려 위험도가 높음). 이는 "적게 신청하면 안전해진다"는 인과가
-// 아니라 "원래 큰 금액을 받아간 사업체가 더 크고 안정적이었다"는 교란(상환부담=금액/매출을
-// 매출과 분리해서 보면 생기는 왜곡)이라 방향성 추천으로 쓸 수 없다. 화면에는 비교 값만 보여준다.
-const AGE_ORDER = ["lt1", "y1_3", "y3_7", "ge7"];
-const SALES_ORDER = ["lt5k", "k5_15", "k15_30", "ge30"];
-
-const AGE_LABEL: Record<string, string> = { lt1: "1년 미만", y1_3: "1~3년", y3_7: "3~7년", ge7: "7년 이상" };
-const SALES_LABEL: Record<string, string> = {
-  lt5k: "5천만원 미만", k5_15: "5천만~1.5억", k15_30: "1.5억~3억", ge30: "3억 이상",
+const DIMENSION_LABEL: Record<DimensionKey, string> = {
+  bizAge: "업력",
+  sales: "연매출",
+  amount: "희망금액",
 };
 
-function bestFavorable(
-  order: string[],
-  direction: "higher" | "lower",
-  marginal: Record<string, { n: number; mean: number }>,
-  currentBand: string,
-): { band: string; n: number; mean: number } | null {
-  const idx = order.indexOf(currentBand);
-  const candidateBands = direction === "higher" ? order.slice(idx + 1) : order.slice(0, idx);
-  let best: { band: string; n: number; mean: number } | null = null;
-  for (const band of candidateBands) {
-    const m = marginal[band];
-    if (!m) continue;
-    if (!best || m.mean < best.mean) best = { band, ...m };
-  }
-  return best;
+/** 방향: 클수록 유리한가(업력·연매출) 작을수록 유리한가(희망금액) */
+const HIGHER_IS_BETTER: Record<DimensionKey, boolean> = {
+  bizAge: true,
+  sales: true,
+  amount: false,
+};
+
+/**
+ * 폴백 사다리: 세부업종×자금유형 → 세부업종 → 업종그룹×자금유형 → 업종그룹.
+ *
+ * 세부업종×자금유형이 항상 있을 수는 없다 — 세부업종(n≥30) 270종 안에서 n≥30인
+ * 자금유형은 평균 0.8개뿐이다. 어느 레벨이 쓰였는지는 `DetailStat.level`에 담겨
+ * 화면이 근거 단위와 n을 함께 표기한다.
+ */
+async function resolveBaseline(
+  industryKey: string,
+  fundType: string,
+): Promise<DetailStat | null> {
+  const data = await loadDetailStats();
+  const group = data.industries.find((i) => i.key === industryKey)?.group;
+
+  return (
+    data.byDetailFund[`${industryKey}|${fundType}`] ??
+    data.byDetail[industryKey] ??
+    (group ? data.byGroupFund[`${group}|${fundType}`] : undefined) ??
+    (group ? data.byGroup[group] : undefined) ??
+    null
+  );
 }
 
-function buildRecommendations(baseline: DetailStat, query: MatchQuery): LeverRecommendation[] {
-  const recs: LeverRecommendation[] = [];
+/** 한 차원 비교. 표본이 0이거나 평균이 0이면 비교를 포기하고 중립 처리한다 */
+function compareDimension(
+  dimension: DimensionKey,
+  myValue: number,
+  isFallback: boolean,
+  stat: DimensionStat,
+): DimensionCompare {
+  const base = {
+    dimension,
+    label: DIMENSION_LABEL[dimension],
+    myValue,
+    isFallback,
+    stat,
+  };
 
-  const ageCur = baseline.byAge[query.bizAgeBand];
-  const ageBest = bestFavorable(AGE_ORDER, "higher", baseline.byAge, query.bizAgeBand);
-  if (ageCur && ageBest && ageBest.mean < ageCur.mean) {
-    recs.push({
-      dimension: "bizAgeBand",
-      label: `업력을 늘려보세요 (${AGE_LABEL[query.bizAgeBand]} → ${AGE_LABEL[ageBest.band]})`,
-      currentBand: query.bizAgeBand,
-      recommendedBand: ageBest.band,
-      currentMean: ageCur.mean,
-      recommendedMean: ageBest.mean,
-      improvementPp: Math.round((ageCur.mean - ageBest.mean) * 100) / 100,
+  if (stat.n === 0 || stat.mean <= 0) {
+    return { ...base, diffPct: 0, verdict: "near", shortfallPct: 0 };
+  }
+
+  const diffPct = ((myValue - stat.mean) / stat.mean) * 100;
+  if (Math.abs(diffPct) <= NEAR_THRESHOLD_PCT) {
+    return { ...base, diffPct, verdict: "near", shortfallPct: 0 };
+  }
+
+  // 불리한 방향의 격차만 shortfall로 센다.
+  const shortfallPct = HIGHER_IS_BETTER[dimension]
+    ? Math.max(0, -diffPct)
+    : Math.max(0, diffPct);
+
+  return {
+    ...base,
+    diffPct,
+    verdict: diffPct > 0 ? "above" : "below",
+    shortfallPct,
+  };
+}
+
+/** 상환부담 비율(신청금액 ÷ 연매출) — 금액 추천 문구의 보조 근거 */
+function burdenRatioPct(amount: number, sales: number): number | null {
+  if (sales <= 0) return null;
+  return (amount / sales) * 100;
+}
+
+/**
+ * 추천 문구에서 "내 값"을 어떻게 부를지.
+ *
+ * 숫자를 입력하지 않은 사용자에게 "귀하는 1.8년입니다"라고 쓰면 **사용자가 말하지 않은 수치를
+ * 사실처럼 주장**하는 것이 된다(1.8은 구간 대표값일 뿐이다). 폴백일 때는 고른 구간을 그대로
+ * 인용한다 — 화면 막대에 "(구간 대표값으로 비교)"를 붙인 것과 같은 이유다.
+ */
+function myValuePhrase(
+  d: DimensionCompare,
+  bandLabel: string,
+  format: (v: number) => string,
+): string {
+  return d.isFallback
+    ? `선택하신 구간은 '${bandLabel}'입니다`
+    : `귀하는 ${format(d.myValue)}입니다`;
+}
+
+function buildRecommendations(
+  dimensions: DimensionCompare[],
+  baseline: DetailStat,
+  query: MatchQuery,
+): LeverRecommendation[] {
+  const byKey = new Map(dimensions.map((d) => [d.dimension, d]));
+  const candidates: LeverRecommendation[] = [];
+
+  const age = byKey.get("bizAge");
+  if (age && age.shortfallPct > 0) {
+    // 업력은 단기간에 바꿀 수 없는 값이라 "늘리세요"가 실행 가능한 조언이 아니다.
+    // 그래서 업력 부족은 서류 준비 추천으로 흡수한다.
+    candidates.push({
+      kind: "documents",
+      title: "업력이 짧은 편입니다 — 안정성을 보여주는 서류를 꼼꼼히 준비하세요",
+      detail:
+        `같은 조건 신청자의 평균 업력은 ${formatYears(baseline.bizAgeYears.mean)}` +
+        `(중위값 ${formatYears(baseline.bizAgeYears.median)})인데 ` +
+        `${myValuePhrase(age, ageBandLabel(query.bizAgeBand), formatYears)}. ` +
+        `업력은 단기간에 늘릴 수 없으므로, 매출 증빙·거래처 계약서·임대차 계약서처럼 ` +
+        `사업의 지속성과 안정성을 보여주는 자료를 빠짐없이 준비하는 것이 도움이 됩니다.`,
+      shortfallPct: age.shortfallPct,
     });
   }
 
-  const salesCur = baseline.bySales[query.salesBand];
-  const salesBest = bestFavorable(SALES_ORDER, "higher", baseline.bySales, query.salesBand);
-  if (salesCur && salesBest && salesBest.mean < salesCur.mean) {
-    recs.push({
-      dimension: "salesBand",
-      label: `연매출 규모가 더 커지면 유리합니다 (${SALES_LABEL[query.salesBand]} → ${SALES_LABEL[salesBest.band]})`,
-      currentBand: query.salesBand,
-      recommendedBand: salesBest.band,
-      currentMean: salesCur.mean,
-      recommendedMean: salesBest.mean,
-      improvementPp: Math.round((salesCur.mean - salesBest.mean) * 100) / 100,
+  const sales = byKey.get("sales");
+  if (sales && sales.shortfallPct > 0) {
+    candidates.push({
+      kind: "sales",
+      title: "연매출 규모가 평균보다 작습니다",
+      detail:
+        `같은 조건 신청자의 평균 연매출은 ${formatManwon(baseline.salesManwon.mean)}` +
+        `(중위값 ${formatManwon(baseline.salesManwon.median)})인데 ` +
+        `${myValuePhrase(sales, salesBandLabel(query.salesBand), formatManwon)}. ` +
+        `카드·현금·온라인 매출이 신고 매출에 모두 반영됐는지 먼저 확인해 보세요. ` +
+        `최근 매출이 늘고 있다면 그 추세를 함께 제출하는 것이 유리할 수 있습니다.`,
+      shortfallPct: sales.shortfallPct,
     });
   }
 
-  // 희망금액은 추천하지 않음(위 주석 참조) — 비교 화면에는 별도로 그대로 노출.
+  const amount = byKey.get("amount");
+  if (amount && amount.shortfallPct > 0) {
+    // 상환부담 비율은 두 값이 **모두 실제 입력**일 때만 제시한다 —
+    // 구간 대표값끼리 나눈 비율을 "귀하의 비율"로 말할 수는 없다.
+    const groupRatio = burdenRatioPct(
+      baseline.amountManwon.mean,
+      baseline.salesManwon.mean,
+    );
+    const myRatio =
+      sales && !sales.isFallback && !amount.isFallback
+        ? burdenRatioPct(amount.myValue, sales.myValue)
+        : null;
+    let ratioNote = "";
+    if (myRatio != null && groupRatio != null) {
+      ratioNote =
+        ` 매출 대비 신청금액 비율로 보면 귀하는 ${myRatio.toFixed(0)}%, ` +
+        `이 집단 평균은 ${groupRatio.toFixed(0)}%입니다.` +
+        (myRatio <= groupRatio
+          ? " 비율 자체는 평균보다 낮아 상환부담이 무리한 수준은 아닙니다."
+          : "");
+    }
+    candidates.push({
+      kind: "amount",
+      title: "희망금액이 평균보다 큽니다",
+      detail:
+        `같은 조건 신청자의 평균 신청금액은 ${formatManwon(baseline.amountManwon.mean)}` +
+        `(중위값 ${formatManwon(baseline.amountManwon.median)})인데 ` +
+        `${myValuePhrase(amount, amountBandLabel(query.amountBand), formatManwon)}.` +
+        ratioNote +
+        ` 금액을 조정하면 상환부담이 줄어 심사에 유리할 수 있습니다.`,
+      shortfallPct: amount.shortfallPct,
+    });
+  }
 
-  return recs.sort((a, b) => b.improvementPp - a.improvementPp);
+  return candidates
+    .sort((a, b) => b.shortfallPct - a.shortfallPct)
+    .slice(0, MAX_RECOMMENDATIONS);
 }
 
 export async function getDetailMatch(query: MatchQuery): Promise<DetailMatchResult | null> {
-  const baseline = await resolveBaseline(query.industryName, query.fundType);
+  const data = await loadDetailStats();
+  const baseline = await resolveBaseline(query.industryKey, query.fundType);
   if (!baseline) return null;
 
-  const ageM = baseline.byAge[query.bizAgeBand];
-  const salesM = baseline.bySales[query.salesBand];
-  const amountM = baseline.byAmount[query.amountBand];
-  if (!ageM || !salesM || !amountM) return null; // 이 조합에 대한 마진 데이터 없음
+  // 숫자를 입력하지 않았으면 밴드 대표값(구간별 실제 중위값)으로 폴백한다.
+  const myAge = resolveAge(query.bizAgeYears, query.bizAgeBand);
+  const mySales = resolveSales(query.salesManwon, query.salesBand);
+  const myAmount = resolveAmount(query.amountManwon, query.amountBand);
 
-  const currentAverage = (ageM.mean + salesM.mean + amountM.mean) / 3;
-  const worseThanBaseline = currentAverage > baseline.mean;
+  const dimensions: DimensionCompare[] = [
+    compareDimension("bizAge", myAge, query.bizAgeYears == null, baseline.bizAgeYears),
+    compareDimension("sales", mySales, query.salesManwon == null, baseline.salesManwon),
+    compareDimension("amount", myAmount, query.amountManwon == null, baseline.amountManwon),
+  ];
+
+  // 자금유형 현황은 업종그룹 단위로만 신뢰할 수 있다(세부업종 단위는 표본 부족).
+  const group = data.industries.find((i) => i.key === query.industryKey)?.group;
+  const fundMix = group ? (data.fundMixByGroup[group] ?? []) : [];
 
   return {
     query,
     baseline,
-    currentAgeMean: ageM,
-    currentSalesMean: salesM,
-    currentAmountMean: amountM,
-    currentAverage: Math.round(currentAverage * 100) / 100,
-    worseThanBaseline,
-    recommendations: worseThanBaseline ? buildRecommendations(baseline, query) : [],
+    dimensions,
+    recommendations: buildRecommendations(dimensions, baseline, query),
+    fundMix,
   };
 }

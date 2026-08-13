@@ -1,7 +1,11 @@
 /**
- * 유사매칭 폼과 표시용 라벨 정의.
- * 버킷 키는 PROJECT_DESIGN.md §5.4 와 build 스크립트(extract.py)의 정의와 일치해야 한다.
- * 이 파일이 프론트 폼과 버킷 키 매핑의 유일한 정의처다.
+ * 표시용 라벨과 색상 토큰 정의.
+ *
+ * **업종 목록은 여기 없다.** 업종그룹·세부업종은 `detail-stats.json`(extract.py 산출물)이
+ * 유일한 정의처이며 `adapters/taxonomy.ts`로 읽는다 — 코드에 업종명을 적었더니 전체의
+ * 39.2%만 덮는 상태로 드리프트했다(설계 §9.2 ②).
+ *
+ * 밴드 경계·대표값은 `domain/bands.ts`에 있고, 아래 라벨은 그 경계와 짝이 맞아야 한다.
  */
 import type { Grade, Verdict } from "./types";
 
@@ -10,17 +14,7 @@ export interface BandOption {
   label: string;
 }
 
-export const INDUSTRY_GROUPS: BandOption[] = [
-  { key: "food", label: "음식점" },
-  { key: "retail", label: "소매" },
-  { key: "wholesale", label: "도매" },
-  { key: "beauty", label: "미용·개인서비스" },
-  { key: "manuf", label: "제조" },
-  { key: "constr", label: "건설·운송" },
-  { key: "it", label: "IT·전문서비스" },
-  { key: "edu", label: "교육·보건·여가" },
-];
-
+/** 업력 구간 — 경계 유지(실측 분포 12.4/30.7/35.2/21.7%로 이미 고름) */
 export const BIZ_AGE_BANDS: BandOption[] = [
   { key: "lt1", label: "1년 미만" },
   { key: "y1_3", label: "1~3년" },
@@ -28,53 +22,32 @@ export const BIZ_AGE_BANDS: BandOption[] = [
   { key: "ge7", label: "7년 이상" },
 ];
 
+/** 연매출 구간 — 실데이터 스케일로 재조정(구 경계는 최상단에 50.7% 쏠림, 설계 §9.2 ③) */
 export const SALES_BANDS: BandOption[] = [
-  { key: "lt5k", label: "5천만원 미만" },
-  { key: "k5_15", label: "5천만~1.5억" },
+  { key: "lt15k", label: "1.5억 미만" },
   { key: "k15_30", label: "1.5억~3억" },
-  { key: "ge30", label: "3억 이상" },
+  { key: "k30_70", label: "3억~7억" },
+  { key: "ge70", label: "7억 이상" },
 ];
 
+/** 희망금액 구간 — 구 최상단 `ge4k`에 59.3%가 몰려 4천만 이상을 둘로 쪼갰다 */
 export const AMOUNT_BANDS: BandOption[] = [
   { key: "lt2k", label: "2천만원 미만" },
   { key: "k2_4", label: "2천만~4천만" },
-  { key: "ge4k", label: "4천만원 이상" },
+  { key: "k4_6", label: "4천만~6천만" },
+  { key: "ge6k", label: "6천만원 이상" },
 ];
 
-/** 금액구간 대표값(만원) — 구간 중앙값 근사. 희망금액 비교(평균 신청금액 대비)에 사용 */
-export const AMOUNT_REPRESENTATIVE_MANWON: Record<string, number> = {
-  lt2k: 1500,
-  k2_4: 3000,
-  ge4k: 5000,
-};
-
-/** 업종그룹별 세부 업종명 — 실데이터(client_results, 표준산업분류명) 최빈 업종 샘플 */
-export const INDUSTRY_NAMES_BY_GROUP: Record<string, string[]> = {
-  food: ["한식 일반 음식점업", "일식 음식점업", "커피 전문점", "중식 음식점업"],
-  retail: ["전자상거래 소매업", "체인화 편의점", "그 외 기타 종합 소매업"],
-  wholesale: ["상품 종합 도매업", "신선, 냉동 및 기타 수산물 도매업", "화장품 및 화장용품 도매업"],
-  beauty: ["두발 미용업", "피부 미용업", "기타 미용업"],
-  manuf: ["그 외 기타 금속가공업", "화장품 제조업", "주형 및 금형 제조업"],
-  constr: ["일반 화물자동차 운송업", "택배업", "도배, 실내장식 및 내장 목공사업"],
-  it: ["인테리어 디자인업", "응용 소프트웨어 개발 및 공급업", "광고 대행업"],
-  edu: ["일반 교과 학원", "체력단련시설 운영업", "기타 교육지원 서비스업"],
-};
-
-/** 정책자금 유형 — 실데이터(client_results)에 존재하는 10종 */
-export const FUND_TYPES: string[] = [
-  "혁신성장촉진자금(운전)",
-  "소공인특화자금(운전자금)",
-  "재도전특별자금(II)",
-  "재도전특별자금(III)",
-  "재도전특별자금(IV)",
-  "스마트자금(운전)",
-  "일시적경영애로자금",
-  "일시적경영애로자금(II)",
-  "성장촉진자금",
-  "신사업창업사관학교연계자금",
-];
-
-/** 사업장 소재지 — 17개 시·도 */
+/**
+ * 사업장 소재지 — 17개 시·도.
+ *
+ * 이건 하드코딩해도 안전하다(업종 목록과 달리). 이유:
+ *   (a) 통계 조회의 키가 아니다 — 표시·저장용이라 데이터와 문자열이 어긋나도 표본 0건이 되지 않는다
+ *   (b) 원천 `사업장소재지`는 시/군/구 수준 자유 형식으로 **512종**이고 표기가 섞여 있다
+ *       ("경기 화성시" vs "경기도 화성시"). 마스킹된 주소 조각 같은 값도 섞여 있어
+ *       그대로 드롭다운에 노출할 수 없다.
+ *   (c) 17개 시·도는 행정 구역이라 데이터와 무관하게 안정적이다
+ */
 export const REGIONS: string[] = [
   "서울특별시",
   "부산광역시",

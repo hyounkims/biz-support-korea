@@ -1,43 +1,79 @@
 # AI 소상공인 금융지원 의사결정 — 사용자 체험판
 
 소상공인시장진흥공단 / (주)관악연구소(GLAB). AI+OpenData 챌린지 체험판.
-설계 스펙은 상위 폴더의 `PROJECT_DESIGN.md` 참조.
+설계 스펙은 상위 폴더의 `PROJECT_DESIGN.md` 참조 — **이 README와 충돌하면 설계 문서가 기준**이다.
 
 ## 스택
 
 - Vite + React + TypeScript + Tailwind CSS v4
 - 라우팅: react-router-dom
-- 배포: Vercel (정적 자산 — **L1은 백엔드 없음**)
+- 배포: Vercel (정적 `dist/` + 서버리스 함수 3개)
+- 상태 저장: Supabase (신규 신청·이의제기만 — 심사 결과 4만여 건은 넣지 않는다, 설계 §4.5)
 
-## 아키텍처 (L1)
+## 역할 분담 (중요)
+
+```
+[모델 서버 (FastAPI, 타 팀)]        실제 예측 — PD·등급·판정·사유
+        │ 비동기 (계산 1분+)
+        ▼
+[이 프로젝트]  ① input을 제대로 보내기   ② 결과 오기 전 보조 정보 제공
+```
+
+**웹은 모델의 산출물(PD)을 재가공하지 않는다.** 웹이 담당하는 보조 정보는
+"같은 세부업종·자금유형으로 대출받은 사람들의 실제 스펙(업력·연매출·신청금액) 평균 대비
+내 조건은 어디쯤인가"이며, 이건 신청자가 직접 이해하고 행동할 수 있는 수치다.
+
+> 과거에 유사사례 1건을 보여주다 폐기했다 — 원천이 **승인·실행된 대출만**이라 항상 좋은
+> 결과만 나왔다(생존자 편향). 자세한 경위는 설계 §9.2.
+
+## 아키텍처
 
 화면은 도메인 타입(`CaseResult` 등)만 알고, 데이터 출처는 **어댑터**로 격리한다.
 
 ```
 src/
 ├─ domain/
-│  ├─ types.ts        # CaseResult, Verdict, Grade, MatchQuery (설계 §5.3)
-│  └─ constants.ts    # 버킷 라벨(§5.4), 판정/등급 색상 토큰
-├─ adapters/
-│  ├─ lookup.ts       # L1 활성: 정적 JSON fetch (cases / match-index)
-│  ├─ staff.ts        # 담당자 화면용 staff-demo.json
-│  ├─ state.ts        # L2 소켓 (현재 스텁 — 이의제기 안내만)
-│  └─ scoring.ts      # L1.5 소켓 (현재 스텁)
-├─ components/        # ExperienceBadge / RiskSpectrum / ReasonBars
-└─ pages/             # Landing / Result / StaffHome / StaffDetail
-public/data/          # extract.py 산출물 (cases / match-index / staff-demo)
-scripts/              # extract.py (client_results.csv → 정적 JSON)
+│  ├─ types.ts        # 도메인 계약 (설계 §5.3)
+│  ├─ constants.ts    # 밴드 라벨, 판정/등급 색상 토큰
+│  └─ bands.ts        # 숫자 ↔ 밴드 변환 단일 정의처 (설계 §5.4-(3))
+├─ adapters/          # 컴포넌트는 이 계층만 호출한다 (직접 fetch 금지)
+│  ├─ lookup.ts       #   대표 사례 6건 (cases.json)
+│  ├─ taxonomy.ts     #   업종 드롭다운 소스 (detail-stats.json)
+│  ├─ detailStats.ts  #   유사조건 통계 비교 + 개선 추천
+│  ├─ industryStats.ts#   업종 PD 분포 (industry-stats.json)
+│  ├─ stats.ts        #   모니터링 집계 (stats.json)
+│  ├─ staff.ts        #   담당자 검토 큐 (staff-demo.json)
+│  ├─ applications.ts #   신규 신청 접수·폴링 (Supabase)
+│  ├─ resolve.ts      #   정적 + 동적 병합 조회 (설계 §4.5)
+│  ├─ state.ts        #   이의제기 — 아직 스텁(안내 문구만)
+│  └─ supabaseClient.ts
+├─ components/        # RiskSpectrum / ReasonBars / DistributionChart /
+│                     # BaselineComparison / ExperienceBadge / ModeToggle / StaffTabs
+└─ pages/             # Landing / Result / Staff* 5장
+api/                  # Vercel 서버리스 함수
+├─ score.ts           #   브라우저 → FastAPI 제출 프록시 (콜백 URL 동봉)
+├─ score-callback.ts  #   FastAPI → new_applications done/error 갱신 (service_role)
+└─ health.ts          #   Supabase keep-alive (7일 Cron)
+public/data/          # extract.py 산출물 5종
+scripts/extract.py    # CSV → 정적 JSON (로컬 수동 실행)
+supabase/migrations/  # 0001~0005
 ```
 
-**원칙**: 컴포넌트는 정적 JSON을 직접 fetch하지 않고 어댑터만 호출한다.
-데이터 교체 시 `scripts/extract.py` 재실행 → `public/data/*.json` 갱신으로 끝난다.
+**왜 서버리스 함수가 있나** — 모델 계산이 1분 이상 걸려 동기 응답이 불가능하다. 콜백으로
+결과를 받아 DB를 갱신해야 하는데, 그러려면 `SUPABASE_SERVICE_ROLE_KEY`와 `MODEL_API_KEY`가
+필요하고 이 키들은 브라우저에 노출할 수 없다. 함수 3개는 얇은 프록시·수신부일 뿐이다.
 
 ## 화면
 
-- `/` 체험 시작 — 대표 사례 6건 + 조건 입력 폼(유사 사례 조회)
-- `/result/:lookupId` 결과 — 판정 배너 / 위험등급 스펙트럼 / 사유 Top3 / 다음 행동
+**신청자용**
+- `/` 체험 시작 — 대표 사례 6건 + 조건 입력 폼(제출 버튼 1개)
+- `/result/:lookupId` 결과 — 업종 평균 대비 내 조건 비교·추천(즉시) + 서버 심사 결과(폴링 후)
+
+**담당자용** (인증 없음, 모드 전환 스위치)
 - `/staff` 운영 홈 — 지표 카드 / 자동처리 비율 / 검토 대기 큐
 - `/staff/:lookupId` 건 상세 — 기여도 / 안내문 수정 / 확정 버튼(시연)
+- `/staff/stats` 모니터링 통계 — 판정·등급 분포, calibration, 월별 추이
+- `/staff/new` 신규 신청 큐 / `/staff/new/:lookupId` 신규 신청 상세
 
 ## 실행
 
@@ -45,12 +81,26 @@ scripts/              # extract.py (client_results.csv → 정적 JSON)
 npm install
 npm run dev      # http://localhost:5173
 npm run build    # tsc + vite build → dist/
+npm run extract  # CSV → public/data/*.json 재생성 (python + pandas 필요)
 ```
+
+`.env.local` 필요:
+
+```
+VITE_SUPABASE_URL=...
+VITE_SUPABASE_ANON_KEY=...
+```
+
+Vercel에는 추가로 `MODEL_API_URL`, `MODEL_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
+(`VITE_` 접두사 없음 = 브라우저에 노출되지 않음).
+
+> `MODEL_API_URL`이 없으면 신규 신청은 계속 "심사 중"으로 남는다 — **정상 동작**이다.
+> 통계 비교 섹션은 모델 서버·Supabase 없이도 항상 보여야 한다(설계 §7.1).
 
 ## 데이터 갱신 → 배포 워크플로
 
 새 심사 결과(`client_results.csv`)가 나오면 아래 순서로 배포한다.
-화면·어댑터는 서빙 스키마가 동일한 한 **무변경**(설계 §8) — 손댈 것은 "CSV → JSON 재추출 → 커밋"뿐이다.
+화면·어댑터는 서빙 스키마가 동일한 한 **무변경**(설계 §8).
 
 ### 🙋 직접 해야 하는 일 (로컬)
 
@@ -58,8 +108,9 @@ npm run build    # tsc + vite build → dist/
 # 1) 새 CSV를 final_package/data/ 에 교체
 #    client_results.csv + loan_raw.csv 둘 다 필요 (extract.py가 둘 다 읽음)
 
-# 2) 정적 JSON 3종 재생성 → public/data/{cases,match-index,staff-demo}.json
+# 2) 정적 JSON 5종 재생성
 npm run extract
+#    → taxonomy Σn == 전체 행수 assert 통과를 반드시 확인할 것
 
 # 3) 커밋 & 푸시
 git add public/data && git commit -m "data: refresh" && git push
@@ -67,24 +118,32 @@ git add public/data && git commit -m "data: refresh" && git push
 
 ### ⚙️ 자동으로 되는 일 (push 이후)
 
-- `master` push → Vercel이 감지해 `npm run build`(tsc + vite) → **프로덕션 자동 배포**
+- `master` push → Vercel이 `npm run build` → **프로덕션 자동 배포**
 - PR 생성 → **프리뷰 URL 자동 생성**
 
 > **`extract.py`는 자동 실행되지 않는다.** Vercel 빌드 환경엔 Python·pandas가 없고
-> 원본 CSV도 리포에 없다(설계상 `data/`는 webapp 밖). 따라서 재추출은 **커밋 전 로컬 단계**다.
-> `prebuild`로 묶어 Vercel에서 돌리는 방식은 불가능.
+> 원본 CSV도 리포에 없다(설계상 `data/`는 앱 밖). 재추출은 **커밋 전 로컬 단계**다.
 
-### 최초 1회 준비 (extract 실행 환경)
+### 최초 1회 준비
 
 ```bash
-python -m pip install pandas numpy   # extract.py 의존성
+python -m pip install pandas numpy
 ```
 
 경로는 스크립트 위치 기준 상대경로라 어느 디렉토리에서 실행해도 동작한다
 (입력 `../../data/`, 출력 `../public/data/`).
 
-## 확장 (설계 §3)
+## 코딩 시 지킬 것
 
-- **L1.5**: `scoring.ts`를 AWS 스코어링 API 호출로 교체 (화면 무변경)
-- **L2**: `state.ts`를 Supabase(appeals/new_applications) 구현으로 교체 + RLS 정책.
-  이때만 `@supabase/supabase-js`와 `VITE_SUPABASE_*` 환경변수 도입.
+- 컴포넌트가 `public/data/*.json`을 직접 fetch하지 않는다 — 항상 어댑터를 통해서
+- **업종·분류 리스트를 코드에 하드코딩하지 않는다** — 데이터에서 생성한다.
+  손으로 적은 업종명 25개가 전체의 39.2%만 덮은 사고가 있었다(설계 §9.2)
+- `localStorage` 등 브라우저 저장소 사용 금지 — 상태는 어댑터를 통해서만
+- 개인정보 원문(실명·생년월일)을 어디에도 하드코딩·노출하지 않는다
+- 신규 기능 추가 시 설계 §1.1 공공성 4개 항목 위배 여부를 매번 확인
+
+## 남은 일
+
+1. **모델 서버 연동** — `MODEL_API_URL` 미설정. 설계 §6의 미해결 확인 항목 2건 합의 선행
+2. 이의제기(`appeals`) 실제 접수 — `state.ts`가 아직 스텁
+3. 담당자 확정/보류 버튼 영속화 — 현재 로컬 state

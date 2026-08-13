@@ -31,15 +31,15 @@ DIV2GROUP = {
     "74":"beauty","75":"beauty","95":"beauty","96":"beauty",
     "85":"edu","86":"edu","87":"edu","90":"edu","91":"edu",
 }
-BIZ_AGE_BANDS = {"lt1": (0, 1), "y1_3": (1, 3), "y3_7": (3, 7), "ge7": (7, 100)}
-SALES_BANDS = {"lt5k": (0, 5000), "k5_15": (5000, 15000), "k15_30": (15000, 30000), "ge30": (30000, 10**9)}
-AMOUNT_BANDS = {"lt2k": (0, 2000), "k2_4": (2000, 4000), "ge4k": (4000, 10**9)}
-
-def band_of(v, bands):
-    for k, (lo, hi) in bands.items():
-        if lo <= v < hi:
-            return k
-    return list(bands)[-1]
+# 업종그룹 표시 라벨 — constants.ts가 이 JSON을 읽어 쓰므로 라벨의 정의처는 여기다.
+# "etc"는 위 DIV2GROUP 8개 그룹 밖 분류(농업/폐기물/전기 등)를 담는 9번째 그룹.
+# 이게 없으면 전체의 1.57%가 조용히 누락된다(설계 §5.4).
+GROUP_LABELS = [
+    ("food", "음식점"), ("retail", "소매"), ("wholesale", "도매"),
+    ("beauty", "미용·개인서비스"), ("manuf", "제조"), ("constr", "건설·운송"),
+    ("it", "IT·전문서비스"), ("edu", "교육·보건·여가"), ("etc", "기타 업종"),
+]
+GROUP_LABEL = dict(GROUP_LABELS)
 
 res = pd.read_csv(SYNTH + "client_results.csv")
 raw = pd.read_csv(SYNTH + "loan_raw.csv")
@@ -54,10 +54,12 @@ df = res.merge(raw[["대출계좌번호", "업력년", "평균매출_만원", "�
 # 실측 부실 라벨(calibration용): 사고여부 == 'Y'
 df["부실"] = (df["사고여부"] == "Y").astype(int)
 
-df["ig"] = df["업종코드"].astype(str).str.zfill(5).str[:2].map(DIV2GROUP)
-df["ab"] = df["업력년"].apply(lambda v: band_of(v, BIZ_AGE_BANDS))
-df["sb"] = df["평균매출_만원"].fillna(8000).apply(lambda v: band_of(v, SALES_BANDS))
-df["mb"] = (df["신청금액_원"] / 10000).apply(lambda v: band_of(v, AMOUNT_BANDS))
+df["code5"] = df["업종코드"].astype(str).str.zfill(5)
+# 8개 그룹 밖 분류는 버리지 않고 "etc" 그룹으로 받는다 — partition이 전체를 덮어야 하므로.
+df["ig"] = df["code5"].str[:2].map(DIV2GROUP).fillna("etc")
+df["신청금액_만원"] = df["신청금액_원"] / 10000
+# 연매출은 결측을 채우지 않는다. 과거 fillna(8000)이 있었으나, 이 통계는 신청자에게
+# "이 업종 평균 연매출 X만원"으로 직접 표시되므로 채운 값은 잘못된 공표 수치가 된다(설계 §8).
 
 def to_result(r):
     reasons = []
@@ -112,73 +114,142 @@ stories = [
 ]
 cases = [{"result": to_result(r), "storyLine": s} for r, s in zip([c1, c2, c3, c4, c5, c6], stories)]
 
-# ---- detail-stats.json : 세부업종×자금유형 단위 통계 + 마진 평균 ----
-# 유사사례 조회를 "업종그룹×업력×매출×금액 4조건 버킷 매칭"에서 완전히 대체.
-# 원천이 전부 승인·실행 대출이라(생존자 편향) 버킷 대표 1건 방식은 항상 좋게 보이는 착시가
-# 있었다. 이제는: 세부업종×자금유형의 평균(Level 1)을 기준선으로 잡고, 신청자의 업력/매출/
-# 금액 각각을 "그 차원만 반영한 마진 평균"으로 따로 비교한다(marginalize — 3개를 동시에
-# 고정하면 표본이 n=0~1로 떨어지는 걸 실측으로 확인함). 기준선보다 나쁘면 업력연장/매출확장/
-# 금액축소 중 개선폭이 큰 순으로 추천한다.
-# 세부업종 목록은 constants.ts의 INDUSTRY_NAMES_BY_GROUP과 정확히 같은 문자열이어야 한다
-# (표준산업분류명 실제 값과 1:1 일치 — 다르면 표본이 0건이 됨).
-DETAIL_NAMES = [
-    "한식 일반 음식점업", "일식 음식점업", "커피 전문점", "중식 음식점업",
-    "전자상거래 소매업", "체인화 편의점", "그 외 기타 종합 소매업",
-    "상품 종합 도매업", "신선, 냉동 및 기타 수산물 도매업", "화장품 및 화장용품 도매업",
-    "두발 미용업", "피부 미용업", "기타 미용업",
-    "그 외 기타 금속가공업", "화장품 제조업", "주형 및 금형 제조업",
-    "일반 화물자동차 운송업", "택배업", "도배, 실내장식 및 내장 목공사업",
-    "인테리어 디자인업", "응용 소프트웨어 개발 및 공급업", "광고 대행업",
-    "일반 교과 학원", "체력단련시설 운영업", "기타 교육지원 서비스업",
-]
-MIN_N_DETAIL_FUND = 10  # 세부업종×자금유형 표본이 이보다 적으면 세부업종 단독으로 폴백
+# ---- detail-stats.json : 업종 taxonomy + 세부업종(×자금유형) 실제 스펙 통계 ----
+# 설계 §5.4 / §8. 신청자에게 "같은 조건으로 대출받은 사람들의 실제 스펙 평균 대비 내 위치"를
+# 보여주기 위한 자료다. PD(모델 산출물)를 웹에서 재가공하지 않는다 — PD는 참고 수치만 남긴다.
+#
+# taxonomy를 코드에 적지 않고 여기서 생성하는 이유: 과거 업종명 25개를 constants.ts와
+# 이 파일에 손으로 이중 관리했고, 그 25개는 전체 42,655건 중 39.2%만 덮었다(설계 §9.2 ②).
+# 이제 규칙은 partition이며 Σ == 전체 행수를 assert로 검증한다.
+MIN_N_DETAIL = 30   # 5자리 세세분류를 개별 항목으로 세울 최소 표본 (미달은 그룹 rollup)
+MIN_N_FUND = 30     # 자금유형을 쪼갤 최소 표본
+MIN_N_FUND_MIX = 10 # 자금유형 현황 카드에 노출할 최소 표본
+ROLLUP_SUFFIX = ":__other__"
 
-def marginal_by(g, col, bands):
-    out = {}
-    for band in bands:
-        sub = g[g[col] == band]
-        if len(sub) == 0:
-            continue
-        out[band] = {"n": int(len(sub)), "mean": round(float(sub["예측부도확률_pct"].mean()), 2)}
-    return out
-
-def mean_median(series):
+def dim_stat(series):
+    """한 차원의 평균·중위값·사분위. 결측은 제외하고 유효 n을 따로 기록한다.
+    차원마다 n이 다르다 — 연매출만 결측 17.9%(3개년 전부 결측 7,629건)."""
     s = series.dropna()
     if len(s) == 0:
-        return {"mean": 0.0, "median": 0.0}
-    return {"mean": round(float(s.mean()), 1), "median": round(float(s.median()), 1)}
-
-def make_detail_stat(g, fell_back):
+        return {"n": 0, "mean": 0.0, "median": 0.0, "p25": 0.0, "p75": 0.0}
     return {
-        "n": int(len(g)),
-        "mean": round(float(g["예측부도확률_pct"].mean()), 2),
-        "std": round(float(g["예측부도확률_pct"].std()) if len(g) > 1 else 0.0, 2),
-        "min": round(float(g["예측부도확률_pct"].min()), 2),
-        "max": round(float(g["예측부도확률_pct"].max()), 2),
-        "fellBackToIndustryOnly": fell_back,
-        # 위험도(PD) 기준 비교만으로는 매출 규모 등과 섞여 방향이 헷갈릴 수 있어(예: 희망금액),
-        # 업력·연매출·금액 각각의 실제 값(연속값) 평균·중위값을 그대로 같이 제공한다.
-        "bizAgeYears": mean_median(g["업력년"]),
-        "salesManwon": mean_median(g["평균매출_만원"]),
-        "amountManwon": mean_median(g["신청금액_원"] / 10000),
-        "byAge": marginal_by(g, "ab", BIZ_AGE_BANDS.keys()),
-        "bySales": marginal_by(g, "sb", SALES_BANDS.keys()),
-        "byAmount": marginal_by(g, "mb", AMOUNT_BANDS.keys()),
+        "n": int(len(s)),
+        "mean": round(float(s.mean()), 1),
+        "median": round(float(s.median()), 1),
+        "p25": round(float(s.quantile(0.25)), 1),
+        "p75": round(float(s.quantile(0.75)), 1),
     }
 
-by_detail = {}       # 세부업종 단독 (폴백 소스)
-by_detail_fund = {}  # 세부업종×자금유형 (표본 충분한 것만)
-for name in DETAIL_NAMES:
-    g_name = df[df["업종명"] == name]
-    if len(g_name) == 0:
-        continue
-    by_detail[name] = make_detail_stat(g_name, fell_back=False)
-    for fund, g_fund in g_name.groupby("자금유형"):
-        if len(g_fund) < MIN_N_DETAIL_FUND:
-            continue
-        by_detail_fund[f"{name}|{fund}"] = make_detail_stat(g_fund, fell_back=False)
+def make_stat(g, level):
+    """집단 1개의 통계. level은 폴백 사다리에서 이 노드가 어느 단위인지 — 화면이 근거
+    단위와 n을 함께 표기해야 하므로(다른 레벨의 숫자가 같은 근거처럼 읽히면 안 됨)."""
+    return {
+        "level": level,
+        "n": int(len(g)),
+        "bizAgeYears": dim_stat(g["업력년"]),
+        "salesManwon": dim_stat(g["평균매출_만원"]),
+        "amountManwon": dim_stat(g["신청금액_만원"]),
+        # 참고용 — 주 비교 지표가 아니다(실제 예측은 모델 서버 몫).
+        "pdPct": {
+            "mean": round(float(g["예측부도확률_pct"].mean()), 2),
+            "median": round(float(g["예측부도확률_pct"].median()), 2),
+        },
+    }
 
-detail_stats = {"byDetailFund": by_detail_fund, "byDetail": by_detail}
+# --- (1) taxonomy: 전체를 덮는 partition 생성 ---
+groups = []
+industries = []
+by_detail = {}       # 세부업종(또는 rollup) 단독
+by_detail_fund = {}  # 세부업종(또는 rollup) × 자금유형
+
+detail_counts = df["code5"].value_counts()
+named_codes = set(detail_counts[detail_counts >= MIN_N_DETAIL].index)
+
+for gkey, glabel in GROUP_LABELS:
+    g_all = df[df["ig"] == gkey]
+    if len(g_all) == 0:
+        continue
+    groups.append({"key": gkey, "label": glabel, "n": int(len(g_all))})
+
+    named_in_group = sorted(
+        (c for c in g_all["code5"].unique() if c in named_codes),
+        key=lambda c: -int(detail_counts[c]),
+    )
+    leaf_keys = []
+    for code in named_in_group:
+        g_code = g_all[g_all["code5"] == code]
+        # 같은 5자리 코드에 표기가 여러 개인 경우가 있어 최빈 업종명을 라벨로 쓴다.
+        name = str(g_code["업종명"].mode().iat[0])
+        industries.append({"key": code, "name": name, "group": gkey, "n": int(len(g_code))})
+        leaf_keys.append((code, g_code))
+
+    # 개별 항목이 되지 못한 나머지를 그룹 rollup으로 흡수 — 여기가 Σ를 100%로 만드는 부분.
+    g_rest = g_all[~g_all["code5"].isin(named_codes)]
+    if len(g_rest) > 0:
+        rkey = gkey + ROLLUP_SUFFIX
+        rname = "기타 업종 전체" if gkey == "etc" else f"그 외 {glabel} 업종"
+        industries.append({"key": rkey, "name": rname, "group": gkey, "n": int(len(g_rest))})
+        leaf_keys.append((rkey, g_rest))
+
+    for key, g_leaf in leaf_keys:
+        by_detail[key] = make_stat(g_leaf, "detail")
+        for fund, g_fund in g_leaf.groupby("자금유형"):
+            if len(g_fund) >= MIN_N_FUND:
+                by_detail_fund[f"{key}|{fund}"] = make_stat(g_fund, "detailFund")
+
+# 커버리지를 "주장"하지 않고 기계로 검증한다 — 이 assert가 없어서 39.2%짜리가 배포됐다.
+leaf_sum = sum(i["n"] for i in industries)
+assert leaf_sum == len(df), f"taxonomy가 모수를 덮지 못함: Σ={leaf_sum} != total={len(df)}"
+assert sum(g["n"] for g in groups) == len(df), "업종그룹 합이 모수와 불일치"
+
+# --- (2) 그룹 단위 폴백 노드 + 자금유형 현황 ---
+# 자금유형 비교는 업종그룹 단위로만 신뢰할 수 있다: 세부업종(n>=30) 안에서 n>=30인
+# 자금유형은 평균 0.8개뿐이다(설계 §8-4).
+by_group = {}
+by_group_fund = {}
+fund_mix_by_group = {}
+for gkey, _ in GROUP_LABELS:
+    g_all = df[df["ig"] == gkey]
+    if len(g_all) == 0:
+        continue
+    by_group[gkey] = make_stat(g_all, "group")
+    mix = []
+    for fund, g_fund in g_all.groupby("자금유형"):
+        if len(g_fund) >= MIN_N_FUND:
+            by_group_fund[f"{gkey}|{fund}"] = make_stat(g_fund, "groupFund")
+        if len(g_fund) >= MIN_N_FUND_MIX:
+            mix.append({
+                "fundType": fund,
+                "n": int(len(g_fund)),
+                "bizAgeMean": dim_stat(g_fund["업력년"])["mean"],
+                "salesMean": dim_stat(g_fund["평균매출_만원"])["mean"],
+                "amountMean": dim_stat(g_fund["신청금액_만원"])["mean"],
+            })
+    fund_mix_by_group[gkey] = sorted(mix, key=lambda m: -m["n"])
+
+# 자금유형은 통계 조회의 키이므로(byDetailFund/byGroupFund) 반드시 데이터에서 뽑는다.
+# 코드에 적으면 한 글자만 달라도 표본 0건이 된다 — 업종명 25개가 그렇게 어긋났다(설계 §9.2 ②).
+fund_types = [
+    {"name": str(f), "n": int(c)}
+    for f, c in df["자금유형"].value_counts().items()
+]
+
+detail_stats = {
+    "meta": {
+        "totalRows": int(len(df)),
+        "minNDetail": MIN_N_DETAIL,
+        "minNFund": MIN_N_FUND,
+        "rollupSuffix": ROLLUP_SUFFIX,
+    },
+    "groups": groups,
+    "industries": industries,
+    "fundTypes": fund_types,
+    "byDetailFund": by_detail_fund,
+    "byDetail": by_detail,
+    "byGroupFund": by_group_fund,
+    "byGroup": by_group,
+    "fundMixByGroup": fund_mix_by_group,
+}
 
 rev = df[df["자동판정"] == "담당자검토"].copy()
 rev["gap"] = (rev["예측부도확률_pct"] - rev["허용부실률기준_pct"]).abs()
@@ -259,33 +330,56 @@ def make_dist_stat(pd_series):
         "histogram": hist,
     }
 
-by_industry = {}
-for ig, g in df.groupby("ig"):
-    if pd.isna(ig):
-        continue
-    by_industry[ig] = make_dist_stat(g["예측부도확률_pct"])
+# ig는 이제 결측이 없다("etc"로 채움) — 9개 그룹 전부 항목이 생긴다.
+by_industry = {ig: make_dist_stat(g["예측부도확률_pct"]) for ig, g in df.groupby("ig")}
 
 by_industry_fund = {}
 for (ig, fund), g in df.groupby(["ig", "자금유형"]):
-    if pd.isna(ig) or len(g) < MIN_N_FOR_FUND:
+    if len(g) < MIN_N_FOR_FUND:
         continue
     by_industry_fund[f"{ig}|{fund}"] = make_dist_stat(g["예측부도확률_pct"])
 
 industry_stats = {"byIndustry": by_industry, "byIndustryFund": by_industry_fund}
 
 os.makedirs(OUT, exist_ok=True)
+total_kb = 0
 for name, obj in [("cases.json", cases), ("staff-demo.json", staff), ("stats.json", stats),
                   ("industry-stats.json", industry_stats), ("detail-stats.json", detail_stats)]:
     with open(OUT + name, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
-    print(f"{name}: {os.path.getsize(OUT + name)/1024:.0f} KB",
-          f"({len(obj)}건)" if not isinstance(obj, dict) else f"({len(obj)}버킷)")
+    kb = os.path.getsize(OUT + name) / 1024
+    total_kb += kb
+    print(f"{name}: {kb:.0f} KB")
+print(f"합계 {total_kb:.0f} KB (목표 1024 KB 미만) {'OK' if total_kb < 1024 else '초과!'}")
 
-print(f"세부업종×자금유형 조합: {len(by_detail_fund)}개 (표본 10건 이상)")
-print(f"세부업종 단독(폴백): {len(by_detail)}개")
+# ---- taxonomy 검증 리포트 (설계 §5.4 / §8-1) ----
+n_named = sum(1 for i in industries if not i["key"].endswith(ROLLUP_SUFFIX))
+n_rollup = len(industries) - n_named
+named_rows = sum(i["n"] for i in industries if not i["key"].endswith(ROLLUP_SUFFIX))
+print()
+print("=== 업종 taxonomy ===")
+print(f"taxonomy leaf Σn = {leaf_sum} / total {len(df)} ({100 * leaf_sum / len(df):.1f}%)  [assert 통과]")
+print(f"  개별 세부업종 {n_named}개 (n>={MIN_N_DETAIL}) = {named_rows}건 ({100 * named_rows / len(df):.1f}%)")
+print(f"  그룹 rollup {n_rollup}개 = {leaf_sum - named_rows}건 ({100 * (leaf_sum - named_rows) / len(df):.1f}%)")
+print(f"  업종그룹 {len(groups)}개: " + ", ".join(f"{g['key']}({g['n']})" for g in groups))
+print(f"통계 노드: detailFund {len(by_detail_fund)} / detail {len(by_detail)} / "
+      f"groupFund {len(by_group_fund)} / group {len(by_group)}")
+print(f"자금유형 {len(fund_types)}종 (데이터에서 추출)")
+
+# 매출 결측 현황 — 차원별 n이 다른 이유를 빌드마다 눈으로 확인한다(설계 §8-2)
+n_sales_missing = int(df["평균매출_만원"].isna().sum())
+print(f"연매출 결측 {n_sales_missing}건 ({100 * n_sales_missing / len(df):.1f}%) - 채우지 않고 제외함")
+
+# 밴드 경계 조정용 참고 분위수 (constants.ts 경계를 손볼 때 근거로 쓴다, 설계 §5.4-(2))
+print()
+print("=== 밴드 경계 참고 분위수 ===")
+for label, s in [("업력(년)", df["업력년"]), ("연매출(만원)", df["평균매출_만원"]),
+                 ("희망금액(만원)", df["신청금액_만원"])]:
+    q = s.dropna().quantile([0.25, 0.5, 0.75, 0.9])
+    print(f"  {label}: p25={q[0.25]:.0f} p50={q[0.5]:.0f} p75={q[0.75]:.0f} p90={q[0.9]:.0f}")
 
 # 이전 match-index.json은 더 이상 생성하지 않음 — 남아있던 배포본 정리
 _old = OUT + "match-index.json"
 if os.path.exists(_old):
     os.remove(_old)
-    print("match-index.json 삭제 (구 버킷 매칭 방식 폐기)")
+    print("\nmatch-index.json 삭제 (구 버킷 매칭 방식 폐기)")

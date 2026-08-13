@@ -50,71 +50,122 @@ export interface CuratedCase {
   storyLine: string;
 }
 
-/** 유사매칭 입력 — 체험자가 고르는 5개 조건(세부업종·자금유형·업력·매출·금액) */
+/**
+ * 유사조건 통계 조회 입력.
+ *
+ * 밴드(구간)는 폼 표시·폴백·기존 API 계약 유지용이고, **비교·추천의 기준은 실제 수치 3개**다.
+ * 수치가 null이면 밴드 대표값으로 폴백한다(`domain/bands.ts`의 resolveAge/Sales/Amount).
+ */
 export interface MatchQuery {
-  industryGroup: string;    // 업종 그룹 키 (폼 표시용)
-  industryName: string;     // 세부업종명 — 통계 조회의 실제 키
-  fundType: string;         // 정책자금 유형 — 통계 조회의 실제 키
-  bizAgeBand: string;       // 업력 구간 키
-  salesBand: string;        // 연매출 구간 키
-  amountBand: string;       // 신청금액 구간 키
+  industryGroup: string;    // 업종그룹 키 (폼 1단 셀렉트)
+  industryKey: string;      // 세부업종 키 — 통계 조회의 실제 키 (5자리 코드 또는 "{group}:__other__")
+  industryName: string;     // 세부업종 표시명
+  fundType: string;         // 정책자금 유형 — 통계 조회의 키
+  bizAgeBand: string;
+  salesBand: string;
+  amountBand: string;
+  bizAgeYears: number | null;   // 년, 소수점 허용
+  salesManwon: number | null;   // 만원
+  amountManwon: number | null;  // 만원
 }
 
-/** 마진 평균(다른 조건은 섞은 채 이 구간의 평균만) — n으로 신뢰도 판단 */
-export interface MarginalMean {
-  n: number;
-  mean: number;
-}
-
-/** 평균·중위값 쌍 — 평균은 치우친 분포에서 왜곡될 수 있어 중위값을 함께 참고 */
-export interface MeanMedian {
-  mean: number;
-  median: number;
-}
-
-/** 세부업종(×자금유형) 단위 통계 — Level 1(기준선) */
-export interface DetailStat {
-  n: number;
-  mean: number;
-  std: number;
-  min: number;
-  max: number;
-  fellBackToIndustryOnly: boolean; // 세부업종×자금유형 표본 부족 시 세부업종 단독으로 대체됐는지
-  // 위험도(PD)만으로는 매출 규모 등과 섞여 방향이 헷갈릴 수 있어(예: 희망금액),
-  // 업력·연매출·금액 각각의 실제 값(연속값) 평균·중위값을 그대로 함께 제공한다.
-  bizAgeYears: MeanMedian;
-  salesManwon: MeanMedian;
-  amountManwon: MeanMedian;
-  byAge: Record<string, MarginalMean>;
-  bySales: Record<string, MarginalMean>;
-  byAmount: Record<string, MarginalMean>;
-}
-
-/** "무엇을 바꾸면 좋아지는지" 추천 1건 */
-export interface LeverRecommendation {
-  dimension: "bizAgeBand" | "salesBand" | "amountBand";
+/** 업종 taxonomy 항목 — detail-stats.json이 유일한 정의처 (설계 §5.4-(1)) */
+export interface IndustryGroupOption {
+  key: string;
   label: string;
-  currentBand: string;
-  recommendedBand: string;
-  currentMean: number;
-  recommendedMean: number;
-  improvementPp: number; // 양수(개선분)만 추천에 포함
+  n: number;
+}
+
+export interface IndustryOption {
+  key: string;    // 5자리 표준산업분류 코드 또는 "{group}:__other__" 합성 키
+  name: string;
+  group: string;
+  n: number;
 }
 
 /**
- * 유사 사례 조회 결과 — 세부업종×자금유형 기준선(Level 1) 대비, 신청자의 업력/매출/금액
- * 각각을 마진 평균으로 비교한 결과. 원천이 전부 승인·실행 대출이라(생존자 편향) 대표
- * 1건 방식은 항상 좋게 보이는 착시가 있었다 — 그래서 "평균 대비 내 위치"로 대체한다.
+ * 집계 레벨 — 폴백 사다리에서 실제로 사용된 단위.
+ * 화면에 n과 함께 반드시 표기한다. 표기를 빼면 서로 다른 레벨의 숫자가
+ * 같은 근거처럼 읽힌다(자금유형 현황은 업종그룹 단위, 3개 값 비교는 세부업종 단위).
+ */
+export type StatLevel = "detailFund" | "detail" | "groupFund" | "group";
+
+/**
+ * 한 차원(업력/연매출/희망금액)의 실제 값 통계.
+ * `n`이 차원마다 다르다 — 연매출은 원천 결측이 17.9%라 유효 표본이 작다.
+ * 평균이 주 지표지만 분포가 치우쳐 있어(연매출 평균 5.9억 vs 중위값 3.07억)
+ * 화면은 중위값을 반드시 병기한다.
+ */
+export interface DimensionStat {
+  n: number;
+  mean: number;
+  median: number;
+  p25: number;
+  p75: number;
+}
+
+/** 세부업종(×자금유형) 집단의 실제 스펙 통계 */
+export interface DetailStat {
+  level: StatLevel;
+  n: number;
+  bizAgeYears: DimensionStat;
+  salesManwon: DimensionStat;
+  amountManwon: DimensionStat;
+  /** 참고용 — 주 비교 지표가 아니다. 실제 예측은 모델 서버가 한다 */
+  pdPct: { mean: number; median: number };
+}
+
+export type DimensionKey = "bizAge" | "sales" | "amount";
+
+/** 내 값 vs 집단 평균 — 차원 1개 비교 결과 */
+export interface DimensionCompare {
+  dimension: DimensionKey;
+  label: string;
+  myValue: number;
+  /** 숫자 입력 없이 밴드 대표값으로 폴백된 값인지 — 화면에 "대략" 표시용 */
+  isFallback: boolean;
+  stat: DimensionStat;
+  /** (내 값 - 평균) / 평균 * 100. 부호는 값의 크기 방향 그대로 */
+  diffPct: number;
+  /** 유불리 판정. 희망금액은 많을수록 불리하므로 방향이 반대다 */
+  verdict: "above" | "near" | "below";
+  /** 불리한 방향의 격차(%). 유리하거나 near면 0 — 추천 정렬 키 */
+  shortfallPct: number;
+}
+
+/** 개선 추천 1건. 업력 부족은 "안정성 입증 서류"(documents)로 흡수된다 */
+export interface LeverRecommendation {
+  kind: "documents" | "sales" | "amount";
+  title: string;
+  detail: string;
+  shortfallPct: number;
+}
+
+/** 업종그룹의 자금유형별 신청 현황 — **정보 제공 전용**. 변경을 권하지 않는다 */
+export interface FundMixEntry {
+  fundType: string;
+  n: number;
+  bizAgeMean: number;
+  salesMean: number;
+  amountMean: number;
+}
+
+/**
+ * 유사조건 통계 비교 결과.
+ *
+ * 원천이 전부 승인·실행된 대출이라(생존자 편향) 유사사례 1건을 보여주면 항상 좋게만
+ * 보였다 — 그래서 "같은 조건 집단의 실제 스펙 평균 대비 내 위치"로 대체했다(설계 §9.2 ①).
  */
 export interface DetailMatchResult {
   query: MatchQuery;
-  baseline: DetailStat;             // Level 1
-  currentAgeMean: MarginalMean;      // 신청자의 업력 구간 마진 평균
-  currentSalesMean: MarginalMean;
-  currentAmountMean: MarginalMean;
-  currentAverage: number;            // 위 3개 마진 평균의 평균 — "신청 조건의 종합 위치"
-  worseThanBaseline: boolean;
-  recommendations: LeverRecommendation[]; // worseThanBaseline일 때만 채워짐, 개선폭 내림차순
+  /** 폴백 사다리로 결정된 기준 집단. level/n을 화면에 반드시 표기할 것 */
+  baseline: DetailStat;
+  /** 항상 3건 (업력/연매출/희망금액) */
+  dimensions: DimensionCompare[];
+  /** 최대 2건, shortfallPct 내림차순. 모든 차원이 평균 이상이면 빈 배열 */
+  recommendations: LeverRecommendation[];
+  /** 업종그룹 단위, 건수 내림차순 */
+  fundMix: FundMixEntry[];
 }
 
 /** PD(%) 분포 히스토그램 구간 1개 */
@@ -159,7 +210,13 @@ export interface AppealRequest {
   reasonText: string;
 }
 
-/** L1.5: 즉시 스코어링 요청 — AWS API 계약 (프론트는 호출부만 보유) */
+/**
+ * L1.5: 스코어링 요청 — 모델 서버(FastAPI)와의 계약.
+ *
+ * ⚠ 밴드 키는 **의도적으로 유지**한다(모델 서버가 이미 받고 있을 수 있으므로 additive 변경).
+ *   단 밴드 경계 자체는 실데이터에 맞게 재조정됐으므로 `salesBand`/`amountBand`의
+ *   **값 목록이 바뀌었다** — 모델 서버 담당자와 확인 필요(설계 §6).
+ */
 export interface ScoringRequest {
   industryGroup: string;
   bizAgeBand: string;
@@ -168,5 +225,14 @@ export interface ScoringRequest {
   fundType?: string;
   /** 표시용 입력 필드 — 스코어링 피처가 아니라 결과 화면·저장에 그대로 반영된다 */
   industryName?: string;
+  /**
+   * 세부업종 키. rollup 항목(`food:__other__`, `etc:__other__`)은 표준산업분류 코드가 없는
+   * **합성 키**이므로 모델 피처로 쓸 수 없다 — `industryName`과 같은 표시·저장용 지위다.
+   */
+  industryKey?: string;
   region?: string;
+  /** 실제 수치 — 밴드보다 정밀한 입력. additive 추가(2026-08-13) */
+  bizAgeYears?: number;
+  salesManwon?: number;
+  amountManwon?: number;
 }
