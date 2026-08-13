@@ -8,6 +8,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import type { DetailMatchResult } from "../domain/types";
 import {
   AMOUNT_BANDS,
+  AMOUNT_REPRESENTATIVE_MANWON,
   BIZ_AGE_BANDS,
   INDUSTRY_GROUPS,
   SALES_BANDS,
@@ -115,6 +116,7 @@ export default function MatchResult() {
             n={currentAgeMean.n}
             baseline={baseline.mean}
             maxMean={maxMean}
+            hoverText={`세부업종×자금유형 평균 위험도: ${baseline.mean.toFixed(1)}%`}
           />
           <LeverBar
             label={`연매출 (${bandLabel(SALES_BANDS, query.salesBand)})`}
@@ -122,20 +124,25 @@ export default function MatchResult() {
             n={currentSalesMean.n}
             baseline={baseline.mean}
             maxMean={maxMean}
+            hoverText={`세부업종×자금유형 평균 위험도: ${baseline.mean.toFixed(1)}%`}
           />
           <LeverBar
-            label={`희망금액 (${bandLabel(AMOUNT_BANDS, query.amountBand)}) — 참고용`}
+            label={`희망금액 (${bandLabel(AMOUNT_BANDS, query.amountBand)})`}
             mean={currentAmountMean.mean}
             n={currentAmountMean.n}
             baseline={baseline.mean}
             maxMean={maxMean}
+            favorable={
+              AMOUNT_REPRESENTATIVE_MANWON[query.amountBand] <= baseline.avgAmountManwon
+            }
+            hoverText={`이 그룹 평균 신청금액: ${baseline.avgAmountManwon.toLocaleString()}만원`}
           />
         </div>
         <p className="mt-3 text-xs text-slate-400">
-          점선 = 세부업종×자금유형 전체 평균({baseline.mean.toFixed(1)}%). 막대가 점선보다
-          길면 그 조건만 놓고 볼 때 평균보다 위험도가 높다는 뜻입니다. 희망금액은 매출 규모와
-          섞여 있어(상환부담과 별개로 금액 자체를 줄이는 게 유리하다고 보기 어려움) 추천
-          항목에서는 제외했습니다.
+          업력·연매출은 점선(세부업종×자금유형 평균 위험도 {baseline.mean.toFixed(1)}%) 대비
+          위험도로 비교합니다. 희망금액은 위험도만으로 보면 매출 규모와 섞여 방향이 반대로
+          나오므로, 대신 <strong>이 그룹의 평균 실제 신청금액</strong>보다 적게 신청했는지로
+          비교합니다(적을수록 초록색). 각 막대에 마우스를 올리면 기준값을 볼 수 있습니다.
         </p>
       </section>
 
@@ -192,18 +199,24 @@ function LeverBar({
   n,
   baseline,
   maxMean,
+  favorable,
+  hoverText,
 }: {
   label: string;
   mean: number;
   n: number;
   baseline: number;
   maxMean: number;
+  /** 색상 판정을 위험도(mean vs baseline) 대신 직접 지정할 때 사용 (예: 희망금액) */
+  favorable?: boolean;
+  /** 막대에 마우스 올렸을 때 보여줄 기준값 설명 */
+  hoverText?: string;
 }) {
   const widthPct = (mean / maxMean) * 100;
   const baselinePct = (baseline / maxMean) * 100;
-  const worse = mean > baseline;
+  const worse = favorable === undefined ? mean > baseline : !favorable;
   return (
-    <div>
+    <div title={hoverText} className={hoverText ? "cursor-help" : undefined}>
       <div className="mb-1 flex items-center justify-between text-sm">
         <span className="text-slate-700">{label}</span>
         <span className={`font-semibold tabular-nums ${worse ? "text-rose-600" : "text-emerald-600"}`}>

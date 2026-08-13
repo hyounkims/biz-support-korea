@@ -41,6 +41,13 @@ export const AMOUNT_BANDS: BandOption[] = [
   { key: "ge4k", label: "4천만원 이상" },
 ];
 
+/** 금액구간 대표값(만원) — 구간 중앙값 근사. 희망금액 비교(평균 신청금액 대비)에 사용 */
+export const AMOUNT_REPRESENTATIVE_MANWON: Record<string, number> = {
+  lt2k: 1500,
+  k2_4: 3000,
+  ge4k: 5000,
+};
+
 /** 업종그룹별 세부 업종명 — 실데이터(client_results, 표준산업분류명) 최빈 업종 샘플 */
 export const INDUSTRY_NAMES_BY_GROUP: Record<string, string[]> = {
   food: ["한식 일반 음식점업", "일식 음식점업", "커피 전문점", "중식 음식점업"],
