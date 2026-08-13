@@ -142,6 +142,12 @@ def marginal_by(g, col, bands):
         out[band] = {"n": int(len(sub)), "mean": round(float(sub["예측부도확률_pct"].mean()), 2)}
     return out
 
+def mean_median(series):
+    s = series.dropna()
+    if len(s) == 0:
+        return {"mean": 0.0, "median": 0.0}
+    return {"mean": round(float(s.mean()), 1), "median": round(float(s.median()), 1)}
+
 def make_detail_stat(g, fell_back):
     return {
         "n": int(len(g)),
@@ -150,10 +156,11 @@ def make_detail_stat(g, fell_back):
         "min": round(float(g["예측부도확률_pct"].min()), 2),
         "max": round(float(g["예측부도확률_pct"].max()), 2),
         "fellBackToIndustryOnly": fell_back,
-        # 희망금액은 "적을수록 유리"가 도메인상 맞는 방향이지만, 위험도(PD)만으로 보면
-        # 매출 규모와 섞여 방향이 반대로 나옴(교란). 그래서 금액 비교는 위험도가 아니라
-        # 실제 신청금액(만원) 평균으로 한다 — "이 그룹은 보통 얼마를 신청했는지"와 비교.
-        "avgAmountManwon": round(float(g["신청금액_원"].mean() / 10000), 1),
+        # 위험도(PD) 기준 비교만으로는 매출 규모 등과 섞여 방향이 헷갈릴 수 있어(예: 희망금액),
+        # 업력·연매출·금액 각각의 실제 값(연속값) 평균·중위값을 그대로 같이 제공한다.
+        "bizAgeYears": mean_median(g["업력년"]),
+        "salesManwon": mean_median(g["평균매출_만원"]),
+        "amountManwon": mean_median(g["신청금액_원"] / 10000),
         "byAge": marginal_by(g, "ab", BIZ_AGE_BANDS.keys()),
         "bySales": marginal_by(g, "sb", SALES_BANDS.keys()),
         "byAmount": marginal_by(g, "mb", AMOUNT_BANDS.keys()),

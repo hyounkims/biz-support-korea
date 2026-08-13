@@ -18,6 +18,11 @@ function bandLabel(options: { key: string; label: string }[], key: string) {
   return options.find((o) => o.key === key)?.label ?? key;
 }
 
+/** 만원 단위 숫자를 보기 좋게 — 1억(10,000만원) 이상이면 억 단위로 */
+function formatManwon(v: number): string {
+  return v >= 10000 ? `${(v / 10000).toFixed(1)}억` : `${Math.round(v).toLocaleString()}만원`;
+}
+
 export default function MatchResult() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -116,7 +121,7 @@ export default function MatchResult() {
             n={currentAgeMean.n}
             baseline={baseline.mean}
             maxMean={maxMean}
-            hoverText={`세부업종×자금유형 평균 위험도: ${baseline.mean.toFixed(1)}%`}
+            hoverText={`평균 업력 ${baseline.bizAgeYears.mean.toFixed(1)}년 (중위값 ${baseline.bizAgeYears.median.toFixed(1)}년) · 위험도 평균 ${baseline.mean.toFixed(1)}%`}
           />
           <LeverBar
             label={`연매출 (${bandLabel(SALES_BANDS, query.salesBand)})`}
@@ -124,7 +129,7 @@ export default function MatchResult() {
             n={currentSalesMean.n}
             baseline={baseline.mean}
             maxMean={maxMean}
-            hoverText={`세부업종×자금유형 평균 위험도: ${baseline.mean.toFixed(1)}%`}
+            hoverText={`평균 연매출 ${formatManwon(baseline.salesManwon.mean)} (중위값 ${formatManwon(baseline.salesManwon.median)}) · 위험도 평균 ${baseline.mean.toFixed(1)}%`}
           />
           <LeverBar
             label={`희망금액 (${bandLabel(AMOUNT_BANDS, query.amountBand)})`}
@@ -133,16 +138,16 @@ export default function MatchResult() {
             baseline={baseline.mean}
             maxMean={maxMean}
             favorable={
-              AMOUNT_REPRESENTATIVE_MANWON[query.amountBand] <= baseline.avgAmountManwon
+              AMOUNT_REPRESENTATIVE_MANWON[query.amountBand] <= baseline.amountManwon.mean
             }
-            hoverText={`이 그룹 평균 신청금액: ${baseline.avgAmountManwon.toLocaleString()}만원`}
+            hoverText={`평균 신청금액 ${formatManwon(baseline.amountManwon.mean)} (중위값 ${formatManwon(baseline.amountManwon.median)})`}
           />
         </div>
         <p className="mt-3 text-xs text-slate-400">
           업력·연매출은 점선(세부업종×자금유형 평균 위험도 {baseline.mean.toFixed(1)}%) 대비
           위험도로 비교합니다. 희망금액은 위험도만으로 보면 매출 규모와 섞여 방향이 반대로
           나오므로, 대신 <strong>이 그룹의 평균 실제 신청금액</strong>보다 적게 신청했는지로
-          비교합니다(적을수록 초록색). 각 막대에 마우스를 올리면 기준값을 볼 수 있습니다.
+          비교합니다(적을수록 초록색). 각 막대에 마우스를 올리면 평균·중위값을 볼 수 있습니다.
         </p>
       </section>
 

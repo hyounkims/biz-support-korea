@@ -66,6 +66,12 @@ export interface MarginalMean {
   mean: number;
 }
 
+/** 평균·중위값 쌍 — 평균은 치우친 분포에서 왜곡될 수 있어 중위값을 함께 참고 */
+export interface MeanMedian {
+  mean: number;
+  median: number;
+}
+
 /** 세부업종(×자금유형) 단위 통계 — Level 1(기준선) */
 export interface DetailStat {
   n: number;
@@ -74,7 +80,11 @@ export interface DetailStat {
   min: number;
   max: number;
   fellBackToIndustryOnly: boolean; // 세부업종×자금유형 표본 부족 시 세부업종 단독으로 대체됐는지
-  avgAmountManwon: number; // 이 그룹의 평균 실제 신청금액(만원) — 희망금액 비교는 위험도가 아닌 이 값 기준
+  // 위험도(PD)만으로는 매출 규모 등과 섞여 방향이 헷갈릴 수 있어(예: 희망금액),
+  // 업력·연매출·금액 각각의 실제 값(연속값) 평균·중위값을 그대로 함께 제공한다.
+  bizAgeYears: MeanMedian;
+  salesManwon: MeanMedian;
+  amountManwon: MeanMedian;
   byAge: Record<string, MarginalMean>;
   bySales: Record<string, MarginalMean>;
   byAmount: Record<string, MarginalMean>;
