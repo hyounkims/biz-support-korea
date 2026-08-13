@@ -38,6 +38,9 @@ export interface CaseResult {
 
   /** L2에서 채워짐: 담당자 확정/이의제기 상태. L1에서는 항상 undefined */
   status?: CaseStatus;
+
+  /** 업종그룹 키(food/retail/...) — 업종 분포 비교(§DistributionChart)에 사용. 없을 수 있음 */
+  industryGroup?: string;
 }
 
 /** 대표 사례 카드 (체험 시작 화면) */
@@ -71,6 +74,34 @@ export interface GroupMatchResult {
   verdict: Verdict;
   reasons: Reason[];             // 버킷 평균 기여도 기준 top3
   noticeText: string;
+}
+
+/** PD(%) 분포 히스토그램 구간 1개 */
+export interface HistogramBin {
+  binStart: number;
+  binEnd: number;
+  count: number;
+}
+
+/** 업종(그룹 또는 그룹×자금유형) 단위 PD 분포 통계 — 실제 히스토그램 기반(정규분포 가정 안 함) */
+export interface DistributionStat {
+  n: number;
+  mean: number;
+  std: number;
+  min: number;
+  max: number;
+  histogram: HistogramBin[];
+}
+
+/** 분포 대비 현재 값의 위치 판정 */
+export type PositionLabel = "positive" | "average" | "caution" | "outlierWorse";
+
+/** 현재 값을 업종 분포와 비교한 결과 — 화면이 그래프+해석문구를 그리는 데 쓰는 계약 */
+export interface PositionCompare {
+  stat: DistributionStat;
+  currentValue: number;
+  label: PositionLabel;
+  message: string;
 }
 
 /** ---------- 확장용 (L1에서는 스텁이 사용) ---------- */

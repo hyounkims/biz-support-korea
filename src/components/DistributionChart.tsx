@@ -1,0 +1,109 @@
+/**
+ * 업종 PD 분포 실제 히스토그램 + 현재 값 위치 마커.
+ * 정규분포를 가정하지 않는다 — 실데이터 분포가 치우쳐 있어 종형 곡선은 왜곡을 준다.
+ * 외부 차트 라이브러리 없이 경량 SVG로 그린다(기존 StaffStats 차트와 동일한 방식).
+ */
+import type { PositionCompare } from "../domain/types";
+
+const LABEL_STYLE: Record<
+  PositionCompare["label"],
+  { text: string; color: string; badge: string }
+> = {
+  positive: { text: "긍정적", color: "#059669", badge: "bg-emerald-100 text-emerald-700" },
+  average: { text: "평균 수준", color: "#d97706", badge: "bg-amber-100 text-amber-700" },
+  caution: { text: "주의 필요", color: "#e11d48", badge: "bg-rose-100 text-rose-700" },
+  outlierWorse: { text: "관측 범위 밖", color: "#9f1239", badge: "bg-rose-200 text-rose-800" },
+};
+
+export default function DistributionChart({ compare }: { compare: PositionCompare }) {
+  const { stat, currentValue, label } = compare;
+  const W = 640;
+  const H = 180;
+  const P = 28;
+  const maxCount = Math.max(...stat.histogram.map((b) => b.count), 1);
+  const domainMax = 100; // PD% 0~100 고정 스케일
+  const xOf = (v: number) => P + (v / domainMax) * (W - 2 * P);
+  const barW = (W - 2 * P) / stat.histogram.length;
+
+  const style = LABEL_STYLE[label];
+  const clampedCurrent = Math.min(currentValue, domainMax);
+
+  return (
+    <div>
+      <div className="overflow-x-auto">
+        <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[480px]">
+          {/* 히스토그램 막대 */}
+          {stat.histogram.map((b, i) => {
+            const h = (b.count / maxCount) * (H - 2 * P - 16);
+            const x = P + i * barW;
+            return (
+              <rect
+                key={i}
+                x={x + 1}
+                y={H - P - h}
+                width={Math.max(barW - 2, 1)}
+                height={h}
+                fill="#cbd5e1"
+                rx={2}
+              />
+            );
+          })}
+
+          {/* x축 */}
+          <line x1={P} y1={H - P} x2={W - P} y2={H - P} stroke="#e2e8f0" />
+          {[0, 25, 50, 75, 100].map((v) => (
+            <text key={v} x={xOf(v)} y={H - P + 14} fontSize="10" fill="#94a3b8" textAnchor="middle">
+              {v}%
+            </text>
+          ))}
+
+          {/* 평균선 (점선) */}
+          <line
+            x1={xOf(stat.mean)}
+            y1={P - 6}
+            x2={xOf(stat.mean)}
+            y2={H - P}
+            stroke="#64748b"
+            strokeDasharray="4 3"
+          />
+          <text x={xOf(stat.mean)} y={P - 10} fontSize="10" fill="#64748b" textAnchor="middle">
+            평균 {stat.mean.toFixed(1)}%
+          </text>
+
+          {/* 현재 값 마커 */}
+          <line
+            x1={xOf(clampedCurrent)}
+            y1={P - 6}
+            x2={xOf(clampedCurrent)}
+            y2={H - P}
+            stroke={style.color}
+            strokeWidth="2.5"
+          />
+          <circle cx={xOf(clampedCurrent)} cy={P - 6} r={4} fill={style.color} />
+          <text
+            x={xOf(clampedCurrent)}
+            y={P - 12}
+            fontSize="11"
+            fontWeight="bold"
+            fill={style.color}
+            textAnchor="middle"
+          >
+            현재값 {currentValue.toFixed(1)}%
+          </text>
+        </svg>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+        <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${style.badge}`}>
+          {style.text}
+        </span>
+        <span>표본 {stat.n.toLocaleString()}건</span>
+        <span>
+          평균 {stat.mean.toFixed(1)}% · 표준편차 {stat.std.toFixed(1)}%p · 범위{" "}
+          {stat.min.toFixed(1)}~{stat.max.toFixed(1)}%
+        </span>
+      </div>
+      <p className="mt-2 text-sm text-slate-700">{compare.message}</p>
+    </div>
+  );
+}

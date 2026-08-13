@@ -67,12 +67,14 @@ def to_result(r):
             reasons.append({"text": t, "impactPp": round(float(v), 2)})
     ymd = str(r["신청일"])
     date_iso = f"{ymd[:4]}-{ymd[4:6]}-01"
+    ig = r.get("ig") if hasattr(r, "get") else r["ig"]
     return {
         "lookupId": r["조회번호"], "maskedName": r["신청자명_마스킹"], "industryName": r["업종명"],
         "region": r["사업장소재지"], "fundType": r["자금유형"], "appliedDate": date_iso,
         "amountManwon": int(round(r["신청금액_원"] / 10000)), "pdPct": float(r["예측부도확률_pct"]),
         "grade": r["위험등급"], "thresholdPct": float(r["허용부실률기준_pct"]), "verdict": r["자동판정"],
         "reasons": reasons, "noticeText": r["신청자_안내문"],
+        "industryGroup": None if pd.isna(ig) else ig,
     }
 
 def pick(cond, sort_key=None, asc=True):
@@ -242,9 +244,50 @@ stats = {
     "trend": trend,
 }
 
+# ---- industry-stats.json : 업종(그룹/그룹×자금유형)별 PD 분포 통계 ----
+# "유사사례가 전부 승인건이라 편중돼 보인다" 문제를, 개별 대표 대신
+# "이 조건군의 PD 분포 안에서 지금 값이 어디쯤 있는지"로 보여주기 위한 자료.
+# 실제 분포가 정규분포가 아니라(치우침 큼) 이론적 곡선 대신 실제 히스토그램을 뽑는다.
+HIST_BIN_WIDTH = 10  # %p 단위 고정 구간
+MIN_N_FOR_FUND = 10  # 이보다 표본이 적은 업종×자금유형 조합은 생성하지 않음(프론트에서 업종 단위로 폴백)
+
+def make_dist_stat(pd_series):
+    n_g = int(len(pd_series))
+    edges = list(range(0, 101, HIST_BIN_WIDTH))
+    hist = []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        if hi == edges[-1]:
+            cnt = int(((pd_series >= lo) & (pd_series <= hi)).sum())
+        else:
+            cnt = int(((pd_series >= lo) & (pd_series < hi)).sum())
+        hist.append({"binStart": lo, "binEnd": hi, "count": cnt})
+    return {
+        "n": n_g,
+        "mean": round(float(pd_series.mean()), 2),
+        "std": round(float(pd_series.std()) if n_g > 1 else 0.0, 2),
+        "min": round(float(pd_series.min()), 2),
+        "max": round(float(pd_series.max()), 2),
+        "histogram": hist,
+    }
+
+by_industry = {}
+for ig, g in df.groupby("ig"):
+    if pd.isna(ig):
+        continue
+    by_industry[ig] = make_dist_stat(g["예측부도확률_pct"])
+
+by_industry_fund = {}
+for (ig, fund), g in df.groupby(["ig", "자금유형"]):
+    if pd.isna(ig) or len(g) < MIN_N_FOR_FUND:
+        continue
+    by_industry_fund[f"{ig}|{fund}"] = make_dist_stat(g["예측부도확률_pct"])
+
+industry_stats = {"byIndustry": by_industry, "byIndustryFund": by_industry_fund}
+
 os.makedirs(OUT, exist_ok=True)
 for name, obj in [("cases.json", cases), ("match-index.json", index),
-                  ("staff-demo.json", staff), ("stats.json", stats)]:
+                  ("staff-demo.json", staff), ("stats.json", stats),
+                  ("industry-stats.json", industry_stats)]:
     with open(OUT + name, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
     print(f"{name}: {os.path.getsize(OUT + name)/1024:.0f} KB",

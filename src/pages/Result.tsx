@@ -11,7 +11,11 @@ import type { CaseResult } from "../domain/types";
 import { VERDICT_STYLE } from "../domain/constants";
 import RiskSpectrum from "../components/RiskSpectrum";
 import ReasonBars from "../components/ReasonBars";
+import DistributionChart from "../components/DistributionChart";
 import { surnameOnly } from "../lib/mask";
+import { getIndustryStat, getIndustryFundStat } from "../adapters/industryStats";
+import { comparePosition } from "../lib/comparePosition";
+import type { DistributionStat } from "../domain/types";
 
 export default function Result() {
   const { lookupId } = useParams<{ lookupId: string }>();
@@ -166,6 +170,15 @@ export default function Result() {
         />
       </section>
 
+      {/* 업종 분포 대비 위치 */}
+      {result.industryGroup && (
+        <IndustryComparisonSection
+          industryGroup={result.industryGroup}
+          fundType={result.fundType}
+          pdPct={result.pdPct}
+        />
+      )}
+
       {/* 사유 Top3 */}
       <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
         <h2 className="mb-3 text-sm font-semibold text-slate-800">
@@ -267,6 +280,69 @@ function ActionCard({
       <p className="text-xs text-slate-500">{desc}</p>
       <div className="mt-auto pt-1">{children}</div>
     </div>
+  );
+}
+
+/** 업종 PD 분포 대비 현재 값 위치 — 업종그룹 단위 / 업종×자금유형 단위 토글 */
+function IndustryComparisonSection({
+  industryGroup,
+  fundType,
+  pdPct,
+}: {
+  industryGroup: string;
+  fundType: string;
+  pdPct: number;
+}) {
+  const [mode, setMode] = useState<"industry" | "industryFund">("industry");
+  const [industryStat, setIndustryStat] = useState<DistributionStat | null>(null);
+  const [fundStat, setFundStat] = useState<DistributionStat | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    Promise.all([
+      getIndustryStat(industryGroup),
+      getIndustryFundStat(industryGroup, fundType),
+    ]).then(([ind, fund]) => {
+      setIndustryStat(ind);
+      setFundStat(fund);
+      setLoading(false);
+    });
+  }, [industryGroup, fundType]);
+
+  if (loading) return null;
+
+  const activeStat = mode === "industryFund" && fundStat ? fundStat : industryStat;
+  if (!activeStat) return null;
+
+  return (
+    <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-slate-800">
+          같은 조건군과 비교한 내 위치
+        </h2>
+        <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+          <button
+            onClick={() => setMode("industry")}
+            className={`rounded-md px-2.5 py-1 font-medium ${
+              mode === "industry" ? "bg-white shadow-sm text-slate-900" : "text-slate-500"
+            }`}
+          >
+            업종 단위
+          </button>
+          <button
+            onClick={() => setMode("industryFund")}
+            disabled={!fundStat}
+            className={`rounded-md px-2.5 py-1 font-medium disabled:opacity-40 ${
+              mode === "industryFund" ? "bg-white shadow-sm text-slate-900" : "text-slate-500"
+            }`}
+            title={!fundStat ? "이 자금유형은 표본이 적어 업종 단위만 제공됩니다" : ""}
+          >
+            업종+자금유형 단위
+          </button>
+        </div>
+      </div>
+      <DistributionChart compare={comparePosition(activeStat, pdPct)} />
+    </section>
   );
 }
 

@@ -40,7 +40,16 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
   if (row.status === "error") {
     return { kind: "error", message: row.errorMessage ?? "심사 중 오류가 발생했습니다." };
   }
-  return row.result
-    ? { kind: "ready", result: row.result }
-    : { kind: "error", message: "결과 데이터가 비어 있습니다." };
+  if (!row.result) {
+    return { kind: "error", message: "결과 데이터가 비어 있습니다." };
+  }
+  // FastAPI 응답엔 industryGroup이 없을 수 있어, 신청 당시 입력 조건에서 보충한다
+  // (업종 분포 비교 화면 §DistributionChart 용).
+  return {
+    kind: "ready",
+    result: {
+      ...row.result,
+      industryGroup: row.result.industryGroup ?? row.inputQuery.industryGroup,
+    },
+  };
 }

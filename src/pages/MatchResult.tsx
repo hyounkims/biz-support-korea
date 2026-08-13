@@ -4,8 +4,9 @@
  * "이 조건은 항상 좋게 나온다"는 착시가 생긴다. 그래서 표본수·실제부실률을
  * 그대로 보여주고, 등급/판정은 그 실제부실률로부터 사후에 매긴 것임을 명시한다.
  */
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import type { GroupMatchResult } from "../domain/types";
+import type { DistributionStat, GroupMatchResult } from "../domain/types";
 import {
   AMOUNT_BANDS,
   BIZ_AGE_BANDS,
@@ -15,6 +16,9 @@ import {
 } from "../domain/constants";
 import RiskSpectrum from "../components/RiskSpectrum";
 import ReasonBars from "../components/ReasonBars";
+import DistributionChart from "../components/DistributionChart";
+import { getIndustryStat } from "../adapters/industryStats";
+import { comparePosition } from "../lib/comparePosition";
 
 function bandLabel(options: { key: string; label: string }[], key: string) {
   return options.find((o) => o.key === key)?.label ?? key;
@@ -24,6 +28,13 @@ export default function MatchResult() {
   const location = useLocation();
   const navigate = useNavigate();
   const result = (location.state as { result?: GroupMatchResult } | null)?.result ?? null;
+
+  const [industryStat, setIndustryStat] = useState<DistributionStat | null>(null);
+
+  useEffect(() => {
+    if (!result) return;
+    getIndustryStat(result.query.industryGroup).then(setIndustryStat);
+  }, [result]);
 
   if (!result) {
     return (
@@ -105,6 +116,19 @@ export default function MatchResult() {
           참고: 이 조건의 평균 예측부도확률은 {result.predPdPct.toFixed(2)}% 입니다.
         </p>
       </section>
+
+      {/* 업종 분포 대비 위치 (업종그룹 단위 — 유사사례 폼엔 자금유형 조건이 없음) */}
+      {industryStat && (
+        <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+          <h2 className="mb-3 text-sm font-semibold text-slate-800">
+            같은 업종군과 비교한 이 조건의 위치
+          </h2>
+          <DistributionChart compare={comparePosition(industryStat, result.predPdPct)} />
+          <p className="mt-2 text-xs text-slate-400">
+            업종그룹 전체 분포 기준입니다(자금유형은 반영되지 않음).
+          </p>
+        </section>
+      )}
 
       {/* 사유 Top3 (버킷 평균 기여도) */}
       <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
