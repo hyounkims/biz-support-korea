@@ -112,84 +112,62 @@ stories = [
 ]
 cases = [{"result": to_result(r), "storyLine": s} for r, s in zip([c1, c2, c3, c4, c5, c6], stories)]
 
-# ---- match-index.json : 유사 사례 "그룹 통계" (개별 대표 사례 아님) ----
-# 원천 데이터가 전부 승인·실행된 대출이라(생존자 편향), 버킷 대표로 1건을 뽑으면
-# "이 조건은 항상 좋게 나온다"는 착시가 생긴다(특히 표본이 적은 버킷은 그 1건의 특이값이
-# 그대로 노출됨). 그래서 개별 사례 대신 버킷 전체의 표본수·실제부실률을 집계해 등급/판정을
-# 사후적으로 매긴다 — "이 조건 승인자들 중 실제로 몇 %가 부실이 났는가"를 보여주는 방식.
-GRADE_LBLS = ["A", "B", "C", "D1", "D2", "E"]
-KOR_POS = {"신용점수":"신용점수가 동일 업종 평균보다 낮음","매출변동성":"월매출 변동성이 업종 평균 대비 큼",
-           "상환부담":"매출 대비 신청금액 부담이 높음","업력":"사업 운영 기간이 짧음",
-           "업종":"업종 평균 부실률이 높은 편","자금유형":"신청 자금유형의 위험도가 높은 편",
-           "기존이력":"과거 정책자금 연체 이력 존재","씬파일러보정":"금융 이력 정보가 부족함"}
-KOR_NEG = {"신용점수":"신용점수가 양호함","매출변동성":"매출 흐름이 안정적임",
-           "상환부담":"매출 대비 신청금액 부담이 낮음","업력":"사업 운영 기간이 충분함",
-           "업종":"업종 평균 부실률이 낮은 편","자금유형":"신청 자금유형의 위험도가 낮은 편",
-           "기존이력":"기존 정책자금 성실상환 이력(긍정 반영)","씬파일러보정":""}
-FACTORS = list(KOR_POS.keys())
+# ---- detail-stats.json : 세부업종×자금유형 단위 통계 + 마진 평균 ----
+# 유사사례 조회를 "업종그룹×업력×매출×금액 4조건 버킷 매칭"에서 완전히 대체.
+# 원천이 전부 승인·실행 대출이라(생존자 편향) 버킷 대표 1건 방식은 항상 좋게 보이는 착시가
+# 있었다. 이제는: 세부업종×자금유형의 평균(Level 1)을 기준선으로 잡고, 신청자의 업력/매출/
+# 금액 각각을 "그 차원만 반영한 마진 평균"으로 따로 비교한다(marginalize — 3개를 동시에
+# 고정하면 표본이 n=0~1로 떨어지는 걸 실측으로 확인함). 기준선보다 나쁘면 업력연장/매출확장/
+# 금액축소 중 개선폭이 큰 순으로 추천한다.
+# 세부업종 목록은 constants.ts의 INDUSTRY_NAMES_BY_GROUP과 정확히 같은 문자열이어야 한다
+# (표준산업분류명 실제 값과 1:1 일치 — 다르면 표본이 0건이 됨).
+DETAIL_NAMES = [
+    "한식 일반 음식점업", "일식 음식점업", "커피 전문점", "중식 음식점업",
+    "전자상거래 소매업", "체인화 편의점", "그 외 기타 종합 소매업",
+    "상품 종합 도매업", "신선, 냉동 및 기타 수산물 도매업", "화장품 및 화장용품 도매업",
+    "두발 미용업", "피부 미용업", "기타 미용업",
+    "그 외 기타 금속가공업", "화장품 제조업", "주형 및 금형 제조업",
+    "일반 화물자동차 운송업", "택배업", "도배, 실내장식 및 내장 목공사업",
+    "인테리어 디자인업", "응용 소프트웨어 개발 및 공급업", "광고 대행업",
+    "일반 교과 학원", "체력단련시설 운영업", "기타 교육지원 서비스업",
+]
+MIN_N_DETAIL_FUND = 10  # 세부업종×자금유형 표본이 이보다 적으면 세부업종 단독으로 폴백
 
-# 등급/판정 경계선은 serving_table2.py와 동일한 분위수 산식으로 이 데이터에서 재계산한다
-# (하드코딩 없이 항상 client_results.csv와 정합되도록).
-pd_frac = df["예측부도확률_pct"] / 100.0
-_grade_cum = [0.463, 0.629, 0.750, 0.830, 0.897]
-grade_bins = [0.0] + [pd_frac.quantile(q) * 100 for q in _grade_cum] + [100.0]
-cut_lo = pd_frac.quantile(0.749) * 100
-cut_hi = pd_frac.quantile(0.854) * 100
-ALLOW = float(df["허용부실률기준_pct"].iloc[0])
+def marginal_by(g, col, bands):
+    out = {}
+    for band in bands:
+        sub = g[g[col] == band]
+        if len(sub) == 0:
+            continue
+        out[band] = {"n": int(len(sub)), "mean": round(float(sub["예측부도확률_pct"].mean()), 2)}
+    return out
 
-MIN_N_WARN = 10  # 이보다 표본이 적으면 안내문에 신뢰도 주의를 덧붙인다
-
-def group_notice(n_g, rate, grade_g, verdict_g, top_reason):
-    base = (f"이 조건과 유사한 승인 사례 {n_g}건 중 {rate:.1f}%에서 실제 부실이 발생했습니다. "
-            f"이는 {grade_g}등급 수준입니다.")
-    if verdict_g == "자동승인":
-        base += f" 허용 기준선({ALLOW:.1f}%) 이내입니다."
-    elif verdict_g == "자동거절":
-        base += f" 허용 기준선({ALLOW:.1f}%)을 초과합니다. 실제 승인자 중에서도 상대적으로 위험이 높았던 구간입니다."
-    else:
-        base += " 판정 경계 구간에 해당합니다."
-    if top_reason:
-        base += f" 주요 특징: {top_reason}."
-    if n_g < MIN_N_WARN:
-        base += f" (표본이 적어({n_g}건) 참고용으로만 활용하시기 바랍니다.)"
-    return base
-
-index = {}
-for (ig, ab, sb, mb), g in df.groupby(["ig", "ab", "sb", "mb"]):
-    if pd.isna(ig):
-        continue
-    n_g = len(g)
-    rate = float(g["부실"].mean() * 100)
-    pred_mean = float(g["예측부도확률_pct"].mean())
-    grade_g = str(pd.cut([rate], grade_bins, labels=GRADE_LBLS, include_lowest=True)[0])
-    if rate < cut_lo:
-        verdict_g = "자동승인"
-    elif rate >= cut_hi:
-        verdict_g = "자동거절"
-    else:
-        verdict_g = "담당자검토"
-
-    avg_contrib = {c: float(g[f"기여도_{c}_pp"].mean()) for c in FACTORS}
-    ranked = sorted(avg_contrib.items(), key=lambda kv: abs(kv[1]), reverse=True)
-    reasons = []
-    for c, v in ranked:
-        txt = KOR_POS[c] if v > 0 else KOR_NEG[c]
-        if txt:
-            reasons.append({"text": txt, "impactPp": round(v, 2)})
-        if len(reasons) == 3:
-            break
-
-    index[f"{ig}|{ab}|{sb}|{mb}"] = {
-        "query": {"industryGroup": ig, "bizAgeBand": ab, "salesBand": sb, "amountBand": mb},
-        "sampleSize": n_g,
-        "actualDefaultRatePct": round(rate, 2),
-        "predPdPct": round(pred_mean, 2),
-        "grade": grade_g,
-        "thresholdPct": ALLOW,
-        "verdict": verdict_g,
-        "reasons": reasons,
-        "noticeText": group_notice(n_g, rate, grade_g, verdict_g, reasons[0]["text"] if reasons else ""),
+def make_detail_stat(g, fell_back):
+    return {
+        "n": int(len(g)),
+        "mean": round(float(g["예측부도확률_pct"].mean()), 2),
+        "std": round(float(g["예측부도확률_pct"].std()) if len(g) > 1 else 0.0, 2),
+        "min": round(float(g["예측부도확률_pct"].min()), 2),
+        "max": round(float(g["예측부도확률_pct"].max()), 2),
+        "fellBackToIndustryOnly": fell_back,
+        "byAge": marginal_by(g, "ab", BIZ_AGE_BANDS.keys()),
+        "bySales": marginal_by(g, "sb", SALES_BANDS.keys()),
+        "byAmount": marginal_by(g, "mb", AMOUNT_BANDS.keys()),
     }
+
+by_detail = {}       # 세부업종 단독 (폴백 소스)
+by_detail_fund = {}  # 세부업종×자금유형 (표본 충분한 것만)
+for name in DETAIL_NAMES:
+    g_name = df[df["업종명"] == name]
+    if len(g_name) == 0:
+        continue
+    by_detail[name] = make_detail_stat(g_name, fell_back=False)
+    for fund, g_fund in g_name.groupby("자금유형"):
+        if len(g_fund) < MIN_N_DETAIL_FUND:
+            continue
+        by_detail_fund[f"{name}|{fund}"] = make_detail_stat(g_fund, fell_back=False)
+
+detail_stats = {"byDetailFund": by_detail_fund, "byDetail": by_detail}
 
 rev = df[df["자동판정"] == "담당자검토"].copy()
 rev["gap"] = (rev["예측부도확률_pct"] - rev["허용부실률기준_pct"]).abs()
@@ -285,13 +263,18 @@ for (ig, fund), g in df.groupby(["ig", "자금유형"]):
 industry_stats = {"byIndustry": by_industry, "byIndustryFund": by_industry_fund}
 
 os.makedirs(OUT, exist_ok=True)
-for name, obj in [("cases.json", cases), ("match-index.json", index),
-                  ("staff-demo.json", staff), ("stats.json", stats),
-                  ("industry-stats.json", industry_stats)]:
+for name, obj in [("cases.json", cases), ("staff-demo.json", staff), ("stats.json", stats),
+                  ("industry-stats.json", industry_stats), ("detail-stats.json", detail_stats)]:
     with open(OUT + name, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))
     print(f"{name}: {os.path.getsize(OUT + name)/1024:.0f} KB",
           f"({len(obj)}건)" if not isinstance(obj, dict) else f"({len(obj)}버킷)")
 
-total = len(set(DIV2GROUP.values())) * len(BIZ_AGE_BANDS) * len(SALES_BANDS) * len(AMOUNT_BANDS)
-print(f"버킷 커버리지: {len(index)}/{total} ({len(index)/total*100:.0f}%)")
+print(f"세부업종×자금유형 조합: {len(by_detail_fund)}개 (표본 10건 이상)")
+print(f"세부업종 단독(폴백): {len(by_detail)}개")
+
+# 이전 match-index.json은 더 이상 생성하지 않음 — 남아있던 배포본 정리
+_old = OUT + "match-index.json"
+if os.path.exists(_old):
+    os.remove(_old)
+    print("match-index.json 삭제 (구 버킷 매칭 방식 폐기)")

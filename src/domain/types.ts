@@ -50,30 +50,60 @@ export interface CuratedCase {
   storyLine: string;
 }
 
-/** 유사매칭 입력 — 체험자가 고르는 4개 조건 */
+/** 유사매칭 입력 — 체험자가 고르는 5개 조건(세부업종·자금유형·업력·매출·금액) */
 export interface MatchQuery {
-  industryGroup: string;    // 업종 그룹 키
+  industryGroup: string;    // 업종 그룹 키 (폼 표시용)
+  industryName: string;     // 세부업종명 — 통계 조회의 실제 키
+  fundType: string;         // 정책자금 유형 — 통계 조회의 실제 키
   bizAgeBand: string;       // 업력 구간 키
   salesBand: string;        // 연매출 구간 키
   amountBand: string;       // 신청금액 구간 키
 }
 
+/** 마진 평균(다른 조건은 섞은 채 이 구간의 평균만) — n으로 신뢰도 판단 */
+export interface MarginalMean {
+  n: number;
+  mean: number;
+}
+
+/** 세부업종(×자금유형) 단위 통계 — Level 1(기준선) */
+export interface DetailStat {
+  n: number;
+  mean: number;
+  std: number;
+  min: number;
+  max: number;
+  fellBackToIndustryOnly: boolean; // 세부업종×자금유형 표본 부족 시 세부업종 단독으로 대체됐는지
+  byAge: Record<string, MarginalMean>;
+  bySales: Record<string, MarginalMean>;
+  byAmount: Record<string, MarginalMean>;
+}
+
+/** "무엇을 바꾸면 좋아지는지" 추천 1건 */
+export interface LeverRecommendation {
+  dimension: "bizAgeBand" | "salesBand" | "amountBand";
+  label: string;
+  currentBand: string;
+  recommendedBand: string;
+  currentMean: number;
+  recommendedMean: number;
+  improvementPp: number; // 양수(개선분)만 추천에 포함
+}
+
 /**
- * 유사 사례 조회 결과 — 개별 사례 1건이 아니라 해당 조건 버킷의 집계 통계다.
- * 원천 데이터가 전부 승인·실행된 대출이라(생존자 편향), 대표 1건을 보여주면
- * "이 조건은 항상 좋게 나온다"는 착시가 생긴다. 그래서 표본수·실제부실률을
- * 그대로 보여주고, 등급/판정은 그 실제부실률로부터 사후에 매긴다.
+ * 유사 사례 조회 결과 — 세부업종×자금유형 기준선(Level 1) 대비, 신청자의 업력/매출/금액
+ * 각각을 마진 평균으로 비교한 결과. 원천이 전부 승인·실행 대출이라(생존자 편향) 대표
+ * 1건 방식은 항상 좋게 보이는 착시가 있었다 — 그래서 "평균 대비 내 위치"로 대체한다.
  */
-export interface GroupMatchResult {
+export interface DetailMatchResult {
   query: MatchQuery;
-  sampleSize: number;            // 이 조건과 일치하는 승인 사례 수
-  actualDefaultRatePct: number;  // 그중 실제 부실률(%)
-  predPdPct: number;             // 참고용 평균 예측부도확률(%)
-  grade: Grade;
-  thresholdPct: number;
-  verdict: Verdict;
-  reasons: Reason[];             // 버킷 평균 기여도 기준 top3
-  noticeText: string;
+  baseline: DetailStat;             // Level 1
+  currentAgeMean: MarginalMean;      // 신청자의 업력 구간 마진 평균
+  currentSalesMean: MarginalMean;
+  currentAmountMean: MarginalMean;
+  currentAverage: number;            // 위 3개 마진 평균의 평균 — "신청 조건의 종합 위치"
+  worseThanBaseline: boolean;
+  recommendations: LeverRecommendation[]; // worseThanBaseline일 때만 채워짐, 개선폭 내림차순
 }
 
 /** PD(%) 분포 히스토그램 구간 1개 */

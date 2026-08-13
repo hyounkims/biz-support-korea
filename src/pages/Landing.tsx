@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { staticLookupAdapter } from "../adapters/lookup";
+import { getDetailMatch } from "../adapters/detailStats";
 import { submitApplication } from "../adapters/applications";
 import type { CuratedCase, MatchQuery } from "../domain/types";
 import {
@@ -25,7 +26,10 @@ export default function Landing() {
   const [cases, setCases] = useState<CuratedCase[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [query, setQuery] = useState<MatchQuery>({
+  // industryName/fundType은 별도 state(아래)로 관리 — MatchQuery는 호출 시점에 합쳐서 만든다.
+  const [query, setQuery] = useState<
+    Pick<MatchQuery, "industryGroup" | "bizAgeBand" | "salesBand" | "amountBand">
+  >({
     industryGroup: INDUSTRY_GROUPS[0].key,
     bizAgeBand: BIZ_AGE_BANDS[0].key,
     salesBand: SALES_BANDS[0].key,
@@ -51,10 +55,11 @@ export default function Landing() {
   async function handleMatch(e: React.FormEvent) {
     e.preventDefault();
     setMatchError(null);
-    const result = await staticLookupAdapter.findSimilar(query);
+    const fullQuery: MatchQuery = { ...query, industryName, fundType };
+    const result = await getDetailMatch(fullQuery);
     if (!result) {
       setMatchError(
-        "입력하신 조건에 해당하는 유사 사례를 찾지 못했습니다. 다른 조건으로 시도해 주세요.",
+        "입력하신 조건(세부업종·자금유형·업력·매출·금액)에 해당하는 통계를 찾지 못했습니다. 다른 조건으로 시도해 주세요.",
       );
       return;
     }
@@ -137,8 +142,8 @@ export default function Landing() {
           내 조건으로 체험하기
         </h2>
         <p className="mb-5 text-sm text-slate-500">
-          조건을 선택해 유사 사례를 조회하거나, 신규 신청으로 즉석 심사 결과를 받아볼 수
-          있습니다. (유사 사례 매칭은 업종·업력·연매출·희망 금액 4개 조건 기준)
+          조건을 선택해 유사 사례 통계(세부업종·자금유형·업력·매출·금액 5개 기준)를 조회하거나,
+          신규 신청으로 즉석 심사 결과를 받아볼 수 있습니다.
         </p>
         <form onSubmit={handleMatch} className="space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
