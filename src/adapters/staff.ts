@@ -31,18 +31,7 @@ function stageOf(r: ApplicationRow): ReviewStage {
   return "awaitingReview";
 }
 
-/**
- * 처리해야 할 순서로 정렬한다:
- *   ① 담당자 결정 대기(모형 결과가 있어 지금 판단 가능) → ② 심사 중 → ③ 오류 → ④ 결정 완료
- * 같은 단계 안에서는 접수 최신순.
- */
-const STAGE_ORDER: Record<ReviewStage, number> = {
-  awaitingReview: 0,
-  scoring: 1,
-  scoreError: 2,
-  decided: 3,
-};
-
+/** 접수 최신순 정렬. 단계 구분 없이 방금 들어온 건이 항상 맨 위에 온다. */
 export async function getReviewList(): Promise<ReviewItem[]> {
   const rows = await getApplicationQueue();
   return rows
@@ -51,11 +40,7 @@ export async function getReviewList(): Promise<ReviewItem[]> {
       stage: stageOf(r),
       detailPath: `/staff/new/${r.lookupId}`,
     }))
-    .sort((a, b) => {
-      const s = STAGE_ORDER[a.stage] - STAGE_ORDER[b.stage];
-      if (s !== 0) return s;
-      return b.createdAt.localeCompare(a.createdAt);
-    });
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 /** 리스트 요약 — 우측 패널과 상단 지표가 같은 계산을 쓰게 한다 */
