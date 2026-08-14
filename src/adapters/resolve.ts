@@ -17,7 +17,7 @@ import { supabase } from "./supabaseClient";
 /**
  * 결과의 출처. 화면이 라벨을 고르는 기준이다 —
  *   `pastCase`    = client_results에서 온 과거 실행 건 → 위험구간 + 실제 결말로 표기
- *   `application` = 체험으로 접수된 신규 건 → 승인 유력/거절 유력 판정으로 표기
+ *   `application` = 체험으로 접수된 신규 건 → "신속/일반/정밀심사 대상"으로 표기
  * 예전에는 `inputQuery` 유무로 암묵 추론했는데, 두 라벨을 섞으면 안 되므로 명시한다.
  */
 export type ResultOrigin = "pastCase" | "application";

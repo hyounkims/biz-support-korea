@@ -17,12 +17,15 @@ import {
   type ApplicationRow,
   type StaffDecision,
 } from "../adapters/applications";
-import { VERDICT_STYLE } from "../domain/constants";
+import { REVIEW_TRACK_STYLE } from "../domain/constants";
+import { composeTrackNotice, trackNoticeText } from "../domain/notice";
+import type { RiskBandShare } from "../domain/stats";
+import { staticStatsAdapter } from "../adapters/stats";
 import { ageBandLabel, amountBandLabel, salesBandLabel } from "../domain/bands";
 import { formatManwon, formatYears } from "../lib/format";
 import ReasonBars from "../components/ReasonBars";
 import RiskSpectrum from "../components/RiskSpectrum";
-import VerdictBadge from "../components/VerdictBadge";
+import TrackBadge from "../components/TrackBadge";
 import BaselineComparison from "../components/BaselineComparison";
 import { surnameOnly } from "../lib/mask";
 import { matchQueryOf } from "../domain/query";
@@ -48,10 +51,26 @@ export default function StaffNewApplicationDetail() {
   const navigate = useNavigate();
   const [row, setRow] = useState<ApplicationRow | null>(null);
   const [loading, setLoading] = useState(true);
-  const [notice, setNotice] = useState("");
+  /**
+   * 담당자가 **직접 고친** 안내문만 담는다. `null`이면 아직 편집하지 않은 상태이고
+   * 화면은 조립 문장(`composedNotice`)을 보여준다.
+   *
+   * 처음부터 문자열로 채우지 않는 이유: 조립 문장은 `stats.json`의 부실률을 쓰는데 그
+   * 통계가 결과보다 늦게 도착할 수 있다. 상태에 한 번 굳혀 두면 늦게 온 수치가 반영되지
+   * 않고, 편집 여부도 구분할 수 없다.
+   */
+  const [notice, setNotice] = useState<string | null>(null);
   const [match, setMatch] = useState<DetailMatchResult | null>(null);
   const [saving, setSaving] = useState<StaffDecision | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [bands, setBands] = useState<RiskBandShare[] | null>(null);
+
+  useEffect(() => {
+    staticStatsAdapter
+      .getStats()
+      .then((st) => setBands(st.riskBands))
+      .catch(() => setBands(null));
+  }, []);
 
   useEffect(() => {
     if (!lookupId) return;
@@ -62,7 +81,6 @@ export default function StaffNewApplicationDetail() {
       const r = await getApplicationRow(lookupId!);
       if (cancelled) return;
       setRow(r);
-      setNotice(r?.result?.noticeText ?? "");
       setLoading(false);
       // 신청자 입력값으로 과거 사례 대비 위치를 계산한다 — 심사 결과가 없어도 가능하다.
       // 수치를 안 넣고 구간만 골랐으면 구간 대표값으로 비교한다 — **신청자 본인이 고른 구간**이라
@@ -109,10 +127,12 @@ export default function StaffNewApplicationDetail() {
   const c = row.result;
   const input = row.inputQuery;
   const createdAt = row.createdAt;
-  const v = c ? VERDICT_STYLE[c.verdict] : null;
+  const v = c ? REVIEW_TRACK_STYLE[c.verdict] : null;
   // 결과 영역 안에서만 쓰이는 값 — 결과가 없으면 렌더되지 않으므로 0으로 둔다.
   const diffPp = c ? c.pdPct - c.thresholdPct : 0;
   const overLine = diffPp > 0;
+  // 편집 전 안내문. 매 렌더 재계산이라 통계가 늦게 와도 값이 반영된다.
+  const composedNotice = c ? trackNoticeText(composeTrackNotice(c, bands)) : "";
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-6">
@@ -140,7 +160,7 @@ export default function StaffNewApplicationDetail() {
               {DECISION_LABEL[row.decision]}
             </span>
           ) : c ? (
-            <VerdictBadge verdict={c.verdict} showHint />
+            <TrackBadge verdict={c.verdict} mode="new" showHint />
           ) : (
             <span
               className={`rounded-full px-3 py-1 text-sm font-bold ${
@@ -240,12 +260,20 @@ export default function StaffNewApplicationDetail() {
           <div className="mt-4">
             <RiskSpectrum grade={c.grade} pdPct={c.pdPct} thresholdPct={c.thresholdPct} />
           </div>
+          {/*
+            **기준선을 트랙 배정의 원인으로 쓰지 않는다.** 허용 기준선(17.7%)은 트랙 경계가
+            아니라 두 컷의 평균이라(serving_table2.py:129-132), 일반심사 4,479건 중
+            1,388건(31.0%)은 기준선을 넘는데도 그 트랙이다. 예전 문구
+            "기준선 대비 N%p 초과/이내**로** 〈라벨〉으로 분류되었습니다"는 거짓 인과였다
+            (설계 §9.3 ⑬). 두 사실을 나란히 놓고 인과로 잇지 않는다.
+          */}
           <p className="mt-3 text-xs leading-relaxed text-slate-500">
             허용 기준선({c.thresholdPct.toFixed(1)}%) 대비{" "}
             <strong className={overLine ? "text-rose-600" : "text-emerald-600"}>
               {Math.abs(diffPp).toFixed(2)}%p {overLine ? "초과" : "이내"}
             </strong>
-            로 <strong>{v.label}</strong>으로 분류되었습니다 (최종 결정은 담당자 확인 후).
+            입니다. 배정된 트랙은 <strong>{v.track}</strong>이며 최종 결정은 담당자 확인
+            후입니다.
           </p>
         </section>
 
@@ -257,20 +285,36 @@ export default function StaffNewApplicationDetail() {
         </section>
       </div>
 
-      {/* 안내문 카드 */}
+      {/*
+        안내문 카드 — 초기값은 **웹이 조립한 트랙 안내문**이다.
+        모델 원문("이번 심사에서는 지원이 어렵습니다")을 미리 채우면 담당자가 서류를 보기도
+        전에 결론을 밀어 준다. 원문은 참고로 아래에 접어 둔다(설계 §9.3 ⑫).
+      */}
       <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
         <h2 className="mb-2 text-sm font-semibold text-slate-800">
-          신청자 안내문 (모형 자동생성 · 수정 가능)
+          신청자 안내문{" "}
+          <span className="font-normal text-slate-400">(트랙 기준 자동 작성 · 수정 가능)</span>
         </h2>
         <textarea
-          value={notice}
+          value={notice ?? composedNotice}
           onChange={(e) => setNotice(e.target.value)}
-          rows={4}
+          rows={7}
           className="w-full resize-y rounded-lg border border-slate-300 p-3 text-sm focus:border-slate-500 focus:outline-none"
         />
         <p className="mt-1 text-xs text-slate-400">
           수정 내용은 이 화면에서만 반영되며 저장되지 않습니다.
         </p>
+        <details className="mt-3">
+          <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-600">
+            모형이 생성한 원문 보기 (참고)
+          </summary>
+          <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-500">
+            {c.noticeText}
+          </p>
+          <p className="mt-1 text-xs text-slate-400">
+            원문은 승인·거절을 단정하는 표현을 쓰기 때문에 신청자 화면에는 내보내지 않습니다.
+          </p>
+        </details>
       </section>
       </>
       )}
@@ -285,7 +329,7 @@ export default function StaffNewApplicationDetail() {
           </p>
         ) : (
           <p className="mt-1 text-xs leading-relaxed text-slate-500">
-            모형 판정과 위의 과거 사례 비교를 참고해 직접 결정합니다.
+            모형이 배정한 심사 트랙과 위의 과거 사례 비교를 참고해 직접 결정합니다.
             {!c && " 모형 결과가 아직 없어도 신청자 입력값과 비교군으로 판단할 수 있습니다."}
           </p>
         )}
@@ -387,7 +431,7 @@ function ScoringStatusCard({ row }: { row: ApplicationRow }) {
         </p>
       )}
       <p className="mt-2 text-xs leading-relaxed text-slate-500">
-        예측 위험도·등급·판정 사유는 모델 서버가 결과를 보내오면 이 자리에 표시됩니다.
+        예측 위험도·등급·위험 요인과 배정 트랙은 모델 서버가 결과를 보내오면 이 자리에 표시됩니다.
         결과가 없어도 위의 <strong>신청자 입력 조건</strong>으로 건을 확인할 수 있습니다.
       </p>
     </section>

@@ -17,9 +17,10 @@ import { getReviewList, summarize, type ReviewItem, type ReviewStage } from "../
 import { DECISION_LABEL } from "../adapters/applications";
 import { staticStatsAdapter } from "../adapters/stats";
 import type { Stats } from "../domain/stats";
+import type { Verdict } from "../domain/types";
 import { amountBandLabel } from "../domain/bands";
-import { RISK_BAND_STYLE, VERDICT_STYLE } from "../domain/constants";
-import VerdictBadge from "../components/VerdictBadge";
+import { PAST_TRACK_QUALIFIER, REVIEW_TRACK_STYLE } from "../domain/constants";
+import TrackBadge from "../components/TrackBadge";
 
 type StageFilter = "all" | ReviewStage;
 
@@ -97,7 +98,7 @@ export default function StaffHome() {
       "금액",
       "예측PD(%)",
       "등급",
-      "모형 판정",
+      "심사 트랙",
       "값 출처",
     ];
     const rows = filtered.map((i) => {
@@ -112,7 +113,7 @@ export default function StaffHome() {
         d.amount,
         i.result ? i.result.pdPct.toFixed(2) : "",
         i.result?.grade ?? "",
-        i.result ? VERDICT_STYLE[i.result.verdict].label : "",
+        i.result ? REVIEW_TRACK_STYLE[i.result.verdict].newLabel : "",
         d.fromInput ? "신청자 입력값" : "모형 결과",
       ];
     });
@@ -128,6 +129,17 @@ export default function StaffHome() {
     a.click();
     URL.revokeObjectURL(url);
   }
+
+  /**
+   * 신속·정밀 비중은 `riskBands`에서 읽는다 — 하드코딩하거나 policyCutRate에서 역산하지
+   * 않는다(설계 §9.3 ⑥). 통계를 못 읽었으면 "–"로 두고 만들어내지 않는다.
+   */
+  const pctOf = (verdict: Verdict) => {
+    const b = stats?.riskBands.find((x) => x.verdict === verdict);
+    return b ? `${b.pct}%` : "–";
+  };
+  const fastTrackPct = pctOf("자동승인");
+  const precisePct = pctOf("자동거절");
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6">
@@ -235,7 +247,7 @@ export default function StaffHome() {
                   <th className="px-4 py-2.5 font-medium">소재지</th>
                   <th className="px-4 py-2.5 font-medium">금액</th>
                   <th className="px-4 py-2.5 text-right font-medium">예측PD</th>
-                  <th className="px-4 py-2.5 font-medium">모형 판정</th>
+                  <th className="px-4 py-2.5 font-medium">심사 트랙</th>
                   <th className="px-4 py-2.5 font-medium">단계</th>
                 </tr>
               </thead>
@@ -266,9 +278,10 @@ export default function StaffHome() {
                       <td className="px-4 py-3 text-right tabular-nums text-slate-600">
                         {i.result ? `${i.result.pdPct.toFixed(2)}%` : "–"}
                       </td>
+                      {/* 열 머리글이 "심사 트랙"이라 배지는 트랙명만으로 충분하다 */}
                       <td className="px-4 py-3">
                         {i.result ? (
-                          <VerdictBadge verdict={i.result.verdict} size="sm" />
+                          <TrackBadge verdict={i.result.verdict} mode="new" size="sm" compact />
                         ) : (
                           <span className="text-slate-300">–</span>
                         )}
@@ -325,16 +338,26 @@ export default function StaffHome() {
           />
         </div>
 
-        {/* 모형 위험구간별 실제 부실률 — 판별력의 근거 */}
+        {/*
+          심사 트랙별 실제 부실률 — 판별력의 근거이자 트랙 구분의 정당성.
+
+          **"지금 기준"을 표 제목과 행 라벨, CSV에 모두 넣는다.** 과거 42,655건은 이 트랙
+          체계로 심사된 것이 아니라 사후에 환산한 구간이다. 화면 캡션에만 적어 두면
+          발표 자료에는 "신속심사" 한 단어만 옮겨 가 과거가 그 절차로 처리된 것처럼 읽힌다
+          (설계 §9.3 ⑨).
+        */}
         <div className="mt-4">
           <h3 className="mb-2 text-xs font-semibold text-slate-700">
-            모형 위험구간별 실제 부실률
+            심사 트랙별 실제 부실률{" "}
+            <span className="font-normal text-slate-400">
+              (과거 건을 {PAST_TRACK_QUALIFIER}으로 환산)
+            </span>
           </h3>
           <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-left text-xs text-slate-500">
                 <tr>
-                  <th className="px-3 py-2 font-medium">모형 위험구간</th>
+                  <th className="px-3 py-2 font-medium">심사 트랙 ({PAST_TRACK_QUALIFIER})</th>
                   <th className="px-3 py-2 text-right font-medium">건수</th>
                   <th className="px-3 py-2 text-right font-medium">비중</th>
                   <th className="px-3 py-2 text-right font-medium">실제 부실률</th>
@@ -345,9 +368,9 @@ export default function StaffHome() {
                   <tr key={b.verdict}>
                     <td className="px-3 py-2">
                       <span
-                        className={`rounded px-1.5 py-0.5 text-xs font-semibold ${RISK_BAND_STYLE[b.verdict].badge}`}
+                        className={`rounded px-1.5 py-0.5 text-xs font-semibold ${REVIEW_TRACK_STYLE[b.verdict].badge}`}
                       >
-                        {RISK_BAND_STYLE[b.verdict].label}
+                        {PAST_TRACK_QUALIFIER} {REVIEW_TRACK_STYLE[b.verdict].pastLabel}
                       </span>
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums text-slate-600">
@@ -357,7 +380,7 @@ export default function StaffHome() {
                       {b.pct}%
                     </td>
                     <td
-                      className={`px-3 py-2 text-right font-semibold tabular-nums ${RISK_BAND_STYLE[b.verdict].text}`}
+                      className={`px-3 py-2 text-right font-semibold tabular-nums ${REVIEW_TRACK_STYLE[b.verdict].text}`}
                     >
                       {b.defaultPct}%
                     </td>
@@ -368,25 +391,34 @@ export default function StaffHome() {
           </div>
           {stats && (
             <p className="mt-2 text-xs leading-relaxed text-slate-600">
-              위험도 높음 구간(상위 {stats.riskCapture.topBandPct}%)이 전체 부실의{" "}
-              <strong>{stats.riskCapture.defaultSharePct}%</strong>를 포함합니다 — 모형이 실제
-              부실을 얼마나 걸러내는지가 이 표에 드러납니다.
+              정밀심사 구간(상위 {stats.riskCapture.topBandPct}%)이 전체 부실의{" "}
+              <strong>{stats.riskCapture.defaultSharePct}%</strong>를 포함합니다 — 인력을 어디에
+              집중해야 하는지, 그리고 모형이 실제 부실을 얼마나 걸러내는지가 이 표에 드러납니다.
             </p>
           )}
         </div>
 
         {/*
-          정책 변수임을 명시한다. serving_table2.py:129-130이 목표 비중을 재현하도록 PD
-          분위수로 컷을 잡으므로 항상 같은 값이 나온다 — 성능 지표가 아니다(설계 §9.3 ⑩).
+          70% 목표는 **신속심사 비중**으로 읽는다 — "70% 이상을 신속심사로 처리해 인력을
+          정밀심사에 집중한다"가 자연스러운 해석이다. policyCutRate(89.5%)는 정밀심사까지
+          "처리됨"으로 묶는 값이라 참고로만 병기한다.
+
+          둘 다 정책 변수다. serving_table2.py:129-130이 목표 비중을 재현하도록 PD 분위수로
+          컷을 잡으므로 항상 같은 값이 나온다 — 성능 지표가 아니다(설계 §9.3 ⑩).
         */}
-        <p className="mt-4 border-t border-slate-200 pt-3 text-xs leading-relaxed tabular-nums text-slate-500">
-          모형 컷 기준으로 담당자 검토 구간 밖에 놓이는 비중 {stats?.policyCutRate.toFixed(1)}%{" "}
-          <span className="text-slate-400">
-            — 허용 기준선을 어디에 두느냐로 정해지는 <strong>운영 정책 변수</strong>이며 모형
-            성능 지표가 아닙니다. 성능 근거는 위의 부실률 판별력과 등급별 예측·실측 일치도
+        <div className="mt-4 border-t border-slate-200 pt-3 text-xs leading-relaxed text-slate-500">
+          <p className="tabular-nums">
+            신속심사 비중 <strong className="text-slate-700">{fastTrackPct}</strong>{" "}
+            <span className="text-slate-400">(목표 70% 이상)</span> — 인력을 정밀심사{" "}
+            {precisePct}에 집중합니다.
+          </p>
+          <p className="mt-1 tabular-nums text-slate-400">
+            참고 · 경계 구간(일반심사) 밖 비중 {stats?.policyCutRate.toFixed(1)}% — 두 값 모두
+            허용 기준선을 어디에 두느냐로 정해지는 <strong>운영 정책 변수</strong>이며 모형 성능
+            지표가 아닙니다. 성능 근거는 위의 부실률 판별력과 등급별 예측·실측 일치도
             (모니터링 통계)입니다.
-          </span>
-        </p>
+          </p>
+        </div>
       </section>
     </div>
   );

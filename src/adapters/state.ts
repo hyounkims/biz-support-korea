@@ -20,6 +20,6 @@ export const stubStateAdapter: StateAdapter = {
     };
   },
   async getStatus(_lookupId) {
-    return null; // L1: 상태 없음 (자동판정이 최종 표시)
+    return null; // L1: 상태 없음 (모형이 배정한 심사 트랙이 최종 표시)
   },
 };

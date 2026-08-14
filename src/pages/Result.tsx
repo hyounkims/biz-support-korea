@@ -1,7 +1,7 @@
 /**
  * 결과 화면 (설계 §7.1-2). 통계 비교와 서버 심사 결과가 **같은 화면에 순차적으로** 채워진다.
  *
- * 렌더 순서: 접수 안내 → (결과 도착 시) 판정·PD·사유 → 신청 정보 → 업종 평균 대비 비교 →
+ * 렌더 순서: 접수 안내 → (결과 도착 시) 심사 트랙·PD·위험요인 → 신청 정보 → 업종 평균 대비 비교 →
  *           추천 → 자금유형 현황 → 권리 고지
  *
  * 핵심 제약: **비교 섹션은 모델 서버·Supabase 가용성과 무관하게 보여야 한다.**
@@ -26,14 +26,16 @@ import {
   HUMAN_REVIEW_NOTICE,
   OUTCOME_STYLE,
   PAST_CASE_NOTICE,
-  RISK_BAND_STYLE,
-  VERDICT_STYLE,
+  REVIEW_TRACK_STYLE,
 } from "../domain/constants";
+import { composeTrackNotice } from "../domain/notice";
+import type { RiskBandShare } from "../domain/stats";
+import { staticStatsAdapter } from "../adapters/stats";
 import RiskSpectrum from "../components/RiskSpectrum";
 import ReasonBars from "../components/ReasonBars";
 import DistributionChart from "../components/DistributionChart";
 import BaselineComparison from "../components/BaselineComparison";
-import VerdictBadge from "../components/VerdictBadge";
+import TrackBadge from "../components/TrackBadge";
 import { surnameOnly } from "../lib/mask";
 import { getIndustryStat, getIndustryFundStat } from "../adapters/industryStats";
 import { comparePosition } from "../lib/comparePosition";
@@ -63,6 +65,15 @@ export default function Result() {
   const [outcome, setOutcome] = useState<CaseOutcome | null>(null);
   const [scoreError, setScoreError] = useState<string | null>(null);
   const [appealMsg, setAppealMsg] = useState<string | null>(null);
+  // 안내문의 "과거 이 구간의 실제 결말"에 쓴다. 못 읽으면 그 문장만 빠진다(수치를 만들지 않는다).
+  const [bands, setBands] = useState<RiskBandShare[] | null>(null);
+
+  useEffect(() => {
+    staticStatsAdapter
+      .getStats()
+      .then((s) => setBands(s.riskBands))
+      .catch(() => setBands(null));
+  }, []);
 
   useEffect(() => {
     // 라우트가 /result/:lookupId 하나뿐이라 실제로는 항상 존재한다(방어적 가드).
@@ -143,8 +154,10 @@ export default function Result() {
     );
   }
 
-  const v = result ? VERDICT_STYLE[result.verdict] : null;
+  const v = result ? REVIEW_TRACK_STYLE[result.verdict] : null;
   const isPastCase = origin === "pastCase";
+  // 신규 접수건 안내문은 웹이 조립한다 — 모델 원문에 "지원이 어렵습니다"가 들어 있다(§9.3 ⑫)
+  const notice = result && !isPastCase ? composeTrackNotice(result, bands) : null;
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
@@ -164,23 +177,19 @@ export default function Result() {
         </div>
       )}
 
-      {/* 판정 결과 — 서버 계산이 끝나야 채워진다 */}
+      {/* 심사 트랙 + 안내문 — 서버 계산이 끝나야 채워진다 */}
       {result && v ? (
         <>
           {isPastCase ? (
             /*
-              과거 실행 건 — **판정 배지와 안내문을 쓰지 않는다.**
-              이 건은 이미 승인·실행이 끝났으므로 "거절 유력"이라는 표기가 성립하지 않고,
-              모형이 생성한 안내문("이번 심사에서는 지원이 어렵습니다")은 사실과 다르다.
-              대신 모형이 사후에 본 위험도 + 실행 후 실제 결말을 보여준다(설계 §9.3 ⑨).
+              과거 실행 건 — **모형이 생성한 안내문을 쓰지 않는다.**
+              이 건은 이미 승인·실행이 끝났고, 원문("이번 심사에서는 지원이 어렵습니다")은
+              사실과 다르다. 트랙 라벨은 시제를 밝혀("지금 기준: 정밀심사 구간") 붙이고,
+              실행 후 실제 결말을 함께 보여준다(설계 §9.3 ⑨).
             */
             <section className="rounded-xl border border-slate-200 bg-slate-50 p-5">
               <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`rounded-full px-3 py-1 text-sm font-bold ${RISK_BAND_STYLE[result.verdict].badge}`}
-                >
-                  모형: {RISK_BAND_STYLE[result.verdict].label}
-                </span>
+                <TrackBadge verdict={result.verdict} mode="past" showHint />
                 {outcome && (
                   <span
                     className={`rounded-full px-3 py-1 text-sm font-bold ${
@@ -206,17 +215,29 @@ export default function Result() {
           ) : (
             <section className={`rounded-xl border p-5 ${v.banner}`}>
               <div className="flex flex-wrap items-center gap-2">
-                <VerdictBadge verdict={result.verdict} showHint />
+                <TrackBadge verdict={result.verdict} mode="new" showHint />
                 <span className="text-xs text-slate-500">조회번호 {result.lookupId}</span>
               </div>
               {/*
-                noticeText는 모형이 생성한 문장(client_results.신청자_안내문, 설계 §5.2)이라
-                "지원 가능 기준을 충족하였습니다"처럼 최종 결정처럼 읽힌다. 데이터를 고칠 수는
-                없으므로 출처를 밝혀 감싸고, 바로 아래에 사람 심사 문구를 붙인다.
+                **모형이 생성한 `noticeText`는 렌더하지 않는다.** 원문에
+                "지원 가능 기준을 충족하였습니다" / "이번 심사에서는 지원이 어렵습니다" /
+                "자동 판정 경계 구간"이 들어 있어(serving_table2.py:180-188) 배지를 트랙으로
+                고쳐도 본문이 판정을 말해 버린다. 구조화 필드로 다시 조립한다(설계 §9.3 ⑫).
+                트랙 배정을 기준선 비교로 설명하지 않는 이유는 notice.ts 주석 참조(§9.3 ⑬).
               */}
-              <p className="mt-3 text-xs font-medium text-slate-500">모형이 생성한 안내문</p>
-              <p className="mt-1 text-sm leading-relaxed text-slate-700">{result.noticeText}</p>
-              {/* 사람이 직접 심사한다는 점을 판정 바로 아래에서 강조한다 */}
+              {notice && (
+                <>
+                  <p className="mt-3 text-base font-bold text-slate-800">{notice.headline}</p>
+                  <p className="mt-1 text-sm leading-relaxed text-slate-700">{notice.body}</p>
+                  <p className="mt-2 text-xs tabular-nums text-slate-500">{notice.measure}</p>
+                  {notice.precedent && (
+                    <p className="mt-2 text-xs leading-relaxed text-slate-500">
+                      {notice.precedent}
+                    </p>
+                  )}
+                </>
+              )}
+              {/* 사람이 직접 심사한다는 점을 트랙 표시 바로 아래에서 강조한다 */}
               <p className="mt-3 flex gap-2 rounded-lg bg-white/70 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
                 <span aria-hidden>👤</span>
                 <span>{HUMAN_REVIEW_NOTICE}</span>
@@ -262,7 +283,7 @@ export default function Result() {
           )}
 
           <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
-            <h2 className="mb-3 text-sm font-semibold text-slate-800">주요 판정 사유</h2>
+            <h2 className="mb-3 text-sm font-semibold text-slate-800">주요 위험 요인</h2>
             <ReasonBars reasons={result.reasons} />
             <p className="mt-3 text-xs text-slate-400">
               빨강 = 위험 증가 요인, 파랑 = 위험 감소(긍정) 요인
@@ -293,7 +314,7 @@ export default function Result() {
             다른 조건으로 →
           </button>
         </ActionCard>
-        <ActionCard title="결과 설명서" desc="판정 근거를 문서로 확인합니다.">
+        <ActionCard title="결과 설명서" desc="트랙 배정 근거를 문서로 확인합니다.">
           <button
             onClick={() => window.print()}
             className="text-sm font-semibold text-slate-700 hover:underline"
@@ -320,20 +341,22 @@ export default function Result() {
 
       {/*
         하단 고지 — 과거 건과 신규 접수건은 고지 내용이 다르다.
-        과거 건에는 판정이 존재하지 않으므로 "승인 유력/거절 유력"을 언급하면 안 된다.
+        과거 건에는 심사 절차 자체가 달랐으므로 트랙을 현재형으로 말하면 안 된다.
       */}
       <footer className="mt-8 rounded-lg bg-slate-100 px-4 py-4 text-xs leading-relaxed text-slate-500">
         {isPastCase ? (
           <>
-            <strong>이 건은 과거에 승인·실행된 대출입니다.</strong> 화면의 위험도는 모형이
-            사후에 다시 평가한 값이고, 함께 표시된 결말은 실행 이후 실제로 관측된 사실입니다.
-            당시 심사에서 어떤 판정이 있었는지는 이 데이터에 들어 있지 않습니다.
+            <strong>이 건은 과거에 승인·실행된 대출입니다.</strong> 화면의 심사 트랙은 모형이
+            사후에 다시 평가해 지금 기준으로 환산한 구간이고, 함께 표시된 결말은 실행 이후
+            실제로 관측된 사실입니다. 당시 심사가 이 트랙 체계로 이뤄진 것은 아니며, 어떤
+            판정이 있었는지는 이 데이터에 들어 있지 않습니다.
           </>
         ) : (
           <>
-            <strong>모든 심사는 담당자가 직접 합니다.</strong> 모형이 산출한 "승인 유력 / 거절
-            유력"은 담당자가 참고하는 자료일 뿐이며, 시스템이 사람 없이 지원 여부를 결정하지
-            않습니다. 따라서 실제 심사 결과는 이 화면의 표시와 다를 수 있습니다.
+            <strong>모형은 지원 여부를 결정하지 않습니다.</strong> 모형이 하는 일은 담당자가
+            어느 정도로 자세히 볼지를 나누는 것(신속 / 일반 / 정밀 심사)이고, 승인·거절은
+            담당자가 서류를 직접 확인한 뒤 결정합니다. 정밀심사는 거절이 아니며, 신속심사도
+            승인 확정이 아닙니다.
           </>
         )}
         <br />
@@ -350,7 +373,7 @@ export default function Result() {
 /** 이 시간을 넘기면 "평소보다 오래 걸린다"고 알린다 (건당 1분 기준의 여유값) */
 const SLOW_WAIT_MINUTES = 5;
 
-/** 심사 진행 상태 — 결과가 아직 없을 때 판정 섹션 자리에 들어간다 */
+/** 심사 진행 상태 — 결과가 아직 없을 때 트랙 섹션 자리에 들어간다 */
 function ScoringStatusBanner({
   pending,
   error,

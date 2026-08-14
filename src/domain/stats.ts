@@ -14,9 +14,10 @@ import type { Grade, Verdict } from "./types";
 export type RiskBand = "low" | "mid" | "high";
 
 /**
- * 위험구간별 비중 + **실제 부실률**.
- * `verdict`는 원본 데이터 키(`자동판정`)이고 화면 표기는 `RISK_BAND_STYLE`을 쓴다 —
- * 과거 건에 "승인 유력/거절 유력"을 붙이면 전부 통과된 건이 판정된 것처럼 읽힌다.
+ * 위험구간별 비중 + **실제 부실률**. 화면에서는 심사 트랙으로 표기한다.
+ * `verdict`는 원본 데이터 키(`자동판정`)이고 화면 표기는 `REVIEW_TRACK_STYLE`을 쓴다
+ * (low→신속심사 / mid→일반심사 / high→정밀심사). 과거 건에는 시점 단서
+ * `PAST_TRACK_QUALIFIER`를 함께 붙인다 — 이 42,655건은 그 트랙 체계로 심사된 것이 아니다.
  */
 export interface RiskBandShare {
   verdict: Verdict;
@@ -62,10 +63,14 @@ export interface Stats {
   /** 판별력 — 위험도 높음 구간이 전체 부실을 얼마나 포함하는가 */
   riskCapture: { topBandPct: number; defaultSharePct: number };
   /**
-   * 담당자 검토 없이 판정이 갈리는 비중.
+   * 경계 구간(일반심사) 밖 비중 = 신속 + 정밀.
    * **성능 지표가 아니라 정책 변수다** — `serving_table2.py:129-130`이 목표 비중을 재현하도록
    * PD 분위수로 컷을 잡으므로 항상 같은 값이 나온다. 허용 기준선을 어디 두느냐로 정해진다
    * (설계 §9.3 ⑩). 성능 근거는 `riskBands[].defaultPct`와 `calibration`이다.
+   *
+   * 화면의 주 지표는 이 값이 아니라 **신속심사 비중**(`riskBands` low의 `pct`)이다 —
+   * "70% 이상을 신속심사로 처리해 인력을 정밀심사에 집중한다"가 70% 목표의 자연스러운
+   * 읽기이고, 89.5%는 자동거절까지 "처리됨"으로 묶는 값이라 오해를 부른다.
    */
   policyCutRate: number;
   gradeDist: GradeCount[];

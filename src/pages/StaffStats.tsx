@@ -6,18 +6,34 @@
  * 대신 **실행 후 실제로 어떻게 됐는가**(부실률)를 보여준다 (설계 §9.3 ⑨).
  *
  * 성능 근거는 두 가지다:
- *   ① 모형 위험구간별 실제 부실률의 차이 (판별력)
+ *   ① 심사 트랙별 실제 부실률의 차이 (판별력)
  *   ② 등급별 예측 PD vs 실측 부실률 일치도 (calibration)
- * 검토 구간 밖 비중(policyCutRate)은 **정책 변수**라 성능 자리에 두지 않는다 —
+ * 70% 목표는 **신속심사 비중**으로 읽는다 — "70% 이상을 신속심사로 처리해 인력을 정밀심사에
+ * 집중한다"가 자연스러운 해석이다. policyCutRate(89.5%)는 정밀심사까지 "처리됨"으로 묶어
+ * 오해를 부르므로 참고로만 병기한다. 둘 다 **정책 변수**라 성능 자리에 두지 않는다 —
  * serving_table2.py:129-130이 목표 비중을 재현하도록 컷을 잡으므로 항상 같은 값이 나온다
  * (설계 §9.3 ⑩).
+ *
+ * 트랙 라벨에는 **"지금 기준"을 붙인다.** 과거 42,655건은 이 트랙 체계로 심사된 것이 아니라
+ * 사후에 환산한 구간이다 — 표 라벨과 CSV에도 들어가야 한다(설계 §9.3 ⑨).
  *
  * 데이터는 stats 어댑터(stats.json)를 통해서만 접근한다.
  */
 import { useEffect, useState } from "react";
 import { staticStatsAdapter } from "../adapters/stats";
 import type { Stats } from "../domain/stats";
-import { GRADE_COLOR, RISK_BAND_STYLE } from "../domain/constants";
+import type { Verdict } from "../domain/types";
+import {
+  GRADE_COLOR,
+  PAST_TRACK_QUALIFIER,
+  REVIEW_TRACK_STYLE,
+} from "../domain/constants";
+
+/** 트랙 비중은 riskBands에서 읽는다 — 역산·하드코딩하지 않는다(설계 §9.3 ⑥) */
+function trackPct(s: Stats, verdict: Verdict): string {
+  const b = s.riskBands.find((x) => x.verdict === verdict);
+  return b ? `${b.pct}%` : "–";
+}
 
 export default function StaffStats() {
   const [s, setS] = useState<Stats | null>(null);
@@ -35,10 +51,13 @@ export default function StaffStats() {
     lines.push(
       `요약,위험도 높음 구간의 부실 포함률(%),${s.riskCapture.defaultSharePct} (상위 ${s.riskCapture.topBandPct}%)`,
     );
-    lines.push(`요약,정책 변수 - 검토 구간 밖 비중(%),${s.policyCutRate}`);
+    const fast = s.riskBands.find((b) => b.verdict === "자동승인");
+    if (fast) lines.push(`요약,정책 변수 - 신속심사 비중(%),${fast.pct}`);
+    lines.push(`요약,정책 변수 - 경계 구간(일반심사) 밖 비중(%),${s.policyCutRate}`);
     s.riskBands.forEach((b) =>
       lines.push(
-        `위험구간별 실제 부실률,${RISK_BAND_STYLE[b.verdict].label},${b.count}건(${b.pct}%) 부실률 ${b.defaultPct}%`,
+        // CSV 헤더·행에도 "지금 기준"을 넣는다 — 발표 자료에 옮겨 갈 문자열이다
+        `심사 트랙별 실제 부실률(${PAST_TRACK_QUALIFIER} 환산),${REVIEW_TRACK_STYLE[b.verdict].track},${b.count}건(${b.pct}%) 부실률 ${b.defaultPct}%`,
       ),
     );
     s.gradeDist.forEach((g) => lines.push(`등급분포,${g.grade},${g.count}`));
@@ -113,22 +132,23 @@ export default function StaffStats() {
 
           <div className="grid gap-4 md:grid-cols-2">
             {/*
-              판정 분포가 아니라 위험구간별 실제 부실률.
-              42,655건은 전부 실행된 건이라 판정이 나뉜 적이 없다(설계 §9.3 ⑨).
+              판정 분포가 아니라 트랙별 실제 부실률.
+              42,655건은 전부 실행된 건이라 판정이 나뉜 적이 없고, 트랙은 사후 환산이다
+              (설계 §9.3 ⑨).
             */}
-            <Card title="모형 위험구간별 실제 부실률">
+            <Card title={`심사 트랙별 실제 부실률 (${PAST_TRACK_QUALIFIER} 환산)`}>
               <div className="space-y-3">
                 {s.riskBands.map((b) => (
                   <div key={b.verdict} className="space-y-1">
                     <div className="flex justify-between text-sm">
                       <span className="text-slate-700">
-                        {RISK_BAND_STYLE[b.verdict].label}
+                        {REVIEW_TRACK_STYLE[b.verdict].track}
                         <span className="ml-1 text-xs text-slate-400">
                           {b.count.toLocaleString()}건 ({b.pct}%)
                         </span>
                       </span>
                       <span
-                        className={`font-semibold tabular-nums ${RISK_BAND_STYLE[b.verdict].text}`}
+                        className={`font-semibold tabular-nums ${REVIEW_TRACK_STYLE[b.verdict].text}`}
                       >
                         부실률 {b.defaultPct}%
                       </span>
@@ -136,7 +156,7 @@ export default function StaffStats() {
                     {/* 막대는 부실률 기준 — 구간 비중이 아니라 위험도를 보여주는 게 목적이다 */}
                     <div className="h-2.5 w-full overflow-hidden rounded bg-slate-100">
                       <div
-                        className={`h-full rounded ${RISK_BAND_STYLE[b.verdict].badge.split(" ")[0]}`}
+                        className={`h-full rounded ${REVIEW_TRACK_STYLE[b.verdict].badge.split(" ")[0]}`}
                         style={{ width: `${b.defaultPct}%` }}
                       />
                     </div>
@@ -144,8 +164,10 @@ export default function StaffStats() {
                 ))}
               </div>
               <p className="mt-3 text-xs leading-relaxed text-slate-400">
-                전부 승인·실행된 건이므로 판정 분포는 없습니다. 위험구간은 모형이 사후에 다시
-                평가한 값이고, 막대는 그 구간의 <strong>실제 부실률</strong>입니다.
+                전부 승인·실행된 건이므로 판정 분포는 없습니다. 트랙은 모형이 사후에 다시
+                평가해 <strong>지금 기준으로 환산</strong>한 구간이고(당시 이 절차로 심사된 것이
+                아닙니다), 막대는 그 구간의 <strong>실제 부실률</strong>입니다. 부실률 격차가
+                트랙을 나누는 근거입니다.
               </p>
             </Card>
 
@@ -167,13 +189,18 @@ export default function StaffStats() {
           {/* 정책 변수 — 성능 지표가 아니므로 KPI에서 내려 별도로 표기한다 */}
           <Card title="운영 정책 변수">
             <p className="text-sm tabular-nums text-slate-700">
-              모형 컷 기준으로 담당자 검토 구간 밖에 놓이는 비중{" "}
-              <strong>{s.policyCutRate}%</strong>
-              <span className="ml-1 text-xs font-normal text-slate-400">(참고 목표 70% 이상)</span>
+              신속심사 비중 <strong>{trackPct(s, "자동승인")}</strong>
+              <span className="ml-1 text-xs font-normal text-slate-400">(목표 70% 이상)</span>
+              <span className="ml-2 text-xs font-normal text-slate-500">
+                — 인력을 정밀심사 {trackPct(s, "자동거절")}에 집중합니다.
+              </span>
+            </p>
+            <p className="mt-1 text-xs tabular-nums text-slate-400">
+              참고 · 경계 구간(일반심사) 밖 비중 {s.policyCutRate}%
             </p>
             <p className="mt-2 text-xs leading-relaxed text-slate-500">
-              이 값은 <strong>허용 기준선을 어디에 두느냐로 정해지는 정책 변수</strong>이며 모형
-              성능 지표가 아닙니다. 기준선을 옮기면 이 비중도 함께 움직입니다. 모형 성능 근거는
+              두 값 모두 <strong>허용 기준선을 어디에 두느냐로 정해지는 정책 변수</strong>이며
+              모형 성능 지표가 아닙니다. 기준선을 옮기면 비중도 함께 움직입니다. 모형 성능 근거는
               위의 <strong>부실 판별력</strong>과 <strong>calibration</strong>입니다.
             </p>
           </Card>

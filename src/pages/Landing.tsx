@@ -21,6 +21,7 @@ import type {
   IndustryGroupOption,
   IndustryOption,
   MatchQuery,
+  Verdict,
 } from "../domain/types";
 import {
   AMOUNT_BANDS,
@@ -28,7 +29,11 @@ import {
   REGIONS,
   SALES_BANDS,
 } from "../domain/constants";
-import { OUTCOME_STYLE, RISK_BAND_STYLE } from "../domain/constants";
+import { OUTCOME_STYLE, REVIEW_TRACK_STYLE } from "../domain/constants";
+import type { RiskBandShare } from "../domain/stats";
+import { staticStatsAdapter } from "../adapters/stats";
+// TrackBadge를 쓰지 않는다 — 카드가 트랙별로 묶여 있어 그룹 머리가 트랙을 말한다.
+// 카드마다 배지를 또 붙이면 같은 말이 두 번 나온다.
 import {
   bandMismatch,
   bandOfAge,
@@ -39,6 +44,22 @@ import {
   placeholderSales,
 } from "../domain/bands";
 import { useProgressStep } from "../components/AppShell";
+
+/** 대표 사례 그룹 순서 — 신속 → 일반 → 정밀 (위험도 순) */
+const TRACK_ORDER: Verdict[] = ["자동승인", "담당자검토", "자동거절"];
+
+/**
+ * 그룹별 한 줄 설명. 6건의 실제 결말에서 나온 사실만 쓴다.
+ * 정밀 그룹이 이 섹션의 핵심 메시지다 — 같은 구간인데 결말이 갈렸다.
+ */
+const TRACK_GROUP_NOTE: Record<Verdict, string> = {
+  자동승인:
+    "모형이 위험 신호를 적게 본 구간입니다. 아래 3건은 모두 정상 상환했지만, 이 구간에서도 부실이 나오기 때문에 서류 확인은 그대로 진행합니다.",
+  담당자검토:
+    "위험도가 경계에 있어 판단이 갈리는 구간입니다. 아래 사례는 연체 이력이 많았지만 끝까지 정상 상환했습니다.",
+  자동거절:
+    "모형이 위험 신호를 많이 본 구간입니다. 아래 2건은 같은 구간인데 결말이 갈렸습니다 — 하나는 실제로 부실이 됐고 하나는 끝까지 정상 상환했습니다. 그래서 이 구간은 거절이 아니라 담당자가 가장 꼼꼼히 보는 트랙입니다.",
+};
 
 /** 빈 문자열·공백·음수는 "미입력"으로 본다 (밴드 대표값으로 폴백된다) */
 function parseNumber(raw: string): number | null {
@@ -58,6 +79,8 @@ export default function Landing() {
 
   const [cases, setCases] = useState<CuratedCase[]>([]);
   const [loadingCases, setLoadingCases] = useState(true);
+  // 트랙별 과거 실제 부실률. 못 읽으면 그룹 머리의 수치만 빠진다(만들어내지 않는다).
+  const [bands, setBands] = useState<RiskBandShare[] | null>(null);
 
   // 업종 taxonomy (데이터에서)
   const [groups, setGroups] = useState<IndustryGroupOption[]>([]);
@@ -96,6 +119,10 @@ export default function Landing() {
       setCases(c);
       setLoadingCases(false);
     });
+    staticStatsAdapter
+      .getStats()
+      .then((s) => setBands(s.riskBands))
+      .catch(() => setBands(null));
   }, []);
 
   useEffect(() => {
@@ -177,70 +204,96 @@ export default function Landing() {
         <p className="mt-3 text-sm text-slate-500 sm:text-base">
           신용점수만으로는 보이지 않던 성실 상환 가능성과 매출 위험을 함께 반영한{" "}
           <br className="hidden sm:block" />
-          지원 판정 과정을 직접 체험해 보세요.
+          지원 심사 과정을 직접 체험해 보세요.
         </p>
       </header>
 
-      {/* 경로 A: 대표 사례 카드 */}
+      {/* 경로 A: 대표 사례 카드 — 심사 트랙별로 묶는다 */}
       <section className="mb-12">
         <h2 className="mb-1 text-lg font-semibold text-slate-800">
           과거 사례로 살펴보기
         </h2>
         {/*
-          6건 모두 **과거에 승인·실행된 대출**이다. "거절된 사례"라고 쓰면 안 된다 —
-          모형이 사후에 어떻게 평가했는지와 실행 후 실제로 어떻게 됐는지를 함께 보여준다
-          (설계 §9.3 ⑨).
+          6건 모두 **과거에 승인·실행된 대출**이다. "거절된 사례"라고 쓰면 안 된다(설계 §9.3 ⑨).
+
+          카드를 **트랙별로 묶는 이유**: 개별 사례를 나열하면 "이 사람은 되고 저 사람은
+          안 됐다"로 읽힌다. 트랙별로 묶고 그 트랙의 과거 실제 부실률을 머리에 붙이면
+          모형이 무엇을 나누는지가 드러나고, 특히 정밀심사 구간 2건의 결말이 갈린다는 사실이
+          "정밀심사는 거절이 아니다"를 스스로 증명한다.
         */}
-        <p className="mb-4 text-sm text-slate-500">
-          모두 <strong>실제로 승인·실행된 대출</strong>입니다. 모형이 사후에 위험도를 어떻게
-          평가했고, 실행 후 실제로 어떻게 됐는지를 함께 보여드립니다.
+        <p className="mb-5 text-sm leading-relaxed text-slate-500">
+          모두 <strong>실제로 승인·실행된 대출</strong>입니다. 지금 기준으로는 어느 심사 트랙에
+          해당하는지, 그리고 실행 후 실제로 어떻게 됐는지를 함께 보여드립니다.
         </p>
         {loadingCases ? (
           <p className="text-slate-400">불러오는 중…</p>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {cases.map((c) => (
-              <div
-                key={c.result.lookupId}
-                className="flex flex-col items-start gap-3 rounded-xl border border-slate-200 bg-white p-5 text-left transition hover:border-slate-300 hover:shadow-md focus-within:border-slate-400"
-              >
-                {/*
-                  과거 건이므로 판정 배지("거절 유력")를 쓰지 않는다.
-                  모형이 본 위험도 + 실행 후 실제 결말 두 개를 나란히 보여준다.
-                */}
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${RISK_BAND_STYLE[c.result.verdict].badge}`}
-                  >
-                    모형: {RISK_BAND_STYLE[c.result.verdict].label}
-                  </span>
-                  {c.outcome && (
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                        c.outcome.defaulted
-                          ? OUTCOME_STYLE.defaulted.badge
-                          : OUTCOME_STYLE.normal.badge
-                      }`}
-                    >
-                      실제: {c.outcome.label}
-                    </span>
-                  )}
+          <div className="space-y-6">
+            {TRACK_ORDER.map((verdict) => {
+              const group = cases.filter((c) => c.result.verdict === verdict);
+              if (group.length === 0) return null;
+              const t = REVIEW_TRACK_STYLE[verdict];
+              const band = bands?.find((b) => b.verdict === verdict) ?? null;
+              return (
+                <div key={verdict}>
+                  <div className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                    <h3 className={`text-sm font-bold ${t.text}`}>
+                      {t.pastLabel} <span className="font-normal text-slate-400">(지금 기준)</span>
+                    </h3>
+                    {/* 부실률은 stats.json 실측 — 없으면 표시하지 않는다 */}
+                    {band && (
+                      <span className="text-xs text-slate-500">
+                        과거 이 구간의 실제 부실률{" "}
+                        <strong className="tabular-nums">{band.defaultPct}%</strong>
+                      </span>
+                    )}
+                  </div>
+                  <p className="mb-3 text-xs leading-relaxed text-slate-500">
+                    {TRACK_GROUP_NOTE[verdict]}
+                  </p>
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                    {group.map((c) => (
+                      <div
+                        key={c.result.lookupId}
+                        className="flex flex-col items-start gap-3 rounded-xl border border-slate-200 bg-white p-5 text-left transition hover:border-slate-300 hover:shadow-md focus-within:border-slate-400"
+                      >
+                        {/* 그룹 머리가 트랙을 말하므로 카드에는 실제 결말과 위험도 수치만 */}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {c.outcome && (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                                c.outcome.defaulted
+                                  ? OUTCOME_STYLE.defaulted.badge
+                                  : OUTCOME_STYLE.normal.badge
+                              }`}
+                            >
+                              실제: {c.outcome.label}
+                            </span>
+                          )}
+                          <span className="text-xs tabular-nums text-slate-400">
+                            예측 위험도 {c.result.pdPct}%
+                          </span>
+                        </div>
+                        <Link
+                          to={`/result/${c.result.lookupId}`}
+                          className="flex w-full flex-1 flex-col gap-3 focus:outline-none"
+                        >
+                          <p className="text-sm leading-relaxed text-slate-700">{c.storyLine}</p>
+                          <span className="mt-auto flex w-full items-center justify-between gap-2 text-xs text-slate-400">
+                            {/* 업종명이 길어 두 줄로 흘러 '자세히'와 어긋나 보이므로 한 줄로 자른다 */}
+                            <span className="min-w-0 truncate">
+                              {c.result.industryName} ·{" "}
+                              {c.result.amountManwon.toLocaleString()}만원
+                            </span>
+                            <span className="shrink-0 font-semibold text-slate-600">자세히 →</span>
+                          </span>
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
                 </div>
-                <Link
-                  to={`/result/${c.result.lookupId}`}
-                  className="flex w-full flex-1 flex-col gap-3 focus:outline-none"
-                >
-                  <p className="text-sm leading-relaxed text-slate-700">{c.storyLine}</p>
-                  <span className="mt-auto flex w-full items-center justify-between gap-2 text-xs text-slate-400">
-                    {/* 업종명이 길어 두 줄로 흘러 '자세히'와 어긋나 보이므로 한 줄로 자른다 */}
-                    <span className="min-w-0 truncate">
-                      {c.result.industryName} · {c.result.amountManwon.toLocaleString()}만원
-                    </span>
-                    <span className="shrink-0 font-semibold text-slate-600">자세히 →</span>
-                  </span>
-                </Link>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

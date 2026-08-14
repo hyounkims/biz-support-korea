@@ -4,13 +4,21 @@
  * 이 형태로 변환되어 화면에 전달된다.
  */
 
+/**
+ * `client_results.자동판정` / 신규 접수건 결과의 구간 키.
+ *
+ * ⚠ **이 값을 화면에 그대로 쓰지 않는다.** "자동승인/자동거절"은 사람 없이 처리된다는
+ * 뜻으로 읽혀 사실과 다르다(모든 심사는 담당자가 한다). 표시는 반드시
+ * `REVIEW_TRACK_STYLE`(신속심사/일반심사/정밀심사)을 거친다.
+ * 값 자체는 모델링 존과의 스키마 계약이라 유지한다(설계 §5.2).
+ */
 export type Verdict = "자동승인" | "담당자검토" | "자동거절";
 
 export type Grade = "A" | "B" | "C" | "D1" | "D2" | "E";
 
 export const GRADE_ORDER: Grade[] = ["A", "B", "C", "D1", "D2", "E"];
 
-/** 판정 사유 1건 — 텍스트와 PD 영향(pp) */
+/** 위험 요인 1건 — 텍스트와 PD 영향(pp) */
 export interface Reason {
   text: string;
   /** 양수 = 위험 증가 요인, 음수 = 위험 감소(긍정) 요인 */
@@ -34,7 +42,13 @@ export interface CaseResult {
   verdict: Verdict;
 
   reasons: Reason[];        // 항상 1~3건, 영향 절대값 내림차순
-  noticeText: string;       // 신청자 안내문 (판정별 템플릿)
+  /**
+   * 모델이 만든 신청자 안내문 (구간별 템플릿).
+   * ⚠ **신청자 화면에 그대로 내보내지 않는다** — "지원이 어렵습니다" 같은 표현이 들어 있다.
+   * 화면 문장은 `domain/notice.ts`의 `composeTrackNotice`가 조립한다(설계 §9.3 ⑫).
+   * 담당자 화면에서 원문 참고용으로만 노출한다.
+   */
+  noticeText: string;
 
   /** L2에서 채워짐: 담당자 확정/이의제기 상태. L1에서는 항상 undefined */
   status?: CaseStatus;
