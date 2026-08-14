@@ -409,8 +409,12 @@ for label, s in [("업력(년)", df["업력년"]), ("연매출(만원)", df["평
     q = s.dropna().quantile([0.25, 0.5, 0.75, 0.9])
     print(f"  {label}: p25={q[0.25]:.0f} p50={q[0.5]:.0f} p75={q[0.75]:.0f} p90={q[0.9]:.0f}")
 
-# 이전 match-index.json은 더 이상 생성하지 않음 — 남아있던 배포본 정리
-_old = OUT + "match-index.json"
-if os.path.exists(_old):
-    os.remove(_old)
-    print("\nmatch-index.json 삭제 (구 버킷 매칭 방식 폐기)")
+# 더 이상 생성하지 않는 산출물 정리 — 배포본에 남아 있으면 그대로 서빙되므로 지운다.
+for _name, _why in [
+    ("match-index.json", "구 버킷 매칭 방식 폐기"),
+    ("staff-demo.json", "검토 리스트는 접수 건만 — 과거 사례는 비교군으로만 쓴다"),
+]:
+    _old = OUT + _name
+    if os.path.exists(_old):
+        os.remove(_old)
+        print(f"\n{_name} 삭제 ({_why})")
