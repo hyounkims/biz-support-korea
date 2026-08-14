@@ -7,8 +7,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getApplicationQueue, type ApplicationRow } from "../adapters/applications";
 import VerdictBadge from "../components/VerdictBadge";
-import ModeToggle from "../components/ModeToggle";
-import StaffTabs from "../components/StaffTabs";
 
 export default function StaffNewApplications() {
   const navigate = useNavigate();
@@ -63,10 +61,6 @@ export default function StaffNewApplications() {
           <p className="text-xs text-slate-400">
             체험 화면에서 접수된 신청 · 모델 서버 비동기 심사(미가용 시 버킷 대표값 폴백)
           </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <StaffTabs />
-          <ModeToggle />
         </div>
       </header>
 

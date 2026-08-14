@@ -19,8 +19,10 @@ import { submitApplication } from "../adapters/applications";
 import { scoringRequestOf } from "../domain/query";
 import BaselineComparison from "../components/BaselineComparison";
 import ConfirmScoringModal from "../components/ConfirmScoringModal";
+import { useProgressStep } from "../components/AppShell";
 
 export default function Preview() {
+  useProgressStep(2); // 우측 패널: 유사 집단 비교 단계 (아직 심사 전)
   const location = useLocation();
   const navigate = useNavigate();
   const navState = (location.state as { match?: DetailMatchResult; region?: string } | null) ?? {};

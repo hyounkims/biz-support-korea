@@ -8,8 +8,6 @@ import { useEffect, useState } from "react";
 import { staticStatsAdapter } from "../adapters/stats";
 import type { Stats } from "../domain/stats";
 import { GRADE_COLOR, VERDICT_STYLE } from "../domain/constants";
-import ModeToggle from "../components/ModeToggle";
-import StaffTabs from "../components/StaffTabs";
 
 export default function StaffStats() {
   const [s, setS] = useState<Stats | null>(null);
@@ -48,10 +46,6 @@ export default function StaffStats() {
           <p className="text-xs text-slate-400">
             심사 결과 전수 집계 (시연용 정적 데이터)
           </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <StaffTabs />
-          <ModeToggle />
         </div>
       </header>
 

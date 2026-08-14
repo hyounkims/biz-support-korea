@@ -29,6 +29,7 @@ import VerdictBadge from "../components/VerdictBadge";
 import { surnameOnly } from "../lib/mask";
 import { getIndustryStat, getIndustryFundStat } from "../adapters/industryStats";
 import { comparePosition } from "../lib/comparePosition";
+import { useProgressStep } from "../components/AppShell";
 
 interface NavState {
   match?: DetailMatchResult;
@@ -101,6 +102,9 @@ export default function Result() {
     // navState.match는 최초 마운트 시점의 값만 의미가 있다(라우팅으로 들어온 직후).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lookupId]);
+
+  // 우측 패널 단계: 모형 계산이 끝났으면 다음은 사람(담당자 검토)이다.
+  useProgressStep(result ? 5 : 4);
 
   async function handleAppeal() {
     if (!result) return;

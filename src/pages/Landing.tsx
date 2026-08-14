@@ -37,8 +37,8 @@ import {
   placeholderAmount,
   placeholderSales,
 } from "../domain/bands";
-import ModeToggle from "../components/ModeToggle";
 import VerdictBadge from "../components/VerdictBadge";
+import { useProgressStep } from "../components/AppShell";
 
 /** 빈 문자열·공백·음수는 "미입력"으로 본다 (밴드 대표값으로 폴백된다) */
 function parseNumber(raw: string): number | null {
@@ -49,6 +49,7 @@ function parseNumber(raw: string): number | null {
 }
 
 export default function Landing() {
+  useProgressStep(1); // 우측 패널: 조건 입력 단계
   const navigate = useNavigate();
   const location = useLocation();
   // "조건 수정"으로 돌아온 경우의 이전 입력값. 최초 렌더에서만 의미가 있다.
@@ -169,15 +170,12 @@ export default function Landing() {
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:py-12">
-      <div className="mb-6 flex justify-end">
-        <ModeToggle />
-      </div>
       <header className="mb-10 text-center">
         <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">
           AI 소상공인 금융지원 의사결정 체험
         </h1>
         <p className="mt-3 text-sm text-slate-500 sm:text-base">
-          신용점수만으로는 보이지 않던 성실 상환 가능성과 매출 위험을 함께 반영한
+          신용점수만으로는 보이지 않던 성실 상환 가능성과 매출 위험을 함께 반영한{" "}
           <br className="hidden sm:block" />
           지원 판정 과정을 직접 체험해 보세요.
         </p>
@@ -207,7 +205,8 @@ export default function Landing() {
                 >
                   <p className="text-sm leading-relaxed text-slate-700">{c.storyLine}</p>
                   <span className="mt-auto flex w-full items-center justify-between gap-2 text-xs text-slate-400">
-                    <span>
+                    {/* 업종명이 길어 두 줄로 흘러 '자세히'와 어긋나 보이므로 한 줄로 자른다 */}
+                    <span className="min-w-0 truncate">
                       {c.result.industryName} · {c.result.amountManwon.toLocaleString()}만원
                     </span>
                     <span className="shrink-0 font-semibold text-slate-600">자세히 →</span>

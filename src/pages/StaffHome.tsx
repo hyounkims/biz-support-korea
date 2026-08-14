@@ -7,8 +7,6 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AUTO_PROCESS_RATE, staticStaffAdapter } from "../adapters/staff";
 import type { CaseResult } from "../domain/types";
-import ModeToggle from "../components/ModeToggle";
-import StaffTabs from "../components/StaffTabs";
 import { surnameOnly } from "../lib/mask";
 
 export default function StaffHome() {
@@ -89,12 +87,8 @@ export default function StaffHome() {
             소상공인 금융지원 심사 운영
           </h1>
           <p className="text-xs text-slate-400">
-            2026-07-20 · 심사지원부 · 담당자 홍길동 (시연용 표기)
+            {new Date().toLocaleDateString("ko-KR")} · 심사지원부 · 담당자 홍길동 (시연용 표기)
           </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <StaffTabs />
-          <ModeToggle />
         </div>
       </header>
 
