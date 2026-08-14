@@ -43,7 +43,7 @@ src/
 │  ├─ taxonomy.ts     #   업종 드롭다운 소스 (detail-stats.json)
 │  ├─ detailStats.ts  #   유사조건 통계 비교 + 추천 + 전례 한계 판정
 │  ├─ industryStats.ts#   업종 PD 분포 (industry-stats.json)
-│  ├─ stats.ts        #   모니터링 집계 (stats.json)
+│  ├─ stats.ts        #   모니터링 집계 (stats.json — riskBands/actualDefault, 구 verdictDist)
 │  ├─ staff.ts        #   검토 리스트 (접수 건만 — 과거 사례는 비교군)
 │  ├─ applications.ts #   신규 신청 접수·폴링 (Supabase)
 │  ├─ resolve.ts      #   정적 + 동적 병합 조회 (설계 §4.5)
@@ -143,6 +143,9 @@ python -m pip install pandas numpy
 - 컴포넌트가 `public/data/*.json`을 직접 fetch하지 않는다 — 항상 어댑터를 통해서
 - **화면에 표시할 수치를 역산·폴백으로 만들어내지 않는다.** 근거가 없으면 "정보 없음"으로 둔다
   (담당자 홈의 가짜 지표 사고 — 설계 §9.3 ⑥)
+- **과거 이력과 신규 접수건의 라벨을 섞지 않는다.** `client_results` 42,655건은 전부 승인·실행된
+  이력이라 판정 분포가 없다 — 과거 건은 `RISK_BAND_STYLE`(위험도 낮음/중간/높음) + 실제 결말,
+  신규 접수건만 `VERDICT_STYLE`(승인 유력/거절 유력)을 쓴다 (설계 §5.2, §9.3 ⑨)
 - **모델 결과가 없다는 이유로 사용자가 제출한 입력값을 가리지 않는다** (설계 §9.3 ⑦)
 - **업종·분류 리스트를 코드에 하드코딩하지 않는다** — 데이터에서 생성한다.
   손으로 적은 업종명 25개가 전체의 39.2%만 덮은 사고가 있었다(설계 §9.2)

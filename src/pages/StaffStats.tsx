@@ -1,17 +1,23 @@
 /**
  * 모니터링 통계 (PROJECT_DESIGN §7.2-6, 정적 집계).
- * 판정 명확 비율 추이(라인) / 판정 분포 / 등급 분포 / 등급별 예측PD-실측부실률 calibration.
- * 발표평가에서 성능목표(70%+, calibration 정합)를 시각적으로 증명한다.
  *
- * "자동처리"라는 표현은 쓰지 않는다 — 모형이 승인·거절로 명확히 분리한 비중일 뿐이고
- * 최종 결정은 담당자가 한다(constants.ts VERDICT_STYLE 주석과 같은 이유). 계산식과 70% 목표는
- * 그대로라 발표 자료의 숫자와 어긋나지 않는다.
+ * 대상은 `client_results` 42,655건이고 이건 **전부 승인·실행된 과거 이력**이다.
+ * 따라서 "판정 분포"라는 것이 존재하지 않는다 — 판정이 나뉜 적이 없다.
+ * 대신 **실행 후 실제로 어떻게 됐는가**(부실률)를 보여준다 (설계 §9.3 ⑨).
+ *
+ * 성능 근거는 두 가지다:
+ *   ① 모형 위험구간별 실제 부실률의 차이 (판별력)
+ *   ② 등급별 예측 PD vs 실측 부실률 일치도 (calibration)
+ * 담당자 검토 없이 갈리는 비중(policyCutRate)은 **정책 변수**라 성능 자리에 두지 않는다 —
+ * serving_table2.py:129-130이 목표 비중을 재현하도록 컷을 잡으므로 항상 같은 값이 나온다
+ * (설계 §9.3 ⑩).
+ *
  * 데이터는 stats 어댑터(stats.json)를 통해서만 접근한다.
  */
 import { useEffect, useState } from "react";
 import { staticStatsAdapter } from "../adapters/stats";
 import type { Stats } from "../domain/stats";
-import { GRADE_COLOR, VERDICT_STYLE } from "../domain/constants";
+import { GRADE_COLOR, RISK_BAND_STYLE } from "../domain/constants";
 
 export default function StaffStats() {
   const [s, setS] = useState<Stats | null>(null);
@@ -23,14 +29,23 @@ export default function StaffStats() {
   function exportCsv() {
     if (!s) return;
     const lines: string[] = ["구분,항목,값"];
-    lines.push(`요약,총 심사건수,${s.total}`);
-    lines.push(`요약,판정 명확 비율(%),${s.autoProcessRate}`);
-    s.verdictDist.forEach((v) => lines.push(`판정분포,${v.verdict},${v.count}(${v.pct}%)`));
+    lines.push(`요약,과거 실행 건수,${s.total}`);
+    lines.push(`요약,실제 부실,${s.actualDefault.count}(${s.actualDefault.pct}%)`);
+    lines.push(`요약,폐업,${s.closedBusiness.count}(${s.closedBusiness.pct}%)`);
+    lines.push(
+      `요약,위험도 높음 구간의 부실 포함률(%),${s.riskCapture.defaultSharePct} (상위 ${s.riskCapture.topBandPct}%)`,
+    );
+    lines.push(`요약,정책 변수 - 검토 없이 갈리는 비중(%),${s.policyCutRate}`);
+    s.riskBands.forEach((b) =>
+      lines.push(
+        `위험구간별 실제 부실률,${RISK_BAND_STYLE[b.verdict].label},${b.count}건(${b.pct}%) 부실률 ${b.defaultPct}%`,
+      ),
+    );
     s.gradeDist.forEach((g) => lines.push(`등급분포,${g.grade},${g.count}`));
     s.calibration.forEach((c) =>
       lines.push(`calibration,${c.grade},예측 ${c.predPd}% / 실측 ${c.actualPd}%`),
     );
-    s.trend.forEach((t) => lines.push(`추이,${t.month},${t.autoRate}%`));
+    s.trend.forEach((t) => lines.push(`월별 실측 부실률,${t.month},${t.defaultPct}%`));
     const blob = new Blob(["﻿" + lines.join("\r\n")], {
       type: "text/csv;charset=utf-8;",
     });
@@ -48,7 +63,8 @@ export default function StaffStats() {
         <div>
           <h1 className="text-xl font-bold text-slate-900">모니터링 통계</h1>
           <p className="text-xs text-slate-400">
-            심사 결과 전수 집계 · client_results 42,655건 실측
+            과거 실행 이력 전수 집계 · client_results{" "}
+            {s ? `${s.total.toLocaleString()}건` : ""} — 전부 승인·실행된 건
           </p>
         </div>
       </header>
@@ -57,16 +73,22 @@ export default function StaffStats() {
         <p className="text-slate-400">불러오는 중…</p>
       ) : (
         <div className="space-y-4">
-          {/* KPI */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <Kpi label="총 심사건수" value={s.total.toLocaleString()} />
+          {/* KPI — 성능 자리에는 판별력을 둔다 */}
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Kpi label="과거 실행 건수" value={s.total.toLocaleString()} />
             <Kpi
-              label="판정 명확 비율"
-              value={`${s.autoProcessRate}%`}
-              sub="목표 70% 이상"
-              tone={s.autoProcessRate >= 70 ? "good" : "bad"}
+              label="실제 부실률"
+              value={`${s.actualDefault.pct}%`}
+              sub={`${s.actualDefault.count.toLocaleString()}건`}
+              tone="bad"
             />
-            <div className="flex items-center justify-end sm:col-span-1 col-span-2">
+            <Kpi
+              label="부실 판별력"
+              value={`${s.riskCapture.defaultSharePct}%`}
+              sub={`상위 ${s.riskCapture.topBandPct}% 구간이 포함`}
+              tone="good"
+            />
+            <div className="col-span-2 flex items-center justify-end sm:col-span-1">
               <button
                 onClick={exportCsv}
                 className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
@@ -76,36 +98,55 @@ export default function StaffStats() {
             </div>
           </div>
 
-          {/* 자동처리 비중 추이 */}
-          <Card title="판정 명확 비율 추이 (월별)">
+          {/* 월별 실측 부실률 추이 */}
+          <Card title="월별 실측 부실률 추이">
             <TrendChart trend={s.trend} />
+            <p className="mt-3 text-xs leading-relaxed text-slate-400">
+              그 달에 실행된 건이 이후 실제로 부실이 된 비율입니다. 이전에는 월별 자동처리 비중을
+              보여줬는데, 컷이 전체 분포로 고정돼 있어 그 달의 위험 구성만 반영하는 값이었습니다.
+              <br />
+              실행 건이 {TREND_MIN_COUNT}건 미만인 달은 값이 크게 튀어 제외했습니다(
+              {s.trend.length - s.trend.filter((t) => t.count >= TREND_MIN_COUNT).length}개월).
+              최근 실행 건은 관측 기간이 짧아 부실이 아직 드러나지 않았을 수 있습니다.
+            </p>
           </Card>
 
           <div className="grid gap-4 md:grid-cols-2">
-            {/* 판정 분포 */}
-            <Card title="판정 분포">
+            {/*
+              판정 분포가 아니라 위험구간별 실제 부실률.
+              42,655건은 전부 실행된 건이라 판정이 나뉜 적이 없다(설계 §9.3 ⑨).
+            */}
+            <Card title="모형 위험구간별 실제 부실률">
               <div className="space-y-3">
-                {s.verdictDist.map((v) => (
-                  <div key={v.verdict} className="space-y-1">
+                {s.riskBands.map((b) => (
+                  <div key={b.verdict} className="space-y-1">
                     <div className="flex justify-between text-sm">
                       <span className="text-slate-700">
-                        {VERDICT_STYLE[v.verdict].label}
+                        {RISK_BAND_STYLE[b.verdict].label}
+                        <span className="ml-1 text-xs text-slate-400">
+                          {b.count.toLocaleString()}건 ({b.pct}%)
+                        </span>
                       </span>
-                      <span className="tabular-nums text-slate-500">
-                        {v.count.toLocaleString()}건 ({v.pct}%)
+                      <span
+                        className={`font-semibold tabular-nums ${RISK_BAND_STYLE[b.verdict].text}`}
+                      >
+                        부실률 {b.defaultPct}%
                       </span>
                     </div>
+                    {/* 막대는 부실률 기준 — 구간 비중이 아니라 위험도를 보여주는 게 목적이다 */}
                     <div className="h-2.5 w-full overflow-hidden rounded bg-slate-100">
                       <div
-                        className={`h-full rounded ${
-                          VERDICT_STYLE[v.verdict].badge.split(" ")[0]
-                        }`}
-                        style={{ width: `${v.pct}%` }}
+                        className={`h-full rounded ${RISK_BAND_STYLE[b.verdict].badge.split(" ")[0]}`}
+                        style={{ width: `${b.defaultPct}%` }}
                       />
                     </div>
                   </div>
                 ))}
               </div>
+              <p className="mt-3 text-xs leading-relaxed text-slate-400">
+                전부 승인·실행된 건이므로 판정 분포는 없습니다. 위험구간은 모형이 사후에 다시
+                평가한 값이고, 막대는 그 구간의 <strong>실제 부실률</strong>입니다.
+              </p>
             </Card>
 
             {/* 등급 분포 */}
@@ -122,6 +163,20 @@ export default function StaffStats() {
               서열화하고 있음을 뜻합니다.
             </p>
           </Card>
+
+          {/* 정책 변수 — 성능 지표가 아니므로 KPI에서 내려 별도로 표기한다 */}
+          <Card title="운영 정책 변수">
+            <p className="text-sm tabular-nums text-slate-700">
+              담당자 검토 없이 판정이 갈리는 비중{" "}
+              <strong>{s.policyCutRate}%</strong>
+              <span className="ml-1 text-xs font-normal text-slate-400">(참고 목표 70% 이상)</span>
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-slate-500">
+              이 값은 <strong>허용 기준선을 어디에 두느냐로 정해지는 정책 변수</strong>이며 모형
+              성능 지표가 아닙니다. 기준선을 옮기면 이 비중도 함께 움직입니다. 모형 성능 근거는
+              위의 <strong>부실 판별력</strong>과 <strong>calibration</strong>입니다.
+            </p>
+          </Card>
         </div>
       )}
     </div>
@@ -130,21 +185,38 @@ export default function StaffStats() {
 
 /* ---------- 차트 (경량 SVG/CSS, 외부 라이브러리 없음) ---------- */
 
-function TrendChart({ trend }: { trend: Stats["trend"] }) {
+/**
+ * 월별 부실률 추이에는 **최소 표본 기준을 적용한다.**
+ * 실행 건이 1건인 달이 여럿 있어 그대로 그리면 부실률이 0%/100%로 튀고,
+ * "최근 부실률 100%"처럼 읽혀 오해를 부른다(실제로 1건 기준이다).
+ * 데이터(stats.json)는 온전히 두고 화면에서만 걸러내며, **몇 개월을 제외했는지 밝힌다**
+ * — 조용히 잘라내면 "전 기간을 보여준다"로 읽힌다.
+ */
+const TREND_MIN_COUNT = 50;
+
+function TrendChart({ trend: allTrend }: { trend: Stats["trend"] }) {
+  const trend = allTrend.filter((t) => t.count >= TREND_MIN_COUNT);
   const W = 720;
   const H = 200;
   const P = 28; // padding
   const n = trend.length;
   const xs = (i: number) => P + (i / Math.max(n - 1, 1)) * (W - 2 * P);
-  const ys = (v: number) => H - P - (v / 100) * (H - 2 * P);
-  const points = trend.map((t, i) => `${xs(i)},${ys(t.autoRate)}`).join(" ");
-  const targetY = ys(70);
+  // 부실률은 대부분 0~35% 구간이라 y축을 0~100으로 고정하면 변화가 눌려 보이지 않는다.
+  const yMax = Math.max(10, Math.ceil(Math.max(...trend.map((t) => t.defaultPct), 0) / 10) * 10);
+  const ys = (v: number) => H - P - (v / yMax) * (H - 2 * P);
+  const points = trend.map((t, i) => `${xs(i)},${ys(t.defaultPct)}`).join(" ");
+  // 전체 평균 부실률을 기준선으로 — "목표 70%"는 부실률과 무관한 지표였다.
+  const avg = trend.length
+    ? trend.reduce((a, t) => a + t.defaultPct * t.count, 0) /
+      Math.max(trend.reduce((a, t) => a + t.count, 0), 1)
+    : 0;
+  const avgY = ys(avg);
 
   return (
     <div className="overflow-x-auto">
       <svg viewBox={`0 0 ${W} ${H}`} className="w-full min-w-[560px]">
-        {/* y축 격자 */}
-        {[0, 25, 50, 75, 100].map((v) => (
+        {/* y축 격자 — yMax에 맞춰 4등분 */}
+        {[0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(yMax * f)).map((v) => (
           <g key={v}>
             <line x1={P} y1={ys(v)} x2={W - P} y2={ys(v)} stroke="#e2e8f0" />
             <text x={4} y={ys(v) + 4} fontSize="10" fill="#94a3b8">
@@ -152,25 +224,20 @@ function TrendChart({ trend }: { trend: Stats["trend"] }) {
             </text>
           </g>
         ))}
-        {/* 목표선 70% */}
+        {/* 전체 평균 부실률 기준선 */}
         <line
           x1={P}
-          y1={targetY}
+          y1={avgY}
           x2={W - P}
-          y2={targetY}
+          y2={avgY}
           stroke="#0f172a"
           strokeDasharray="4 3"
         />
-        <text x={W - P - 60} y={targetY - 4} fontSize="10" fill="#0f172a">
-          목표 70%
+        <text x={W - P - 76} y={avgY - 4} fontSize="10" fill="#0f172a">
+          전체 평균 {avg.toFixed(1)}%
         </text>
-        {/* 추이선 */}
-        <polyline
-          points={points}
-          fill="none"
-          stroke="#059669"
-          strokeWidth="2"
-        />
+        {/* 추이선 — 부실률이므로 위로 갈수록 나쁘다 */}
+        <polyline points={points} fill="none" stroke="#e11d48" strokeWidth="2" />
         {/* 시작/끝 라벨 */}
         <text x={P} y={H - 6} fontSize="10" fill="#94a3b8">
           {trend[0]?.month}

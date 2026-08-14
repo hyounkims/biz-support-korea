@@ -28,6 +28,7 @@ import {
   REGIONS,
   SALES_BANDS,
 } from "../domain/constants";
+import { OUTCOME_STYLE, RISK_BAND_STYLE } from "../domain/constants";
 import {
   bandMismatch,
   bandOfAge,
@@ -37,7 +38,6 @@ import {
   placeholderAmount,
   placeholderSales,
 } from "../domain/bands";
-import VerdictBadge from "../components/VerdictBadge";
 import { useProgressStep } from "../components/AppShell";
 
 /** 빈 문자열·공백·음수는 "미입력"으로 본다 (밴드 대표값으로 폴백된다) */
@@ -183,22 +183,49 @@ export default function Landing() {
 
       {/* 경로 A: 대표 사례 카드 */}
       <section className="mb-12">
-        <h2 className="mb-4 text-lg font-semibold text-slate-800">대표 사례로 살펴보기</h2>
+        <h2 className="mb-1 text-lg font-semibold text-slate-800">
+          과거 사례로 살펴보기
+        </h2>
+        {/*
+          6건 모두 **과거에 승인·실행된 대출**이다. "거절된 사례"라고 쓰면 안 된다 —
+          모형이 사후에 어떻게 평가했는지와 실행 후 실제로 어떻게 됐는지를 함께 보여준다
+          (설계 §9.3 ⑨).
+        */}
+        <p className="mb-4 text-sm text-slate-500">
+          모두 <strong>실제로 승인·실행된 대출</strong>입니다. 모형이 사후에 위험도를 어떻게
+          평가했고, 실행 후 실제로 어떻게 됐는지를 함께 보여드립니다.
+        </p>
         {loadingCases ? (
           <p className="text-slate-400">불러오는 중…</p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {/*
-              배지는 링크 바깥에 둔다 — VerdictBadge가 포커스 가능한 툴팁 트리거라
-              링크/버튼 안에 넣으면 중첩 인터랙티브 요소가 된다. 배지 아래 영역 전체가
-              링크라 클릭 대상은 충분히 넓다.
-            */}
             {cases.map((c) => (
               <div
                 key={c.result.lookupId}
                 className="flex flex-col items-start gap-3 rounded-xl border border-slate-200 bg-white p-5 text-left transition hover:border-slate-300 hover:shadow-md focus-within:border-slate-400"
               >
-                <VerdictBadge verdict={c.result.verdict} size="sm" />
+                {/*
+                  과거 건이므로 판정 배지("거절 유력")를 쓰지 않는다.
+                  모형이 본 위험도 + 실행 후 실제 결말 두 개를 나란히 보여준다.
+                */}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-xs font-semibold ${RISK_BAND_STYLE[c.result.verdict].badge}`}
+                  >
+                    모형: {RISK_BAND_STYLE[c.result.verdict].label}
+                  </span>
+                  {c.outcome && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                        c.outcome.defaulted
+                          ? OUTCOME_STYLE.defaulted.badge
+                          : OUTCOME_STYLE.normal.badge
+                      }`}
+                    >
+                      실제: {c.outcome.label}
+                    </span>
+                  )}
+                </div>
                 <Link
                   to={`/result/${c.result.lookupId}`}
                   className="flex w-full flex-1 flex-col gap-3 focus:outline-none"

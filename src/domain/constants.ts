@@ -69,13 +69,17 @@ export const REGIONS: string[] = [
 ];
 
 /**
- * 판정 표시 라벨 + 색상 토큰.
+ * 판정 표시 라벨 + 색상 토큰 — **체험으로 접수된 신규 건 전용**.
  *
- * **"자동승인/자동거절"이라는 표현은 쓰지 않는다.** 모형 판정은 참고 자료일 뿐이고
+ * ⚠ **과거 이력(`client_results`)에는 절대 쓰지 않는다.** 그 42,655건은 전부 승인·실행된
+ * 건이므로 "승인 유력/거절 유력"을 붙이면 통과된 건이 판정된 것처럼 읽힌다.
+ * 과거 건에는 아래 `RISK_BAND_STYLE`(위험도 낮음/중간/높음)을 쓴다 (설계 §9.3 ⑨).
+ *
+ * **"자동승인/자동거절"이라는 표현도 쓰지 않는다.** 모형 판정은 참고 자료일 뿐이고
  * 최종 결정은 담당자가 직접 한다 — "자동"이라고 쓰면 시스템이 사람 없이 결정한다는
  * 뜻으로 읽혀 사실과 다르다. 그래서 "승인 유력 / 거절 유력"처럼 **경향**으로만 표기한다.
  *
- * 데이터(`client_results.자동판정`)의 값 자체는 그대로 두고 표시 라벨만 바꾼다 —
+ * 데이터(`자동판정`)의 값 자체는 그대로 두고 표시 라벨만 바꾼다 —
  * 모델링 존과의 스키마 계약(§5.2)을 건드리지 않기 위해서다.
  */
 export const VERDICT_STYLE: Record<
@@ -104,6 +108,47 @@ export const VERDICT_STYLE: Record<
     hint: "모형이 위험도를 높게 본 구간입니다. 다만 모형이 보지 못한 사정이 있을 수 있어 담당자가 직접 확인합니다.",
   },
 };
+
+/**
+ * 모형 위험구간 표시 — **과거 이력(client_results) 전용**.
+ *
+ * 같은 `자동판정` 컬럼이지만 대상에 따라 의미가 다르다:
+ *   신규 접수건 → 모형의 **사전 판정** (`VERDICT_STYLE`, "승인 유력" 등)
+ *   과거 이력   → 모형의 **사후 위험 구간** (여기, "위험도 높음" 등)
+ * 과거 건은 이미 실행이 끝난 건이라 판정할 대상이 아니고, 대신 **실제 결말**을 함께 보여준다.
+ */
+export const RISK_BAND_STYLE: Record<
+  Verdict,
+  { label: string; badge: string; text: string }
+> = {
+  자동승인: {
+    label: "위험도 낮음",
+    badge: "bg-emerald-100 text-emerald-700",
+    text: "text-emerald-700",
+  },
+  담당자검토: {
+    label: "위험도 중간",
+    badge: "bg-amber-100 text-amber-700",
+    text: "text-amber-700",
+  },
+  자동거절: {
+    label: "위험도 높음",
+    badge: "bg-rose-100 text-rose-700",
+    text: "text-rose-700",
+  },
+};
+
+/** 실제 결말 배지 — 과거 이력에만 붙는다 */
+export const OUTCOME_STYLE = {
+  defaulted: { badge: "bg-rose-100 text-rose-700" },
+  normal: { badge: "bg-slate-200 text-slate-700" },
+} as const;
+
+/**
+ * 과거 이력 화면에 항상 붙이는 고지 — 이 데이터가 무엇인지 오해하지 않게.
+ */
+export const PAST_CASE_NOTICE =
+  "이 건은 과거에 승인·실행된 대출입니다. 표시된 위험도는 모형이 사후에 다시 평가한 값이며 당시 심사 결과가 아닙니다.";
 
 /** 판정 배지 호버 툴팁 — 어디에 표시되든 같은 문구를 쓴다 */
 export const HUMAN_REVIEW_TOOLTIP =

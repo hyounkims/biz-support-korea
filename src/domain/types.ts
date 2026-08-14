@@ -54,11 +54,30 @@ export interface CaseResult {
   salesManwon?: number | null;
 }
 
-/** 대표 사례 카드 (체험 시작 화면) */
+/**
+ * 과거 실행 건의 실제 결말.
+ *
+ * `client_results`는 전부 승인·실행된 이력이라 "판정"이 아니라 **실행 후 결말**만 말할 수 있다.
+ * `modelAgreed`가 false인 건(모형은 위험하게 봤지만 정상 상환 등)도 감추지 않는다 —
+ * 모형이 틀릴 수 있어서 담당자가 최종 결정한다는 근거가 되기 때문이다.
+ */
+export interface CaseOutcome {
+  defaulted: boolean;
+  closed: boolean;
+  /** "부실(폐업)" | "부실" | "정상 상환" */
+  label: string;
+  modelRisk: "low" | "mid" | "high";
+  /** 모형 평가와 실제 결말이 같은 방향인가 */
+  modelAgreed: boolean;
+}
+
+/** 대표 사례 카드 (체험 시작 화면) — 과거 실행 건이다 */
 export interface CuratedCase {
   result: CaseResult;
-  /** 카드에 표시할 한 줄 스토리 */
+  /** 카드에 표시할 한 줄 스토리 — 모형이 본 것 + 실제 결말 */
   storyLine: string;
+  /** 실제 결말. 옛 배포본 JSON에는 없을 수 있어 optional */
+  outcome?: CaseOutcome;
 }
 
 /**

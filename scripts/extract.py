@@ -64,10 +64,13 @@ raw["업력년"] = (raw["대출일_dt"] - raw["개업일_dt"]).dt.days / 365.25
 sales_cols = ["매출액(실행연도Y-3년)", "매출액(실행연도Y-2년)", "매출액(실행연도Y-1년)"]
 raw["평균매출_만원"] = raw[sales_cols].mean(axis=1) / 10000
 
-df = res.merge(raw[["대출계좌번호", "업력년", "평균매출_만원", "사고여부"]],
+df = res.merge(raw[["대출계좌번호", "업력년", "평균매출_만원", "사고여부", "고객상태"]],
                left_on="대출ID", right_on="대출계좌번호", how="left")
-# 실측 부실 라벨(calibration용): 사고여부 == 'Y'
+# 실측 결말 — client_results 42,655건은 **전부 승인·실행된 과거 이력**이다(원천에 승인/거절
+# 컬럼이 아예 없고 대출실행일 결측이 0건). 따라서 이 데이터로 말할 수 있는 것은 "심사 결과"가
+# 아니라 **실행 후 어떻게 됐는가**뿐이다(설계 §9.3 ⑨).
 df["부실"] = (df["사고여부"] == "Y").astype(int)
+df["폐업"] = (df["고객상태"] == "폐업").astype(int)
 
 df["code5"] = df["업종코드"].astype(str).str.zfill(5)
 # 8개 그룹 밖 분류는 버리지 않고 "etc" 그룹으로 받는다 — partition이 전체를 덮어야 하므로.
@@ -117,23 +120,54 @@ vol_in_top3 = (
     | df["사유2"].str.contains("매출 변동성|월매출", na=False)
     | df["사유3"].str.contains("매출 변동성|월매출", na=False)
 )
-c2 = pick((df["자동판정"] == "자동거절") & vol_in_top3 & (df["기여도_신용점수_pp"] <= 0),
+# 스토리가 "실행 후 실제로 부실이 됐다"고 말하므로 **선택 조건에 그 사실을 넣는다** —
+# 문장과 데이터가 어긋날 수 없게 만드는 편이 나중에 assert로 잡는 것보다 안전하다.
+c2 = pick((df["자동판정"] == "자동거절") & vol_in_top3 & (df["기여도_신용점수_pp"] <= 0)
+          & (df["부실"] == 1),
           "예측부도확률_pct", asc=False)
 c3 = pick((df["자동판정"] == "자동승인") & (df["위험등급"] == "A") & (df["ig"] == "beauty"),
           "예측부도확률_pct")
 c4 = pick((df["자동판정"] == "담당자검토"), (df["예측부도확률_pct"] - df["허용부실률기준_pct"]).abs())
 c5 = pick((df["자동판정"] == "자동승인") & (df["기여도_씬파일러보정_pp"] > 0), "예측부도확률_pct")
-c6 = pick((df["자동판정"] == "자동거절") & df["사유1"].str.contains("연체"), "예측부도확률_pct", asc=False)
+# 반대로 이 건은 "모형은 위험하게 봤지만 정상 상환한" 사례여야 한다(모형 오탐 예시).
+c6 = pick((df["자동판정"] == "자동거절") & df["사유1"].str.contains("연체") & (df["부실"] == 0),
+          "예측부도확률_pct", asc=False)
 
+# 스토리는 **모형이 무엇을 봤는가 + 실행 후 실제로 어떻게 됐는가**로 쓴다.
+# "거절된 사례"라고 쓰면 안 된다 — 6건 모두 실제로는 승인·실행된 대출이다(설계 §9.3 ⑨).
 stories = [
-    "신용점수는 낮지만 정책자금 성실상환 이력이 긍정 반영되어 승인된 사례",
-    "신용점수는 좋지만 매출 변동성 급증이 위험 신호로 잡혀 거절된 사례",
-    "안정적인 매출과 충분한 업력으로 자동 승인된 사례",
-    "판정 경계 구간에 해당해 담당자 검토로 연결된 사례",
-    "금융 이력이 부족한 초기 사업자도 평가 가능했던 사례",
-    "반복 연체 이력과 높은 상환 부담이 겹쳐 자동 거절된 사례",
+    "신용점수는 낮지만 정책자금 성실상환 이력을 반영해 모형이 안전하게 평가한 건 — 실행 후 끝까지 정상 상환했습니다.",
+    "신용점수는 좋았지만 매출 변동성이 위험 신호로 잡힌 건 — 실행 후 실제로 부실이 되어 모형 판단이 맞았습니다.",
+    "안정적인 매출과 충분한 업력으로 위험도가 낮게 평가된 건 — 정상 상환했습니다.",
+    "허용 기준선 경계에 있어 판단이 갈리는 건 — 연체 이력이 많았지만 정상 상환했습니다.",
+    "금융 이력이 부족한 초기 사업자도 다른 요인으로 평가할 수 있었던 건 — 정상 상환했습니다.",
+    "연체 이력 때문에 모형은 위험하게 평가했지만 끝까지 정상 상환한 건 — 모형이 놓칠 수 있어 담당자 확인이 필요합니다.",
 ]
-cases = [{"result": to_result(r), "storyLine": s} for r, s in zip([c1, c2, c3, c4, c5, c6], stories)]
+
+# 과거 건의 화면 표기는 "판정"이 아니라 "모형 위험구간 + 실제 결말"이다.
+RISK_BAND_OF = {"자동승인": "low", "담당자검토": "mid", "자동거절": "high"}
+
+def to_outcome(r):
+    defaulted = bool(r["부실"])
+    closed = bool(r["폐업"])
+    band = RISK_BAND_OF[r["자동판정"]]
+    return {
+        "defaulted": defaulted,
+        "closed": closed,
+        "label": ("부실(폐업)" if defaulted and closed else "부실" if defaulted else "정상 상환"),
+        "modelRisk": band,
+        # 모형 평가와 실제 결말이 같은 방향인가 — 어긋난 건(오탐/미탐)도 감추지 않고 보여준다.
+        "modelAgreed": (band == "high") == defaulted,
+    }
+
+cases = [
+    {"result": to_result(r), "storyLine": st, "outcome": to_outcome(r)}
+    for r, st in zip([c1, c2, c3, c4, c5, c6], stories)
+]
+
+# 문장과 데이터가 어긋나면 빌드를 세운다 — 커버리지를 "주장"하지 않는다는 원칙과 같다(설계 §9.2).
+assert cases[1]["outcome"]["defaulted"], "2번 사례는 실제로 부실이 된 건이어야 한다"
+assert not cases[5]["outcome"]["defaulted"], "6번 사례는 정상 상환한 건이어야 한다"
 
 # ---- detail-stats.json : 업종 taxonomy + 세부업종(×자금유형) 실제 스펙 통계 ----
 # 설계 §5.4 / §8. 신청자에게 "같은 조건으로 대출받은 사람들의 실제 스펙 평균 대비 내 위치"를
@@ -292,16 +326,36 @@ GRADE_ORDER = ["A", "B", "C", "D1", "D2", "E"]
 VERDICT_ORDER = ["자동승인", "담당자검토", "자동거절"]
 n = len(df)
 
-verdict_dist = [
-    {"verdict": v, "count": int((df["자동판정"] == v).sum()),
-     "pct": round(float((df["자동판정"] == v).mean()) * 100, 1)}
-    for v in VERDICT_ORDER
-]
 grade_dist = [
     {"grade": g, "count": int((df["위험등급"] == g).sum())}
     for g in GRADE_ORDER
 ]
-auto_rate = round(float(df["자동판정"].isin(["자동승인", "자동거절"]).mean()) * 100, 1)
+# 이 값은 성능 지표가 아니라 **정책 변수**다. serving_table2.py:129-130이 목표 비중을
+# 재현하도록 PD 분위수로 컷을 잡으므로 항상 같은 값이 나온다 — 허용 기준선을 어디 두느냐로
+# 정해지는 값이다(설계 §9.3 ⑩). 이름에 그 성격이 드러나게 policyCutRate로 낸다.
+policy_cut_rate = round(float(df["자동판정"].isin(["자동승인", "자동거절"]).mean()) * 100, 1)
+
+# 모형 위험구간별 **실제 부실률** — 전부 통과된 이력이므로 이것이 유일하게 말할 수 있는 사실이다.
+risk_bands = []
+for v in VERDICT_ORDER:
+    sub_v = df[df["자동판정"] == v]
+    if len(sub_v) == 0:
+        continue
+    risk_bands.append({
+        "verdict": v,                                  # 원본 키 (매칭용)
+        "band": RISK_BAND_OF[v],                       # low / mid / high
+        "count": int(len(sub_v)),
+        "pct": round(100 * len(sub_v) / n, 1),
+        "defaultPct": round(float(sub_v["부실"].mean()) * 100, 1),
+    })
+
+# 판별력: 위험도 높음 구간이 전체 부실을 얼마나 포함하는가
+high = df[df["자동판정"] == "자동거절"]
+total_default = int(df["부실"].sum())
+risk_capture = {
+    "topBandPct": round(100 * len(high) / n, 1),
+    "defaultSharePct": round(100 * int(high["부실"].sum()) / total_default, 1) if total_default else 0.0,
+}
 
 # 등급별 예측 PD 평균 vs 실측 부실률 (calibration)
 calibration = []
@@ -316,20 +370,30 @@ for g in GRADE_ORDER:
         "count": int(len(sub)),
     })
 
-# 월별 자동처리 비중 추이 (신청일 YYYYMM 기준)
+# 월별 **실측 부실률** 추이 (신청일 YYYYMM 기준).
+# 이전에는 월별 자동처리 비중을 냈는데, 컷이 전체 분포로 고정돼 있어 그 달의 위험 구성만
+# 반영하는 값이었다 — 부실률이 담당자에게 훨씬 직접적인 정보다.
 df["월"] = df["신청일"].astype(str).str.slice(0, 6)
 trend = []
 for m, g in sorted(df.groupby("월")):
     trend.append({
         "month": f"{m[:4]}-{m[4:6]}",
-        "autoRate": round(float(g["자동판정"].isin(["자동승인", "자동거절"]).mean()) * 100, 1),
+        "defaultPct": round(float(g["부실"].mean()) * 100, 1),
         "count": int(len(g)),
     })
 
 stats = {
     "total": int(n),
-    "autoProcessRate": auto_rate,
-    "verdictDist": verdict_dist,
+    # 이 데이터가 "전부 실행된 과거 이력"임을 산출물에 못박는다 — 화면이 판정 분포로 오해하지 않게.
+    "sourceKind": "executed",
+    "actualDefault": {"count": total_default, "pct": round(100 * total_default / n, 1)},
+    "closedBusiness": {
+        "count": int(df["폐업"].sum()),
+        "pct": round(100 * float(df["폐업"].mean()), 1),
+    },
+    "riskBands": risk_bands,
+    "riskCapture": risk_capture,
+    "policyCutRate": policy_cut_rate,
     "gradeDist": grade_dist,
     "calibration": calibration,
     "trend": trend,
@@ -400,6 +464,16 @@ print(f"자금유형 {len(fund_types)}종 (데이터에서 추출)")
 # 매출 결측 현황 — 차원별 n이 다른 이유를 빌드마다 눈으로 확인한다(설계 §8-2)
 n_sales_missing = int(df["평균매출_만원"].isna().sum())
 print(f"연매출 결측 {n_sales_missing}건 ({100 * n_sales_missing / len(df):.1f}%) - 채우지 않고 제외함")
+print()
+print("=== 과거 이력의 실측 결말 (전부 승인·실행된 건) ===")
+print(f"전체 {n:,}건 | 실제 부실 {total_default:,}건 ({100 * total_default / n:.1f}%)"
+      f" | 폐업 {int(df['폐업'].sum()):,}건")
+for b in risk_bands:
+    print(f"  위험도 {b['band']:4} ({b['verdict']}) {b['count']:>6,}건 {b['pct']:>5.1f}%"
+          f"  실제 부실률 {b['defaultPct']:>5.1f}%")
+print(f"  판별력: 상위 {risk_capture['topBandPct']}% 구간이 전체 부실의"
+      f" {risk_capture['defaultSharePct']}% 포함")
+print(f"  정책 변수(policyCutRate) {policy_cut_rate}% — 기준선 위치로 정해지는 값, 성능 지표 아님")
 
 # 밴드 경계 조정용 참고 분위수 (constants.ts 경계를 손볼 때 근거로 쓴다, 설계 §5.4-(2))
 print()

@@ -14,13 +14,21 @@ import { resolveCase } from "../adapters/resolve";
 import { stubStateAdapter } from "../adapters/state";
 import { getDetailMatch } from "../adapters/detailStats";
 import type {
+  CaseOutcome,
   CaseResult,
   DetailMatchResult,
   DistributionStat,
   ScoringRequest,
 } from "../domain/types";
+import type { ResultOrigin } from "../adapters/resolve";
 import { matchQueryOf } from "../domain/query";
-import { HUMAN_REVIEW_NOTICE, VERDICT_STYLE } from "../domain/constants";
+import {
+  HUMAN_REVIEW_NOTICE,
+  OUTCOME_STYLE,
+  PAST_CASE_NOTICE,
+  RISK_BAND_STYLE,
+  VERDICT_STYLE,
+} from "../domain/constants";
 import RiskSpectrum from "../components/RiskSpectrum";
 import ReasonBars from "../components/ReasonBars";
 import DistributionChart from "../components/DistributionChart";
@@ -50,6 +58,9 @@ export default function Result() {
   const [queuePosition, setQueuePosition] = useState<number | null>(null);
   const [pendingSince, setPendingSince] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
+  // 과거 실행 건인지 체험 접수건인지 — 라벨을 고르는 기준이다(설계 §9.3 ⑨)
+  const [origin, setOrigin] = useState<ResultOrigin>("application");
+  const [outcome, setOutcome] = useState<CaseOutcome | null>(null);
   const [scoreError, setScoreError] = useState<string | null>(null);
   const [appealMsg, setAppealMsg] = useState<string | null>(null);
 
@@ -76,6 +87,8 @@ export default function Result() {
 
       if (outcome.kind === "ready") {
         setResult(outcome.result);
+        setOrigin(outcome.origin);
+        setOutcome(outcome.outcome ?? null);
         setPending(false);
         if (!navState.match) void restoreMatch(outcome.inputQuery);
       } else if (outcome.kind === "pending") {
@@ -131,6 +144,7 @@ export default function Result() {
   }
 
   const v = result ? VERDICT_STYLE[result.verdict] : null;
+  const isPastCase = origin === "pastCase";
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
@@ -153,24 +167,62 @@ export default function Result() {
       {/* 판정 결과 — 서버 계산이 끝나야 채워진다 */}
       {result && v ? (
         <>
-          <section className={`rounded-xl border p-5 ${v.banner}`}>
-            <div className="flex flex-wrap items-center gap-2">
-              <VerdictBadge verdict={result.verdict} showHint />
-              <span className="text-xs text-slate-500">조회번호 {result.lookupId}</span>
-            </div>
-            {/*
-              noticeText는 모형이 생성한 문장(client_results.신청자_안내문, 설계 §5.2)이라
-              "지원 가능 기준을 충족하였습니다"처럼 최종 결정처럼 읽힌다. 데이터를 고칠 수는
-              없으므로 출처를 밝혀 감싸고, 바로 아래에 사람 심사 문구를 붙인다.
-            */}
-            <p className="mt-3 text-xs font-medium text-slate-500">모형이 생성한 안내문</p>
-            <p className="mt-1 text-sm leading-relaxed text-slate-700">{result.noticeText}</p>
-            {/* 사람이 직접 심사한다는 점을 판정 바로 아래에서 강조한다 */}
-            <p className="mt-3 flex gap-2 rounded-lg bg-white/70 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
-              <span aria-hidden>👤</span>
-              <span>{HUMAN_REVIEW_NOTICE}</span>
-            </p>
-          </section>
+          {isPastCase ? (
+            /*
+              과거 실행 건 — **판정 배지와 안내문을 쓰지 않는다.**
+              이 건은 이미 승인·실행이 끝났으므로 "거절 유력"이라는 표기가 성립하지 않고,
+              모형이 생성한 안내문("이번 심사에서는 지원이 어렵습니다")은 사실과 다르다.
+              대신 모형이 사후에 본 위험도 + 실행 후 실제 결말을 보여준다(설계 §9.3 ⑨).
+            */
+            <section className="rounded-xl border border-slate-200 bg-slate-50 p-5">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`rounded-full px-3 py-1 text-sm font-bold ${RISK_BAND_STYLE[result.verdict].badge}`}
+                >
+                  모형: {RISK_BAND_STYLE[result.verdict].label}
+                </span>
+                {outcome && (
+                  <span
+                    className={`rounded-full px-3 py-1 text-sm font-bold ${
+                      outcome.defaulted
+                        ? OUTCOME_STYLE.defaulted.badge
+                        : OUTCOME_STYLE.normal.badge
+                    }`}
+                  >
+                    실제: {outcome.label}
+                  </span>
+                )}
+                <span className="text-xs text-slate-500">조회번호 {result.lookupId}</span>
+              </div>
+              <p className="mt-3 text-sm leading-relaxed text-slate-700">{PAST_CASE_NOTICE}</p>
+              {outcome && (
+                <p className="mt-3 rounded-lg bg-white/70 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
+                  {outcome.modelAgreed
+                    ? "모형이 본 위험도와 실제 결말이 같은 방향이었던 건입니다."
+                    : "모형이 본 위험도와 실제 결말이 어긋난 건입니다 — 모형은 참고 자료일 뿐이고, 그래서 최종 결정은 담당자가 직접 합니다."}
+                </p>
+              )}
+            </section>
+          ) : (
+            <section className={`rounded-xl border p-5 ${v.banner}`}>
+              <div className="flex flex-wrap items-center gap-2">
+                <VerdictBadge verdict={result.verdict} showHint />
+                <span className="text-xs text-slate-500">조회번호 {result.lookupId}</span>
+              </div>
+              {/*
+                noticeText는 모형이 생성한 문장(client_results.신청자_안내문, 설계 §5.2)이라
+                "지원 가능 기준을 충족하였습니다"처럼 최종 결정처럼 읽힌다. 데이터를 고칠 수는
+                없으므로 출처를 밝혀 감싸고, 바로 아래에 사람 심사 문구를 붙인다.
+              */}
+              <p className="mt-3 text-xs font-medium text-slate-500">모형이 생성한 안내문</p>
+              <p className="mt-1 text-sm leading-relaxed text-slate-700">{result.noticeText}</p>
+              {/* 사람이 직접 심사한다는 점을 판정 바로 아래에서 강조한다 */}
+              <p className="mt-3 flex gap-2 rounded-lg bg-white/70 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
+                <span aria-hidden>👤</span>
+                <span>{HUMAN_REVIEW_NOTICE}</span>
+              </p>
+            </section>
+          )}
 
           <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
             <Field label="신청자" value={surnameOnly(result.maskedName)} />
@@ -266,14 +318,27 @@ export default function Result() {
         </div>
       )}
 
-      {/* 하단 고지 */}
+      {/*
+        하단 고지 — 과거 건과 신규 접수건은 고지 내용이 다르다.
+        과거 건에는 판정이 존재하지 않으므로 "승인 유력/거절 유력"을 언급하면 안 된다.
+      */}
       <footer className="mt-8 rounded-lg bg-slate-100 px-4 py-4 text-xs leading-relaxed text-slate-500">
-        <strong>모든 심사는 담당자가 직접 합니다.</strong> 모형이 산출한 "승인 유력 / 거절 유력"은
-        담당자가 참고하는 자료일 뿐이며, 시스템이 사람 없이 지원 여부를 결정하지 않습니다.
-        따라서 실제 심사 결과는 이 화면의 표시와 다를 수 있습니다.
+        {isPastCase ? (
+          <>
+            <strong>이 건은 과거에 승인·실행된 대출입니다.</strong> 화면의 위험도는 모형이
+            사후에 다시 평가한 값이고, 함께 표시된 결말은 실행 이후 실제로 관측된 사실입니다.
+            당시 심사에서 어떤 판정이 있었는지는 이 데이터에 들어 있지 않습니다.
+          </>
+        ) : (
+          <>
+            <strong>모든 심사는 담당자가 직접 합니다.</strong> 모형이 산출한 "승인 유력 / 거절
+            유력"은 담당자가 참고하는 자료일 뿐이며, 시스템이 사람 없이 지원 여부를 결정하지
+            않습니다. 따라서 실제 심사 결과는 이 화면의 표시와 다를 수 있습니다.
+          </>
+        )}
         <br />
         <br />
-        본 화면의 심사 결과는 체험용이며 실제 심사 결과가 아닙니다. 비교에 쓰인 통계는{" "}
+        본 화면은 체험용이며 실제 심사 결과가 아닙니다. 비교에 쓰인 통계는{" "}
         <strong>실제로 승인·실행된 대출만 모은 것</strong>으로 거절된 신청은 포함되지 않으며,
         표시된 비교·추천은 통계적 경향을 보여주는 것이라 심사 결과를 예측·보장하지 않습니다.
         신청인은 심사 결과에 대해 설명을 요구하고 이의를 제기할 권리가 있습니다.

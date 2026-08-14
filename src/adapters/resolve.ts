@@ -9,13 +9,28 @@
  * 사라지고, localStorage는 금지돼 있다(설계 §11) — DB의 input_query가 유일한 복원 경로다.
  * pending 상태에서도 반환해야 한다: 심사 중에도 비교는 보여야 하므로.
  */
-import type { CaseResult, ScoringRequest } from "../domain/types";
+import type { CaseOutcome, CaseResult, ScoringRequest } from "../domain/types";
 import { staticLookupAdapter } from "./lookup";
 import { getApplicationRow, getQueuePosition } from "./applications";
 import { supabase } from "./supabaseClient";
 
+/**
+ * 결과의 출처. 화면이 라벨을 고르는 기준이다 —
+ *   `pastCase`    = client_results에서 온 과거 실행 건 → 위험구간 + 실제 결말로 표기
+ *   `application` = 체험으로 접수된 신규 건 → 승인 유력/거절 유력 판정으로 표기
+ * 예전에는 `inputQuery` 유무로 암묵 추론했는데, 두 라벨을 섞으면 안 되므로 명시한다.
+ */
+export type ResultOrigin = "pastCase" | "application";
+
 export type ResolveOutcome =
-  | { kind: "ready"; result: CaseResult; inputQuery?: ScoringRequest }
+  | {
+      kind: "ready";
+      result: CaseResult;
+      origin: ResultOrigin;
+      /** 과거 건(pastCase)의 실행 후 실제 결말. 신규 접수건에는 없다 */
+      outcome?: CaseOutcome;
+      inputQuery?: ScoringRequest;
+    }
   /**
    * queuePosition: 심사 대기 순번(구하지 못하면 null).
    * createdAt: 접수 시각 — 화면이 "예상 N분"이 아니라 **실제 경과 시간**을 보여주기 위해 필요하다.
@@ -30,8 +45,9 @@ export type ResolveOutcome =
   | { kind: "not_found" };
 
 export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
-  const staticResult = await staticLookupAdapter.getByLookupId(lookupId);
-  if (staticResult) {
+  const curated = await staticLookupAdapter.getCuratedByLookupId(lookupId);
+  if (curated) {
+    const staticResult = curated.result;
     // 대표 사례(정적)는 체험자가 입력한 조건이 아니므로 inputQuery가 없다 —
     // 결과 화면의 비교 섹션은 이 경우 렌더되지 않는다.
     const { data: appeal } = await supabase
@@ -41,6 +57,8 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
       .maybeSingle();
     return {
       kind: "ready",
+      origin: "pastCase",
+      outcome: curated.outcome,
       result: {
         ...staticResult,
         status: appeal
@@ -78,6 +96,7 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
   // (업종 PD 분포 비교 화면용).
   return {
     kind: "ready",
+    origin: "application",
     result: {
       ...row.result,
       industryGroup: row.result.industryGroup ?? row.inputQuery.industryGroup,

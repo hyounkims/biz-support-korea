@@ -7,7 +7,8 @@
  *
  * 상단 지표는 두 층으로 나눈다:
  *   ① 이 리스트의 처리 현황 (실시간, 접수분)
- *   ② 과거 심사 결과 누적 (client_results 실측) — 비교 기준이라는 뜻이 드러나게 별도 표기
+ *   ② 과거 실행 사례 — **전부 승인·실행된 이력**이라 판정 분포가 아니라 실행 후 실제
+ *      부실률을 보여준다. 비교 기준이라는 뜻이 드러나게 별도 표기 (설계 §9.3 ⑨)
  * **역산해서 만든 수치는 쓰지 않는다**(설계 §9.3 ⑥).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -17,7 +18,7 @@ import { DECISION_LABEL } from "../adapters/applications";
 import { staticStatsAdapter } from "../adapters/stats";
 import type { Stats } from "../domain/stats";
 import { amountBandLabel } from "../domain/bands";
-import { VERDICT_STYLE } from "../domain/constants";
+import { RISK_BAND_STYLE, VERDICT_STYLE } from "../domain/constants";
 import VerdictBadge from "../components/VerdictBadge";
 
 type StageFilter = "all" | ReviewStage;
@@ -127,8 +128,6 @@ export default function StaffHome() {
     a.click();
     URL.revokeObjectURL(url);
   }
-
-  const verdictCount = (v: string) => stats?.verdictDist.find((d) => d.verdict === v);
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6">
@@ -291,43 +290,101 @@ export default function StaffHome() {
         )}
       </section>
 
-      {/* ② 비교 기준 — 과거 심사 결과 누적. 처리 대상이 아니라는 점이 드러나게 분리 */}
+      {/*
+        ② 비교 기준 — 과거 실행 사례.
+        **판정 분포로 표시하지 않는다.** 42,655건은 전부 승인·실행된 이력이라 판정이 나뉜 적이
+        없다. 말할 수 있는 것은 실행 후 실제로 어떻게 됐는가뿐이다 (설계 §9.3 ⑨).
+      */}
       <section className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-5">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-800">
-            비교 기준 — 과거 심사 결과 누적
+            비교 기준 — 과거 실행 사례
           </h2>
           <span className="text-xs text-slate-400">
             client_results 전수 {stats?.total.toLocaleString()}건 (2023-01~)
           </span>
         </div>
         <p className="mb-3 text-xs leading-relaxed text-slate-500">
-          처리 대상이 아니라 <strong>판단 근거</strong>입니다. 건 상세에서 검토 중인 건을 이
-          집단의 평균·전례 한계와 비교해 보여드립니다.
+          <strong>전부 승인·실행된 건</strong>이라 판정 분포는 없습니다. 실행 후 실제로 어떻게
+          됐는지가 판단 근거입니다 — 건 상세에서 검토 중인 건을 이 집단의 평균·전례 한계와
+          비교해 보여드립니다.
         </p>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <MiniStat label="전체 심사" value={stats?.total} />
+
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <MiniStat label="전체 실행" value={stats?.total} />
           <MiniStat
-            label="승인 유력"
-            value={verdictCount("자동승인")?.count}
-            pct={verdictCount("자동승인")?.pct}
+            label="실제 부실"
+            value={stats?.actualDefault.count}
+            pct={stats?.actualDefault.pct}
+            tone="bad"
           />
           <MiniStat
-            label="거절 유력"
-            value={verdictCount("자동거절")?.count}
-            pct={verdictCount("자동거절")?.pct}
-          />
-          <MiniStat
-            label="담당자 검토"
-            value={verdictCount("담당자검토")?.count}
-            pct={verdictCount("담당자검토")?.pct}
+            label="폐업"
+            value={stats?.closedBusiness.count}
+            pct={stats?.closedBusiness.pct}
           />
         </div>
-        <p className="mt-3 text-xs tabular-nums text-slate-500">
-          판정 명확 비율 {stats?.autoProcessRate.toFixed(1)}%{" "}
+
+        {/* 모형 위험구간별 실제 부실률 — 판별력의 근거 */}
+        <div className="mt-4">
+          <h3 className="mb-2 text-xs font-semibold text-slate-700">
+            모형 위험구간별 실제 부실률
+          </h3>
+          <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-left text-xs text-slate-500">
+                <tr>
+                  <th className="px-3 py-2 font-medium">모형 위험구간</th>
+                  <th className="px-3 py-2 text-right font-medium">건수</th>
+                  <th className="px-3 py-2 text-right font-medium">비중</th>
+                  <th className="px-3 py-2 text-right font-medium">실제 부실률</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {stats?.riskBands.map((b) => (
+                  <tr key={b.verdict}>
+                    <td className="px-3 py-2">
+                      <span
+                        className={`rounded px-1.5 py-0.5 text-xs font-semibold ${RISK_BAND_STYLE[b.verdict].badge}`}
+                      >
+                        {RISK_BAND_STYLE[b.verdict].label}
+                      </span>
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums text-slate-600">
+                      {b.count.toLocaleString()}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums text-slate-500">
+                      {b.pct}%
+                    </td>
+                    <td
+                      className={`px-3 py-2 text-right font-semibold tabular-nums ${RISK_BAND_STYLE[b.verdict].text}`}
+                    >
+                      {b.defaultPct}%
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {stats && (
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+              위험도 높음 구간(상위 {stats.riskCapture.topBandPct}%)이 전체 부실의{" "}
+              <strong>{stats.riskCapture.defaultSharePct}%</strong>를 포함합니다 — 모형이 실제
+              부실을 얼마나 걸러내는지가 이 표에 드러납니다.
+            </p>
+          )}
+        </div>
+
+        {/*
+          정책 변수임을 명시한다. serving_table2.py:129-130이 목표 비중을 재현하도록 PD
+          분위수로 컷을 잡으므로 항상 같은 값이 나온다 — 성능 지표가 아니다(설계 §9.3 ⑩).
+        */}
+        <p className="mt-4 border-t border-slate-200 pt-3 text-xs leading-relaxed tabular-nums text-slate-500">
+          담당자 검토 없이 판정이 갈리는 비중 {stats?.policyCutRate.toFixed(1)}%{" "}
           <span className="text-slate-400">
-            (목표 70% 이상) — 모형이 승인·거절로 명확히 분리한 비중이며, 최종 승인·거절은
-            담당자가 확인한 뒤 결정합니다.
+            — 허용 기준선을 어디에 두느냐로 정해지는 <strong>운영 정책 변수</strong>이며 모형
+            성능 지표가 아닙니다. 성능 근거는 위의 부실률 판별력과 등급별 예측·실측 일치도
+            (모니터링 통계)입니다.
           </span>
         </p>
       </section>
@@ -374,15 +431,21 @@ function MiniStat({
   label,
   value,
   pct,
+  tone,
 }: {
   label: string;
   value?: number;
   pct?: number;
+  tone?: "bad";
 }) {
   return (
     <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
       <p className="text-xs text-slate-400">{label}</p>
-      <p className="mt-0.5 font-semibold tabular-nums text-slate-700">
+      <p
+        className={`mt-0.5 font-semibold tabular-nums ${
+          tone === "bad" ? "text-rose-600" : "text-slate-700"
+        }`}
+      >
         {value?.toLocaleString() ?? "–"}
         {pct != null && <span className="ml-1 text-xs font-normal text-slate-400">{pct}%</span>}
       </p>
