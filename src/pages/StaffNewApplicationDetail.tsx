@@ -1,17 +1,30 @@
 /**
- * 신규 신청 건 상세 — StaffDetail(정적 검토 큐)과 레이아웃은 동일하되,
- * 데이터 출처가 new_applications(L2)라는 점과 입력 조건(input_query) 표시가 다르다.
+ * 신규 신청 건 상세 — 체험 화면에서 접수된 건(new_applications, L2).
+ *
+ * **핵심 원칙: 모델 결과 유무와 입력값 표시를 분리한다.**
+ * 예전에는 status가 pending이면 스피너만 띄우고 early return 했는데, 그러면 사용자가
+ * 실제로 제출한 조건(업종·업력·연매출·희망금액)을 담당자가 전혀 볼 수 없었다.
+ * 모델 서버가 미연결이면 모든 건이 pending이라 사실상 입력값이 항상 가려졌다.
+ * 모델 결과는 부가 정보이므로, 그게 없다는 이유로 사용자 제출 정보까지 가리지 않는다.
  */
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { getApplicationRow, type ApplicationRow } from "../adapters/applications";
+import {
+  getApplicationRow,
+  getQueuePosition,
+  type ApplicationRow,
+} from "../adapters/applications";
 import { VERDICT_STYLE } from "../domain/constants";
 import { ageBandLabel, amountBandLabel, salesBandLabel } from "../domain/bands";
 import { formatManwon, formatYears } from "../lib/format";
 import ReasonBars from "../components/ReasonBars";
 import RiskSpectrum from "../components/RiskSpectrum";
 import VerdictBadge from "../components/VerdictBadge";
+import BaselineComparison from "../components/BaselineComparison";
 import { surnameOnly } from "../lib/mask";
+import { matchQueryOf } from "../domain/query";
+import { getDetailMatch } from "../adapters/detailStats";
+import type { DetailMatchResult } from "../domain/types";
 
 /**
  * 입력 조건 표시 — 신청자가 실제 수치를 넣었으면 그 값을, 구간만 골랐으면 구간 라벨을 보여준다.
@@ -34,6 +47,7 @@ export default function StaffNewApplicationDetail() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [action, setAction] = useState<string | null>(null);
+  const [match, setMatch] = useState<DetailMatchResult | null>(null);
 
   useEffect(() => {
     if (!lookupId) return;
@@ -46,6 +60,9 @@ export default function StaffNewApplicationDetail() {
       setRow(r);
       setNotice(r?.result?.noticeText ?? "");
       setLoading(false);
+      // 신청자 입력값으로 과거 사례 대비 위치를 계산한다 — 심사 결과가 없어도 가능하다.
+      const q = r?.inputQuery ? matchQueryOf(r.inputQuery) : null;
+      if (q) getDetailMatch(q, { keepMissingValues: true }).then(setMatch);
       if (r?.status === "pending") {
         timer = setTimeout(poll, 3000);
       }
@@ -68,36 +85,13 @@ export default function StaffNewApplicationDetail() {
         </button>
       </Center>
     );
-  if (row.status === "pending") {
-    return (
-      <Center>
-        <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
-          <p>모델 계산 대기 중입니다…</p>
-          <p className="font-mono text-xs text-slate-400">{row.lookupId}</p>
-        </div>
-      </Center>
-    );
-  }
-  if (row.status === "error" || !row.result) {
-    return (
-      <Center>
-        <div className="flex flex-col items-center gap-2 text-rose-600">
-          <p>{row.errorMessage ?? "심사 중 오류가 발생했습니다."}</p>
-          <button onClick={() => navigate("/staff/new")} className="text-sm underline">
-            큐로 돌아가기
-          </button>
-        </div>
-      </Center>
-    );
-  }
-
+  // pending·error에서도 화면 골격을 그린다 (위 주석의 원칙).
   const c = row.result;
   const input = row.inputQuery;
   const createdAt = row.createdAt;
-
-  const v = VERDICT_STYLE[c.verdict];
-  const diffPp = c.pdPct - c.thresholdPct;
+  const v = c ? VERDICT_STYLE[c.verdict] : null;
+  // 결과 영역 안에서만 쓰이는 값 — 결과가 없으면 렌더되지 않으므로 0으로 둔다.
+  const diffPp = c ? c.pdPct - c.thresholdPct : 0;
   const overLine = diffPp > 0;
 
   return (
@@ -111,9 +105,21 @@ export default function StaffNewApplicationDetail() {
           ← 신규 신청 큐
         </button>
         <h1 className="ml-1 text-lg font-bold text-slate-900">신규 신청 상세</h1>
-        <span className="font-mono text-xs text-slate-400">{c.lookupId}</span>
+        <span className="font-mono text-xs text-slate-400">{row.lookupId}</span>
         <span className="ml-auto">
-          <VerdictBadge verdict={c.verdict} showHint />
+          {c ? (
+            <VerdictBadge verdict={c.verdict} showHint />
+          ) : (
+            <span
+              className={`rounded-full px-3 py-1 text-sm font-bold ${
+                row.status === "error"
+                  ? "bg-rose-100 text-rose-700"
+                  : "bg-amber-100 text-amber-700"
+              }`}
+            >
+              {row.status === "error" ? "심사 오류" : "심사 중"}
+            </span>
+          )}
         </span>
       </header>
 
@@ -122,22 +128,20 @@ export default function StaffNewApplicationDetail() {
         {createdAt ? new Date(createdAt).toLocaleString("ko-KR") : "-"} 입니다.
       </p>
 
-      {/* 신청정보 요약 */}
-      <dl className="grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
-        <Field label="신청자" value={surnameOnly(c.maskedName)} />
-        <Field label="업종" value={c.industryName} />
-        <Field label="소재지" value={c.region} />
-        <Field label="자금유형" value={c.fundType} />
-        <Field label="신청일" value={c.appliedDate} />
-        <Field label="신청금액" value={`${c.amountManwon.toLocaleString()}만원`} />
-      </dl>
-
-      {/* 입력 조건 (input_query) — 신청자가 제출한 원본 값 */}
+      {/*
+        신청자 입력 조건 — 심사 상태와 무관하게 항상 보여준다.
+        모델 결과가 없어도 담당자가 건을 식별하고 판단을 시작할 수 있어야 한다.
+      */}
       {input && (
-        <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
-          <h2 className="mb-3 text-sm font-semibold text-slate-800">신청자 입력 조건</h2>
+        <section className="rounded-xl border border-slate-200 bg-white p-5">
+          <h2 className="mb-3 text-sm font-semibold text-slate-800">
+            신청자 입력 조건{" "}
+            <span className="font-normal text-slate-400">(체험 화면에서 제출된 값)</span>
+          </h2>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
             <Field label="세부업종" value={input.industryName ?? input.industryKey ?? "-"} />
+            <Field label="소재지" value={input.region ?? "-"} />
+            <Field label="자금유형" value={input.fundType ?? "-"} />
             <Field
               label="업력"
               value={inputValueLabel(
@@ -168,6 +172,24 @@ export default function StaffNewApplicationDetail() {
           </dl>
         </section>
       )}
+
+      {/* 과거 실행 사례 대비 이 건 — 심사 결과 유무와 무관하게 입력값만으로 계산된다 */}
+      {match && <BaselineComparison match={match} variant="staff" />}
+
+      {/* 결과 영역 — 모델 계산이 끝나야 채워진다 */}
+      {!c || !v ? (
+        <ScoringStatusCard row={row} />
+      ) : (
+      <>
+      {/* 신청정보 요약 (모델 결과 기준) */}
+      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
+        <Field label="신청자" value={surnameOnly(c.maskedName)} />
+        <Field label="업종" value={c.industryName} />
+        <Field label="소재지" value={c.region} />
+        <Field label="자금유형" value={c.fundType} />
+        <Field label="신청일" value={c.appliedDate} />
+        <Field label="신청금액" value={`${c.amountManwon.toLocaleString()}만원`} />
+      </dl>
 
       {/* 2열: PD 카드 | 사유 카드 */}
       <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -206,7 +228,7 @@ export default function StaffNewApplicationDetail() {
       {/* 안내문 카드 */}
       <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
         <h2 className="mb-2 text-sm font-semibold text-slate-800">
-          신청자 안내문 (자동생성 · 수정 가능)
+          신청자 안내문 (모형 자동생성 · 수정 가능)
         </h2>
         <textarea
           value={notice}
@@ -218,6 +240,8 @@ export default function StaffNewApplicationDetail() {
           수정 내용은 이 화면에서만 반영되며 저장되지 않습니다.
         </p>
       </section>
+      </>
+      )}
 
       {/* 하단 액션 버튼줄 */}
       <section className="mt-4 flex flex-wrap items-center gap-2">
@@ -227,14 +251,17 @@ export default function StaffNewApplicationDetail() {
           <ActionBtn className="bg-slate-500 hover:bg-slate-600" onClick={() => setAction("보류")}>
             보류
           </ActionBtn>
+          {/* 모델 결과가 오기 전에는 확정 판단을 할 수 없으므로 비활성 */}
           <ActionBtn
             className="bg-rose-600 hover:bg-rose-700"
+            disabled={!c}
             onClick={() => setAction("거절 확정")}
           >
             거절 확정
           </ActionBtn>
           <ActionBtn
             className="bg-emerald-600 hover:bg-emerald-700"
+            disabled={!c}
             onClick={() => setAction("승인 확정")}
           >
             승인 확정
@@ -252,6 +279,74 @@ export default function StaffNewApplicationDetail() {
   );
 }
 
+/** 이 시간을 넘기면 대기 순번이 무의미해진다 (Result.tsx와 같은 기준) */
+const SLOW_WAIT_MINUTES = 5;
+
+/**
+ * 결과가 오기 전 상태 카드. 담당자에게도 대기 순번과 경과 시간을 보여준다 —
+ * "왜 아직 안 나오는지"를 담당자가 신청자에게 설명할 수 있어야 하므로
+ * 신청자 화면과 같은 정보를 쓴다(getQueuePosition 재사용).
+ */
+function ScoringStatusCard({ row }: { row: ApplicationRow }) {
+  const [queuePosition, setQueuePosition] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (row.status !== "pending") return;
+    let cancelled = false;
+    getQueuePosition(row.createdAt).then((p) => {
+      if (!cancelled) setQueuePosition(p);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [row.status, row.createdAt]);
+
+  if (row.status === "error") {
+    return (
+      <section className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
+        <h2 className="font-semibold">심사 중 오류가 발생했습니다</h2>
+        <p className="mt-1 leading-relaxed">
+          {row.errorMessage ?? "사유가 기록되지 않았습니다."}
+        </p>
+        <p className="mt-2 text-xs text-rose-600">
+          위 입력 조건은 그대로 확인하실 수 있습니다.
+        </p>
+      </section>
+    );
+  }
+
+  const elapsedMin = Math.floor((Date.now() - new Date(row.createdAt).getTime()) / 60_000);
+  // 오래 걸린 건은 대기 순번이 의미를 잃는다(접수 시점 기준값이라 지금 상태를 말해주지 않음).
+  // 그럴 때 "대기 1번째 · 경과 456분"을 함께 보여주면 모순처럼 읽히므로 순번을 감춘다.
+  const stalled = elapsedMin >= SLOW_WAIT_MINUTES;
+
+  return (
+    <section className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-5">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
+        <span className="text-sm font-semibold text-slate-700">모델 계산 대기 중</span>
+        {!stalled && queuePosition != null && (
+          <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-700">
+            대기 {queuePosition}번째
+          </span>
+        )}
+        <span className="text-xs tabular-nums text-slate-500">
+          경과 {elapsedMin < 1 ? "1분 미만" : `${elapsedMin}분`}
+        </span>
+      </div>
+      {stalled && (
+        <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-700">
+          평소(건당 1분)보다 오래 걸리고 있습니다. 모델 서버가 응답하지 못하는 상태일 수 있습니다.
+        </p>
+      )}
+      <p className="mt-2 text-xs leading-relaxed text-slate-500">
+        예측 위험도·등급·판정 사유는 모델 서버가 결과를 보내오면 이 자리에 표시됩니다.
+        결과가 없어도 위의 <strong>신청자 입력 조건</strong>으로 건을 확인할 수 있습니다.
+      </p>
+    </section>
+  );
+}
+
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div>
@@ -265,15 +360,18 @@ function ActionBtn({
   children,
   className,
   onClick,
+  disabled,
 }: {
   children: React.ReactNode;
   className: string;
   onClick: () => void;
+  disabled?: boolean;
 }) {
   return (
     <button
       onClick={onClick}
-      className={`rounded-lg px-5 py-2.5 font-semibold text-white transition ${className}`}
+      disabled={disabled}
+      className={`rounded-lg px-5 py-2.5 font-semibold text-white transition disabled:cursor-not-allowed disabled:bg-slate-300 ${className}`}
     >
       {children}
     </button>

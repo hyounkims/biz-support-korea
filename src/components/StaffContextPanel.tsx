@@ -59,7 +59,7 @@ export default function StaffContextPanel() {
         <div className="mb-2 flex items-baseline justify-between gap-2">
           <h2 className="text-sm font-bold text-slate-900">검토 대기</h2>
           <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-500">
-            시연용 정적
+            기존 심사
           </span>
         </div>
         <p className="text-3xl font-bold tabular-nums text-slate-900">
@@ -81,8 +81,8 @@ export default function StaffContextPanel() {
       <section>
         <div className="mb-2 flex items-baseline justify-between gap-2">
           <h2 className="text-sm font-bold text-slate-900">신규 신청</h2>
-          <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-            실시간
+          <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
+            체험 접수
           </span>
         </div>
         {newQueueFailed ? (
@@ -104,7 +104,6 @@ export default function StaffContextPanel() {
         <ul className="space-y-1">
           {[
             { to: "/staff", label: "검토 큐", end: true },
-            { to: "/staff/new", label: "신규 신청 큐" },
             { to: "/staff/stats", label: "모니터링 통계" },
           ].map((l) => (
             <li key={l.to}>

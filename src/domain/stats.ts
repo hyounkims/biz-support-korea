@@ -25,7 +25,7 @@ export interface CalibrationPoint {
 
 export interface TrendPoint {
   month: string; // YYYY-MM
-  autoRate: number; // 자동처리 비중 (%)
+  autoRate: number; // 판정 명확 비율 (%) — 모형이 승인·거절로 분리한 비중
   count: number;
 }
 

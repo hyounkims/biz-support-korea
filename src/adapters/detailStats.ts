@@ -29,7 +29,7 @@ import {
   salesBandLabel,
 } from "../domain/bands";
 import { formatManwon, formatYears } from "../lib/format";
-import { loadDetailStats } from "./taxonomy";
+import { loadDetailStats, resolveIndustryKey } from "./taxonomy";
 
 /**
  * 평균 대비 ±10% 안이면 "비슷함"으로 본다.
@@ -65,53 +65,78 @@ const HIGHER_IS_BETTER: Record<DimensionKey, boolean> = {
 async function resolveBaseline(
   industryKey: string,
   fundType: string,
+  groupHint?: string,
 ): Promise<DetailStat | null> {
   const data = await loadDetailStats();
-  const group = data.industries.find((i) => i.key === industryKey)?.group;
+  // 원본 5자리 코드가 올 수 있다(담당자 화면) — 실제 존재하는 노드 키로 먼저 바꾼다.
+  const resolved = (await resolveIndustryKey(industryKey, groupHint)) ?? industryKey;
+  const group =
+    data.industries.find((i) => i.key === resolved)?.group ?? groupHint ?? undefined;
 
   return (
-    data.byDetailFund[`${industryKey}|${fundType}`] ??
-    data.byDetail[industryKey] ??
+    data.byDetailFund[`${resolved}|${fundType}`] ??
+    data.byDetail[resolved] ??
     (group ? data.byGroupFund[`${group}|${fundType}`] : undefined) ??
     (group ? data.byGroup[group] : undefined) ??
     null
   );
 }
 
-/** 한 차원 비교. 표본이 0이거나 평균이 0이면 비교를 포기하고 중립 처리한다 */
+/**
+ * 한 차원 비교. 표본이 0이거나 평균이 0이면 비교를 포기하고 중립 처리한다.
+ * `myValue`가 null이면 "원천에 정보 없음"이라 판정하지 않는다(담당자 화면의 매출 결측 건).
+ *
+ * 전례 한계는 **불리한 방향의 5% 분위**다. 업력·연매출은 낮을수록 불리해 p5,
+ * 희망금액은 많을수록 불리해 p95를 쓴다. min/max를 쓰지 않는 이유는 types.ts 주석 참조.
+ */
 function compareDimension(
   dimension: DimensionKey,
-  myValue: number,
+  myValue: number | null,
   isFallback: boolean,
   stat: DimensionStat,
 ): DimensionCompare {
+  const higherIsBetter = HIGHER_IS_BETTER[dimension];
+  const precedentLimit = higherIsBetter ? stat.p5 : stat.p95;
   const base = {
     dimension,
     label: DIMENSION_LABEL[dimension],
     myValue,
     isFallback,
     stat,
+    precedentLimit,
   };
 
+  // 값이 없으면 비교도 전례 판정도 불가
+  if (myValue == null) {
+    return { ...base, diffPct: 0, verdict: "near" as const, shortfallPct: 0, withinPrecedent: null };
+  }
+
+  // 전례 범위: 불리한 방향으로 한계를 넘지 않았으면 "전례 있음"
+  const withinPrecedent =
+    stat.n === 0
+      ? null
+      : higherIsBetter
+        ? myValue >= precedentLimit
+        : myValue <= precedentLimit;
+
   if (stat.n === 0 || stat.mean <= 0) {
-    return { ...base, diffPct: 0, verdict: "near", shortfallPct: 0 };
+    return { ...base, diffPct: 0, verdict: "near" as const, shortfallPct: 0, withinPrecedent };
   }
 
   const diffPct = ((myValue - stat.mean) / stat.mean) * 100;
   if (Math.abs(diffPct) <= NEAR_THRESHOLD_PCT) {
-    return { ...base, diffPct, verdict: "near", shortfallPct: 0 };
+    return { ...base, diffPct, verdict: "near" as const, shortfallPct: 0, withinPrecedent };
   }
 
   // 불리한 방향의 격차만 shortfall로 센다.
-  const shortfallPct = HIGHER_IS_BETTER[dimension]
-    ? Math.max(0, -diffPct)
-    : Math.max(0, diffPct);
+  const shortfallPct = higherIsBetter ? Math.max(0, -diffPct) : Math.max(0, diffPct);
 
   return {
     ...base,
     diffPct,
-    verdict: diffPct > 0 ? "above" : "below",
+    verdict: diffPct > 0 ? ("above" as const) : ("below" as const),
     shortfallPct,
+    withinPrecedent,
   };
 }
 
@@ -133,6 +158,7 @@ function myValuePhrase(
   bandLabel: string,
   format: (v: number) => string,
 ): string {
+  if (d.myValue == null) return "이 건은 해당 정보가 원천에 없습니다";
   return d.isFallback
     ? `선택하신 구간은 '${bandLabel}'입니다`
     : `귀하는 ${format(d.myValue)}입니다`;
@@ -187,7 +213,10 @@ function buildRecommendations(
       baseline.salesManwon.mean,
     );
     const myRatio =
-      sales && !sales.isFallback && !amount.isFallback
+      sales?.myValue != null &&
+      amount.myValue != null &&
+      !sales.isFallback &&
+      !amount.isFallback
         ? burdenRatioPct(amount.myValue, sales.myValue)
         : null;
     let ratioNote = "";
@@ -217,24 +246,51 @@ function buildRecommendations(
     .slice(0, MAX_RECOMMENDATIONS);
 }
 
-export async function getDetailMatch(query: MatchQuery): Promise<DetailMatchResult | null> {
+export interface DetailMatchOptions {
+  /**
+   * 수치가 없을 때 구간 대표값으로 폴백하지 않고 null을 유지한다.
+   * **담당자 화면 전용** — 남의 매출을 지어내 결정 근거로 제시하지 않기 위해서다.
+   */
+  keepMissingValues?: boolean;
+}
+
+export async function getDetailMatch(
+  query: MatchQuery,
+  opts?: DetailMatchOptions,
+): Promise<DetailMatchResult | null> {
   const data = await loadDetailStats();
-  const baseline = await resolveBaseline(query.industryKey, query.fundType);
+  const baseline = await resolveBaseline(
+    query.industryKey,
+    query.fundType,
+    query.industryGroup,
+  );
   if (!baseline) return null;
 
-  // 숫자를 입력하지 않았으면 밴드 대표값(구간별 실제 중위값)으로 폴백한다.
-  const myAge = resolveAge(query.bizAgeYears, query.bizAgeBand);
-  const mySales = resolveSales(query.salesManwon, query.salesBand);
-  const myAmount = resolveAmount(query.amountManwon, query.amountBand);
+  // 신청자 경로: 숫자 미입력 시 밴드 대표값(구간별 실제 중위값)으로 폴백.
+  // 담당자 경로(keep): 원천에 없는 값은 null로 남긴다.
+  const keep = opts?.keepMissingValues ?? false;
+  const myAge = keep ? query.bizAgeYears : resolveAge(query.bizAgeYears, query.bizAgeBand);
+  const mySales = keep ? query.salesManwon : resolveSales(query.salesManwon, query.salesBand);
+  const myAmount = keep
+    ? query.amountManwon
+    : resolveAmount(query.amountManwon, query.amountBand);
 
   const dimensions: DimensionCompare[] = [
-    compareDimension("bizAge", myAge, query.bizAgeYears == null, baseline.bizAgeYears),
-    compareDimension("sales", mySales, query.salesManwon == null, baseline.salesManwon),
-    compareDimension("amount", myAmount, query.amountManwon == null, baseline.amountManwon),
+    compareDimension("bizAge", myAge, !keep && query.bizAgeYears == null, baseline.bizAgeYears),
+    compareDimension("sales", mySales, !keep && query.salesManwon == null, baseline.salesManwon),
+    compareDimension(
+      "amount",
+      myAmount,
+      !keep && query.amountManwon == null,
+      baseline.amountManwon,
+    ),
   ];
 
   // 자금유형 현황은 업종그룹 단위로만 신뢰할 수 있다(세부업종 단위는 표본 부족).
-  const group = data.industries.find((i) => i.key === query.industryKey)?.group;
+  const resolvedKey =
+    (await resolveIndustryKey(query.industryKey, query.industryGroup)) ?? query.industryKey;
+  const group =
+    data.industries.find((i) => i.key === resolvedKey)?.group ?? query.industryGroup;
   const fundMix = group ? (data.fundMixByGroup[group] ?? []) : [];
 
   return {

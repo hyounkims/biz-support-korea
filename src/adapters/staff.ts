@@ -1,9 +1,15 @@
 /**
- * 담당자 화면용 조회 어댑터 (PROJECT_DESIGN §7.2, 정적 staff-demo.json).
- * L1 구현: 빌드 타임에 추출된 검토대기 30건 JSON을 fetch.
- * 화면은 이 어댑터를 통해서만 담당자 데이터를 얻는다 (직접 fetch 금지).
+ * 담당자 화면용 조회 어댑터 (설계 §7.2).
+ *
+ * 담당자 화면이 다루는 데이터는 **두 가지뿐**이다:
+ *   existing — `client_results.csv`에서 추출한 심사 결과 (담당자검토 건, 정적 JSON)
+ *   new      — 체험 화면에서 접수돼 서버에 저장된 신규 신청 (Supabase)
+ *
+ * 두 출처를 하나의 큐로 합쳐 보여주되 **`source`를 끝까지 유지**한다. 건수를 한 숫자로
+ * 합치면 성격이 다른 두 집합이 섞여 실적처럼 읽히기 때문이다(우측 패널에서 정한 원칙과 동일).
  */
-import type { CaseResult } from "../domain/types";
+import type { CaseResult, ScoringRequest } from "../domain/types";
+import { getApplicationQueue } from "./applications";
 
 const DATA_BASE = "/data";
 let queueCache: CaseResult[] | null = null;
@@ -37,8 +43,70 @@ export const staticStaffAdapter: StaffAdapter = {
   },
 };
 
+/** ---------- 통합 큐 ---------- */
+
+export type QueueSource = "existing" | "new";
+
+export interface QueueItem {
+  source: QueueSource;
+  lookupId: string;
+  /** review = 심사 완료돼 담당자 검토 대기 / pending·done·error = 신규 접수건의 진행 상태 */
+  status: "review" | "pending" | "done" | "error";
+  /** 모델 결과. 신규 접수건이 아직 pending이면 null */
+  result: CaseResult | null;
+  /** 신규 접수건이 제출한 입력값 — 결과가 없을 때 목록을 채우는 유일한 출처 */
+  inputQuery?: ScoringRequest;
+  createdAt?: string;
+  errorMessage?: string | null;
+  /** 상세 화면 경로 — 출처별로 조회 경로가 달라 여기서 결정한다(화면이 분기하지 않게) */
+  detailPath: string;
+}
+
+/** 기준선과의 거리 — 작을수록 담당자 판단이 급하다 */
+function gapOf(c: CaseResult): number {
+  return Math.abs(c.pdPct - c.thresholdPct);
+}
+
 /**
- * 자동처리 비중 (PROJECT_DESIGN §9: client_results 근사 스코어링 기준 89.5%).
- * 검토대기 큐 크기로부터 시연용 일일 집계를 역산하는 데 사용한다.
+ * 두 출처를 합친 검토 큐.
+ * 정렬: 심사 중(pending) → 오류 → 결과 있는 건(기준선 근접순).
+ * 심사 중을 앞에 두는 이유는 담당자가 "지금 들어오는 건"을 먼저 봐야 하기 때문이다.
  */
-export const AUTO_PROCESS_RATE = 0.895;
+export async function getUnifiedQueue(): Promise<QueueItem[]> {
+  const [existing, apps] = await Promise.all([
+    loadQueue(),
+    // 신규 접수 조회가 실패해도 기존 심사 결과는 보여준다 — 한쪽 장애가 화면 전체를 막지 않게.
+    getApplicationQueue().catch(() => []),
+  ]);
+
+  const existingItems: QueueItem[] = existing.map((c) => ({
+    source: "existing",
+    lookupId: c.lookupId,
+    status: "review",
+    result: c,
+    detailPath: `/staff/${c.lookupId}`,
+  }));
+
+  const newItems: QueueItem[] = apps.map((r) => ({
+    source: "new",
+    lookupId: r.lookupId,
+    status: r.status,
+    result: r.result,
+    inputQuery: r.inputQuery,
+    createdAt: r.createdAt,
+    errorMessage: r.errorMessage,
+    detailPath: `/staff/new/${r.lookupId}`,
+  }));
+
+  const rank = (i: QueueItem) =>
+    i.status === "pending" ? 0 : i.status === "error" ? 1 : 2;
+
+  return [...newItems, ...existingItems].sort((a, b) => {
+    const r = rank(a) - rank(b);
+    if (r !== 0) return r;
+    // 같은 등급 안에서는 접수 최신순(신규) / 기준선 근접순(기존)
+    if (a.createdAt && b.createdAt) return b.createdAt.localeCompare(a.createdAt);
+    if (a.result && b.result) return gapOf(a.result) - gapOf(b.result);
+    return 0;
+  });
+}

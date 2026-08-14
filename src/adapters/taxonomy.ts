@@ -82,6 +82,26 @@ export async function getFundTypes(): Promise<string[]> {
   return (await loadDetailStats()).fundTypes.map((f) => f.name);
 }
 
+/**
+ * 원본 5자리 코드를 **실제 존재하는 taxonomy 노드 키**로 바꾼다.
+ *
+ * `client_results`의 업종코드는 1,015종인데 taxonomy 개별 항목은 표본 30건 이상인 270종뿐이다.
+ * 미달 코드는 그룹 rollup(`{group}:__other__`)에 들어가 있으므로, 그 코드로 통계를 조회하면
+ * 아무것도 찾지 못한다(검토 큐 30건 중 7건이 여기 해당).
+ * 담당자 화면이 `CaseResult.industryKey`(원본 코드)를 그대로 넘길 수 있게 여기서 흡수한다.
+ */
+export async function resolveIndustryKey(
+  industryKey: string,
+  groupKey?: string,
+): Promise<string | null> {
+  const data = await loadDetailStats();
+  if (data.industries.some((i) => i.key === industryKey)) return industryKey;
+  const group = groupKey ?? data.industries.find((i) => i.key === industryKey)?.group;
+  if (!group) return null;
+  const rollup = `${group}${data.meta.rollupSuffix}`;
+  return data.industries.some((i) => i.key === rollup) ? rollup : null;
+}
+
 /** rollup(합성) 키인지 — 모델 서버에 표준산업분류 코드로 보낼 수 없는 항목 판별용 */
 export async function isRollupKey(industryKey: string): Promise<boolean> {
   const { meta } = await loadDetailStats();

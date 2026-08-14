@@ -88,6 +88,11 @@ def to_result(r):
     return {
         "lookupId": r["조회번호"], "maskedName": r["신청자명_마스킹"],
         "industryName": display_industry_name(r["업종명"]),
+        # 담당자 화면의 "동종 집단 대비 이 건" 비교에 필요한 값 (설계 §5.2).
+        # 신청자 화면은 쓰지 않는다 — 체험자가 입력한 조건이 아니므로.
+        "industryKey": r["code5"],
+        "bizAgeYears": None if pd.isna(r["업력년"]) else round(float(r["업력년"]), 2),
+        "salesManwon": None if pd.isna(r["평균매출_만원"]) else round(float(r["평균매출_만원"]), 1),
         "region": r["사업장소재지"], "fundType": r["자금유형"], "appliedDate": date_iso,
         "amountManwon": int(round(r["신청금액_원"] / 10000)), "pdPct": float(r["예측부도확률_pct"]),
         "grade": r["위험등급"], "thresholdPct": float(r["허용부실률기준_pct"]), "verdict": r["자동판정"],
@@ -147,13 +152,21 @@ def dim_stat(series):
     차원마다 n이 다르다 — 연매출만 결측 17.9%(3개년 전부 결측 7,629건)."""
     s = series.dropna()
     if len(s) == 0:
-        return {"n": 0, "mean": 0.0, "median": 0.0, "p25": 0.0, "p75": 0.0}
+        return {"n": 0, "mean": 0.0, "median": 0.0, "p25": 0.0, "p75": 0.0,
+                "min": 0.0, "max": 0.0, "p5": 0.0, "p95": 0.0}
     return {
         "n": int(len(s)),
         "mean": round(float(s.mean()), 1),
         "median": round(float(s.median()), 1),
         "p25": round(float(s.quantile(0.25)), 1),
         "p75": round(float(s.quantile(0.75)), 1),
+        # 전례(과거 실행 사례) 범위. 화면의 판정선으로는 p5/p95를 쓰고 min/max는 참고 표기용이다 —
+        # 원본 최소값에 극단 사례가 섞여 있다(업력 0.0년 85건, 연매출 0원 77건, 0 초과 최소 0.2만원).
+        # 그걸 "전례 한계"로 보여주면 "아무 조건이나 실행됐다"는 잘못된 신호가 된다.
+        "min": round(float(s.min()), 1),
+        "max": round(float(s.max()), 1),
+        "p5": round(float(s.quantile(0.05)), 1),
+        "p95": round(float(s.quantile(0.95)), 1),
     }
 
 def make_stat(g, level):

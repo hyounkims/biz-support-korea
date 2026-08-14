@@ -19,8 +19,8 @@ interface NavItem {
 const APPLICANT_ITEMS: NavItem[] = [{ to: "/", label: "체험 시작", end: true }];
 
 const STAFF_ITEMS: NavItem[] = [
+  // 신규 신청 목록은 /staff 통합 큐로 흡수됐다
   { to: "/staff", label: "검토 큐", end: true },
-  { to: "/staff/new", label: "신규 신청 큐" },
   { to: "/staff/stats", label: "모니터링 통계" },
 ];
 

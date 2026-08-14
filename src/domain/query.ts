@@ -8,7 +8,8 @@
  * 왕복 변환이 두 군데 이상에 흩어지면 필드 하나가 조용히 누락된다 —
  * 실제로 `industryKey`가 빠지면 결과 화면에서 비교를 복원할 수 없다.
  */
-import type { MatchQuery, ScoringRequest } from "./types";
+import type { CaseResult, MatchQuery, ScoringRequest } from "./types";
+import { bandOfAge, bandOfAmount, bandOfSales } from "./bands";
 
 /**
  * 비교 입력 → 저장·제출용 요청. null 수치는 필드를 아예 빼서 보낸다.
@@ -51,5 +52,36 @@ export function matchQueryOf(input: ScoringRequest): MatchQuery | null {
     bizAgeYears: input.bizAgeYears ?? null,
     salesManwon: input.salesManwon ?? null,
     amountManwon: input.amountManwon ?? null,
+  };
+}
+
+/**
+ * 심사 결과 1건 → 비교 입력 (담당자 화면).
+ *
+ * 밴드는 실제 수치에서 파생한다(`bands.ts` 재사용) — `CaseResult`에는 밴드가 없기 때문이다.
+ * 연매출이 결측이면 **구간 대표값으로 폴백하지 않고 null을 그대로 둔다**: 담당자 화면에서
+ * 폴백하면 남의 매출을 지어내 결정 근거로 제시하는 셈이다(신청자 화면과 다른 규칙).
+ *
+ * `industryKey`는 원본 5자리 코드라 taxonomy에 없을 수 있다 — 조회 전에
+ * `resolveIndustryKey`(adapters/taxonomy.ts)를 거쳐야 한다. 여기서는 원본을 그대로 담는다.
+ */
+export function matchQueryOfCase(c: CaseResult): MatchQuery | null {
+  if (!c.industryKey || !c.fundType) return null;
+  const age = c.bizAgeYears ?? null;
+  const sales = c.salesManwon ?? null;
+  const amount = c.amountManwon;
+  return {
+    industryGroup: c.industryGroup ?? "",
+    industryKey: c.industryKey,
+    industryName: c.industryName,
+    fundType: c.fundType,
+    // 밴드는 표시·폴백용이라 값이 없으면 첫 밴드를 두되, 수치가 null이면 비교에서 제외되므로
+    // 이 밴드가 비교 결과에 영향을 주지 않는다.
+    bizAgeBand: age != null ? bandOfAge(age) : "lt1",
+    salesBand: sales != null ? bandOfSales(sales) : "lt15k",
+    amountBand: bandOfAmount(amount),
+    bizAgeYears: age,
+    salesManwon: sales,
+    amountManwon: amount,
   };
 }

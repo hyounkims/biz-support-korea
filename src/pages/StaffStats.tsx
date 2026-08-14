@@ -1,7 +1,11 @@
 /**
  * 모니터링 통계 (PROJECT_DESIGN §7.2-6, 정적 집계).
- * 자동처리 비중 추이(라인) / 판정 분포 / 등급 분포 / 등급별 예측PD-실측부실률 calibration.
- * 발표평가에서 성능목표(자동처리 70%+, calibration 정합)를 시각적으로 증명한다.
+ * 판정 명확 비율 추이(라인) / 판정 분포 / 등급 분포 / 등급별 예측PD-실측부실률 calibration.
+ * 발표평가에서 성능목표(70%+, calibration 정합)를 시각적으로 증명한다.
+ *
+ * "자동처리"라는 표현은 쓰지 않는다 — 모형이 승인·거절로 명확히 분리한 비중일 뿐이고
+ * 최종 결정은 담당자가 한다(constants.ts VERDICT_STYLE 주석과 같은 이유). 계산식과 70% 목표는
+ * 그대로라 발표 자료의 숫자와 어긋나지 않는다.
  * 데이터는 stats 어댑터(stats.json)를 통해서만 접근한다.
  */
 import { useEffect, useState } from "react";
@@ -20,7 +24,7 @@ export default function StaffStats() {
     if (!s) return;
     const lines: string[] = ["구분,항목,값"];
     lines.push(`요약,총 심사건수,${s.total}`);
-    lines.push(`요약,자동처리 비율(%),${s.autoProcessRate}`);
+    lines.push(`요약,판정 명확 비율(%),${s.autoProcessRate}`);
     s.verdictDist.forEach((v) => lines.push(`판정분포,${v.verdict},${v.count}(${v.pct}%)`));
     s.gradeDist.forEach((g) => lines.push(`등급분포,${g.grade},${g.count}`));
     s.calibration.forEach((c) =>
@@ -44,7 +48,7 @@ export default function StaffStats() {
         <div>
           <h1 className="text-xl font-bold text-slate-900">모니터링 통계</h1>
           <p className="text-xs text-slate-400">
-            심사 결과 전수 집계 (시연용 정적 데이터)
+            심사 결과 전수 집계 · client_results 42,655건 실측
           </p>
         </div>
       </header>
@@ -57,7 +61,7 @@ export default function StaffStats() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Kpi label="총 심사건수" value={s.total.toLocaleString()} />
             <Kpi
-              label="자동처리 비율"
+              label="판정 명확 비율"
               value={`${s.autoProcessRate}%`}
               sub="목표 70% 이상"
               tone={s.autoProcessRate >= 70 ? "good" : "bad"}
@@ -73,7 +77,7 @@ export default function StaffStats() {
           </div>
 
           {/* 자동처리 비중 추이 */}
-          <Card title="자동처리 비중 추이 (월별)">
+          <Card title="판정 명확 비율 추이 (월별)">
             <TrendChart trend={s.trend} />
           </Card>
 

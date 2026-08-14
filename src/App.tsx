@@ -1,4 +1,4 @@
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import Landing from "./pages/Landing";
 import Preview from "./pages/Preview";
@@ -6,7 +6,6 @@ import Result from "./pages/Result";
 import StaffHome from "./pages/StaffHome";
 import StaffDetail from "./pages/StaffDetail";
 import StaffStats from "./pages/StaffStats";
-import StaffNewApplications from "./pages/StaffNewApplications";
 import StaffNewApplicationDetail from "./pages/StaffNewApplicationDetail";
 
 export default function App() {
@@ -21,7 +20,8 @@ export default function App() {
           <Route path="/result/:lookupId" element={<Result />} />
           <Route path="/staff" element={<StaffHome />} />
           <Route path="/staff/stats" element={<StaffStats />} />
-          <Route path="/staff/new" element={<StaffNewApplications />} />
+          {/* 신규 신청 목록은 통합 검토 큐(/staff)로 흡수됐다 — 상세만 남는다 */}
+          <Route path="/staff/new" element={<Navigate to="/staff" replace />} />
           <Route path="/staff/new/:lookupId" element={<StaffNewApplicationDetail />} />
           <Route path="/staff/:lookupId" element={<StaffDetail />} />
         </Routes>

@@ -41,6 +41,17 @@ export interface CaseResult {
 
   /** 업종그룹 키(food/retail/...) — 업종 분포 비교(§DistributionChart)에 사용. 없을 수 있음 */
   industryGroup?: string;
+
+  /**
+   * ---- 담당자 화면의 "동종 집단 대비 이 건" 비교용 (설계 §5.2) ----
+   * 신청자 화면은 쓰지 않는다(체험자가 입력한 조건이 아니므로).
+   * `industryKey`는 **원본 5자리 표준산업분류 코드**다 — taxonomy 개별 항목이 아닐 수 있으므로
+   * 조회 전에 `resolveIndustryKey`로 실제 존재하는 노드(코드 또는 그룹 rollup)로 바꿔야 한다.
+   * 옛 배포본 JSON에는 없을 수 있어 optional이다.
+   */
+  industryKey?: string;
+  bizAgeYears?: number | null;
+  salesManwon?: number | null;
 }
 
 /** 대표 사례 카드 (체험 시작 화면) */
@@ -102,6 +113,16 @@ export interface DimensionStat {
   median: number;
   p25: number;
   p75: number;
+  /**
+   * 전례(과거 실행 사례) 범위.
+   * 화면의 판정선은 **p5/p95**를 쓴다 — `min`/`max`에는 극단 사례가 섞여 있어
+   * (업력 0.0년 85건, 연매출 0원 77건) 그걸 "전례 한계"로 보여주면
+   * "아무 조건이나 실행됐다"는 잘못된 신호가 된다. min/max는 참고 표기용.
+   */
+  min: number;
+  max: number;
+  p5: number;
+  p95: number;
 }
 
 /** 세부업종(×자금유형) 집단의 실제 스펙 통계 */
@@ -121,7 +142,12 @@ export type DimensionKey = "bizAge" | "sales" | "amount";
 export interface DimensionCompare {
   dimension: DimensionKey;
   label: string;
-  myValue: number;
+  /**
+   * 비교 대상 값. **null이면 "원천에 정보 없음"** — 담당자 화면에서 매출 결측 건이 그렇다.
+   * 신청자 화면은 구간 대표값으로 폴백하므로 항상 값이 있지만, 담당자 화면에서 폴백하면
+   * 남의 매출을 지어내 결정 근거로 제시하는 셈이라 null을 그대로 전달한다.
+   */
+  myValue: number | null;
   /** 숫자 입력 없이 밴드 대표값으로 폴백된 값인지 — 화면에 "대략" 표시용 */
   isFallback: boolean;
   stat: DimensionStat;
@@ -131,6 +157,13 @@ export interface DimensionCompare {
   verdict: "above" | "near" | "below";
   /** 불리한 방향의 격차(%). 유리하거나 near면 0 — 추천 정렬 키 */
   shortfallPct: number;
+  /**
+   * 전례 한계 — 과거 실행 사례에서 이 차원이 가장 불리했던 수준(불리한 방향의 5% 분위).
+   * 업력·연매출은 낮을수록 불리해 p5, 희망금액은 많을수록 불리해 p95를 쓴다.
+   */
+  precedentLimit: number;
+  /** 전례 범위 안에 있는가. myValue가 null이면 판정 불가라 null */
+  withinPrecedent: boolean | null;
 }
 
 /** 개선 추천 1건. 업력 부족은 "안정성 입증 서류"(documents)로 흡수된다 */

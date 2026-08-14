@@ -11,7 +11,11 @@ import { VERDICT_STYLE } from "../domain/constants";
 import ReasonBars from "../components/ReasonBars";
 import RiskSpectrum from "../components/RiskSpectrum";
 import VerdictBadge from "../components/VerdictBadge";
+import BaselineComparison from "../components/BaselineComparison";
 import { surnameOnly } from "../lib/mask";
+import { matchQueryOfCase } from "../domain/query";
+import { getDetailMatch } from "../adapters/detailStats";
+import type { DetailMatchResult } from "../domain/types";
 
 export default function StaffDetail() {
   const { lookupId } = useParams<{ lookupId: string }>();
@@ -20,6 +24,7 @@ export default function StaffDetail() {
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
   const [action, setAction] = useState<string | null>(null);
+  const [match, setMatch] = useState<DetailMatchResult | null>(null);
 
   useEffect(() => {
     if (!lookupId) return;
@@ -27,6 +32,10 @@ export default function StaffDetail() {
       setC(r);
       setNotice(r?.noticeText ?? "");
       setLoading(false);
+      // 과거 실행 사례 대비 이 건의 위치 — 담당자 판단 근거.
+      // keepMissingValues: 원천에 없는 값(연매출 결측 33%)을 구간 대표값으로 채우지 않는다.
+      const q = r ? matchQueryOfCase(r) : null;
+      if (q) getDetailMatch(q, { keepMissingValues: true }).then(setMatch);
     });
   }, [lookupId]);
 
@@ -111,6 +120,9 @@ export default function StaffDetail() {
           <ReasonBars reasons={c.reasons} bidirectional />
         </section>
       </div>
+
+      {/* 과거 실행 사례 대비 이 건 — 모형이 본 것(위) 다음에 사실 데이터가 온다 */}
+      {match && <BaselineComparison match={match} variant="staff" />}
 
       {/* 안내문 카드 */}
       <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">

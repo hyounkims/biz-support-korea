@@ -34,22 +34,26 @@
 src/
 ├─ domain/
 │  ├─ types.ts        # 도메인 계약 (설계 §5.3)
+│  ├─ query.ts        # MatchQuery ↔ ScoringRequest / CaseResult 변환
+│  ├─ pipeline.ts     # 심사 6단계 + 모형 요인 8개 (우측 패널)
 │  ├─ constants.ts    # 밴드 라벨, 판정/등급 색상 토큰
 │  └─ bands.ts        # 숫자 ↔ 밴드 변환 단일 정의처 (설계 §5.4-(3))
 ├─ adapters/          # 컴포넌트는 이 계층만 호출한다 (직접 fetch 금지)
 │  ├─ lookup.ts       #   대표 사례 6건 (cases.json)
 │  ├─ taxonomy.ts     #   업종 드롭다운 소스 (detail-stats.json)
-│  ├─ detailStats.ts  #   유사조건 통계 비교 + 개선 추천
+│  ├─ detailStats.ts  #   유사조건 통계 비교 + 추천 + 전례 한계 판정
 │  ├─ industryStats.ts#   업종 PD 분포 (industry-stats.json)
 │  ├─ stats.ts        #   모니터링 집계 (stats.json)
-│  ├─ staff.ts        #   담당자 검토 큐 (staff-demo.json)
+│  ├─ staff.ts        #   담당자 통합 큐 (staff-demo.json + Supabase)
 │  ├─ applications.ts #   신규 신청 접수·폴링 (Supabase)
 │  ├─ resolve.ts      #   정적 + 동적 병합 조회 (설계 §4.5)
 │  ├─ state.ts        #   이의제기 — 아직 스텁(안내 문구만)
 │  └─ supabaseClient.ts
-├─ components/        # RiskSpectrum / ReasonBars / DistributionChart /
-│                     # BaselineComparison / ExperienceBadge / ModeToggle / StaffTabs
-└─ pages/             # Landing / Result / Staff* 5장
+├─ components/        # AppShell(3단 셸) / SideNav / ApplicantProgressPanel /
+│                     # StaffContextPanel / BaselineComparison / VerdictBadge /
+│                     # RiskSpectrum / ReasonBars / DistributionChart /
+│                     # ConfirmScoringModal / ExperienceBadge
+└─ pages/             # Landing / Preview / Result / Staff* 4장
 api/                  # Vercel 서버리스 함수
 ├─ score.ts           #   브라우저 → FastAPI 제출 프록시 (콜백 URL 동봉)
 ├─ score-callback.ts  #   FastAPI → new_applications done/error 갱신 (service_role)
@@ -66,14 +70,15 @@ supabase/migrations/  # 0001~0005
 ## 화면
 
 **신청자용**
-- `/` 체험 시작 — 대표 사례 6건 + 조건 입력 폼(제출 버튼 1개)
-- `/result/:lookupId` 결과 — 업종 평균 대비 내 조건 비교·추천(즉시) + 서버 심사 결과(폴링 후)
+- `/` 체험 시작 — 대표 사례 6건 + 조건 입력 폼
+- `/preview` **가상 결과** — 업종 평균 대비 비교·추천. 심사·저장 없음
+- `/result/:lookupId` 결과 — 비교(즉시) + 서버 심사 결과(폴링, 대기 순번 표시)
 
 **담당자용** (인증 없음, 모드 전환 스위치)
-- `/staff` 운영 홈 — 지표 카드 / 자동처리 비율 / 검토 대기 큐
-- `/staff/:lookupId` 건 상세 — 기여도 / 안내문 수정 / 확정 버튼(시연)
+- `/staff` 운영 홈 — 실측 집계 / 판정 명확 비율 / **통합 검토 큐**(기존 심사 + 체험 접수)
+- `/staff/:lookupId` 건 상세 — 기여도 / **과거 실행 사례 대비 이 건** / 안내문 / 확정 버튼
 - `/staff/stats` 모니터링 통계 — 판정·등급 분포, calibration, 월별 추이
-- `/staff/new` 신규 신청 큐 / `/staff/new/:lookupId` 신규 신청 상세
+- `/staff/new/:lookupId` 체험 접수건 상세 (목록은 `/staff`로 통합)
 
 ## 실행
 
@@ -136,6 +141,9 @@ python -m pip install pandas numpy
 ## 코딩 시 지킬 것
 
 - 컴포넌트가 `public/data/*.json`을 직접 fetch하지 않는다 — 항상 어댑터를 통해서
+- **화면에 표시할 수치를 역산·폴백으로 만들어내지 않는다.** 근거가 없으면 "정보 없음"으로 둔다
+  (담당자 홈의 가짜 지표 사고 — 설계 §9.3 ⑥)
+- **모델 결과가 없다는 이유로 사용자가 제출한 입력값을 가리지 않는다** (설계 §9.3 ⑦)
 - **업종·분류 리스트를 코드에 하드코딩하지 않는다** — 데이터에서 생성한다.
   손으로 적은 업종명 25개가 전체의 39.2%만 덮은 사고가 있었다(설계 §9.2)
 - `localStorage` 등 브라우저 저장소 사용 금지 — 상태는 어댑터를 통해서만

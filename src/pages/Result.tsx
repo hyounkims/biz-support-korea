@@ -320,6 +320,8 @@ function ScoringStatusBanner({
       ? Math.floor((Date.now() - new Date(pendingSince).getTime()) / 60_000)
       : null;
 
+  const stalled = elapsedMin != null && elapsedMin >= SLOW_WAIT_MINUTES;
+
   if (pending) {
     return (
       <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-600">
@@ -327,12 +329,11 @@ function ScoringStatusBanner({
           <div className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
           <span className="font-semibold text-slate-700">심사 중</span>
           {/* 대기 순번 — 서버가 자기 큐 순번을 주기 시작하면 그 값으로 교체된다 */}
-          {queuePosition != null && (
-            <>
-              <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700 tabular-nums">
-                대기 {queuePosition}번째
-              </span>
-            </>
+          {/* 정체된 건은 순번이 접수 시점 값이라 현재 상태를 말해주지 않는다 → 감춘다 */}
+          {queuePosition != null && !stalled && (
+            <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700 tabular-nums">
+              대기 {queuePosition}번째
+            </span>
           )}
           {/*
             "예상 N분"처럼 완료 시점을 약속하지 않는다 — 모형 서버 처리량을 알 수 없고,
@@ -350,7 +351,7 @@ function ScoringStatusBanner({
           표시되며, 창을 닫아도 조회번호로 다시 확인할 수 있습니다. 그동안 아래 비교 결과를
           먼저 확인해 보세요.
         </p>
-        {elapsedMin != null && elapsedMin >= SLOW_WAIT_MINUTES && (
+        {stalled && (
           <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-700">
             평소보다 오래 걸리고 있습니다. 모형 서버가 응답하지 못하는 상태일 수 있습니다 —
             조회번호를 저장해 두시면 나중에 결과를 확인하실 수 있습니다.
