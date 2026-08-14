@@ -44,7 +44,7 @@ src/
 │  ├─ detailStats.ts  #   유사조건 통계 비교 + 추천 + 전례 한계 판정
 │  ├─ industryStats.ts#   업종 PD 분포 (industry-stats.json)
 │  ├─ stats.ts        #   모니터링 집계 (stats.json)
-│  ├─ staff.ts        #   담당자 통합 큐 (staff-demo.json + Supabase)
+│  ├─ staff.ts        #   검토 리스트 (접수 건만 — 과거 사례는 비교군)
 │  ├─ applications.ts #   신규 신청 접수·폴링 (Supabase)
 │  ├─ resolve.ts      #   정적 + 동적 병합 조회 (설계 §4.5)
 │  ├─ state.ts        #   이의제기 — 아직 스텁(안내 문구만)
@@ -58,9 +58,9 @@ api/                  # Vercel 서버리스 함수
 ├─ score.ts           #   브라우저 → FastAPI 제출 프록시 (콜백 URL 동봉)
 ├─ score-callback.ts  #   FastAPI → new_applications done/error 갱신 (service_role)
 └─ health.ts          #   Supabase keep-alive (7일 Cron)
-public/data/          # extract.py 산출물 5종
+public/data/          # extract.py 산출물 4종
 scripts/extract.py    # CSV → 정적 JSON (로컬 수동 실행)
-supabase/migrations/  # 0001~0005
+supabase/migrations/  # 0001~0006 (0006 = 담당자 결정)
 ```
 
 **왜 서버리스 함수가 있나** — 모델 계산이 1분 이상 걸려 동기 응답이 불가능하다. 콜백으로
@@ -75,10 +75,10 @@ supabase/migrations/  # 0001~0005
 - `/result/:lookupId` 결과 — 비교(즉시) + 서버 심사 결과(폴링, 대기 순번 표시)
 
 **담당자용** (인증 없음, 모드 전환 스위치)
-- `/staff` 운영 홈 — 실측 집계 / 판정 명확 비율 / **통합 검토 큐**(기존 심사 + 체험 접수)
-- `/staff/:lookupId` 건 상세 — 기여도 / **과거 실행 사례 대비 이 건** / 안내문 / 확정 버튼
+- `/staff` 운영 홈 — **검토 리스트**(서버 접수 건만) + 비교 기준(과거 누적 집계)
+- `/staff/new/:lookupId` 건 상세 — 신청자 입력 / 모형 결과 / **과거 사례 대비 비교** /
+  **담당자 결정**(승인·거절·보류 저장)
 - `/staff/stats` 모니터링 통계 — 판정·등급 분포, calibration, 월별 추이
-- `/staff/new/:lookupId` 체험 접수건 상세 (목록은 `/staff`로 통합)
 
 ## 실행
 
@@ -113,7 +113,7 @@ Vercel에는 추가로 `MODEL_API_URL`, `MODEL_API_KEY`, `SUPABASE_SERVICE_ROLE_
 # 1) 새 CSV를 final_package/data/ 에 교체
 #    client_results.csv + loan_raw.csv 둘 다 필요 (extract.py가 둘 다 읽음)
 
-# 2) 정적 JSON 5종 재생성
+# 2) 정적 JSON 4종 재생성
 npm run extract
 #    → taxonomy Σn == 전체 행수 assert 통과를 반드시 확인할 것
 
@@ -152,6 +152,7 @@ python -m pip install pandas numpy
 
 ## 남은 일
 
-1. **모델 서버 연동** — `MODEL_API_URL` 미설정. 설계 §6의 미해결 확인 항목 2건 합의 선행
-2. 이의제기(`appeals`) 실제 접수 — `state.ts`가 아직 스텁
-3. 담당자 확정/보류 버튼 영속화 — 현재 로컬 state
+1. **마이그레이션 0006 적용** — `supabase/migrations/0006_staff_decision.sql`.
+   적용 전에는 담당자 결정 저장이 안내 문구만 띄운다 (`npx supabase db push`)
+2. **모델 서버 연동** — `MODEL_API_URL` 미설정. 설계 §6의 미해결 확인 항목 2건 합의 선행
+3. 이의제기(`appeals`) 실제 접수 — `state.ts`가 아직 스텁
