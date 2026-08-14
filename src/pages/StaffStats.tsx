@@ -8,7 +8,7 @@
  * 성능 근거는 두 가지다:
  *   ① 모형 위험구간별 실제 부실률의 차이 (판별력)
  *   ② 등급별 예측 PD vs 실측 부실률 일치도 (calibration)
- * 담당자 검토 없이 갈리는 비중(policyCutRate)은 **정책 변수**라 성능 자리에 두지 않는다 —
+ * 검토 구간 밖 비중(policyCutRate)은 **정책 변수**라 성능 자리에 두지 않는다 —
  * serving_table2.py:129-130이 목표 비중을 재현하도록 컷을 잡으므로 항상 같은 값이 나온다
  * (설계 §9.3 ⑩).
  *
@@ -35,7 +35,7 @@ export default function StaffStats() {
     lines.push(
       `요약,위험도 높음 구간의 부실 포함률(%),${s.riskCapture.defaultSharePct} (상위 ${s.riskCapture.topBandPct}%)`,
     );
-    lines.push(`요약,정책 변수 - 검토 없이 갈리는 비중(%),${s.policyCutRate}`);
+    lines.push(`요약,정책 변수 - 검토 구간 밖 비중(%),${s.policyCutRate}`);
     s.riskBands.forEach((b) =>
       lines.push(
         `위험구간별 실제 부실률,${RISK_BAND_STYLE[b.verdict].label},${b.count}건(${b.pct}%) 부실률 ${b.defaultPct}%`,
@@ -167,7 +167,7 @@ export default function StaffStats() {
           {/* 정책 변수 — 성능 지표가 아니므로 KPI에서 내려 별도로 표기한다 */}
           <Card title="운영 정책 변수">
             <p className="text-sm tabular-nums text-slate-700">
-              담당자 검토 없이 판정이 갈리는 비중{" "}
+              모형 컷 기준으로 담당자 검토 구간 밖에 놓이는 비중{" "}
               <strong>{s.policyCutRate}%</strong>
               <span className="ml-1 text-xs font-normal text-slate-400">(참고 목표 70% 이상)</span>
             </p>

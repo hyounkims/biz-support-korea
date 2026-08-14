@@ -380,7 +380,7 @@ export default function StaffHome() {
           분위수로 컷을 잡으므로 항상 같은 값이 나온다 — 성능 지표가 아니다(설계 §9.3 ⑩).
         */}
         <p className="mt-4 border-t border-slate-200 pt-3 text-xs leading-relaxed tabular-nums text-slate-500">
-          담당자 검토 없이 판정이 갈리는 비중 {stats?.policyCutRate.toFixed(1)}%{" "}
+          모형 컷 기준으로 담당자 검토 구간 밖에 놓이는 비중 {stats?.policyCutRate.toFixed(1)}%{" "}
           <span className="text-slate-400">
             — 허용 기준선을 어디에 두느냐로 정해지는 <strong>운영 정책 변수</strong>이며 모형
             성능 지표가 아닙니다. 성능 근거는 위의 부실률 판별력과 등급별 예측·실측 일치도
