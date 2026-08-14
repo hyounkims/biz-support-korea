@@ -20,7 +20,7 @@ const APPLICANT_ITEMS: NavItem[] = [{ to: "/", label: "체험 시작", end: true
 
 const STAFF_ITEMS: NavItem[] = [
   // 신규 신청 목록은 /staff 통합 큐로 흡수됐다
-  { to: "/staff", label: "검토 큐", end: true },
+  { to: "/staff", label: "검토 리스트", end: true },
   { to: "/staff/stats", label: "모니터링 통계" },
 ];
 

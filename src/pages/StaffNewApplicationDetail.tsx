@@ -10,9 +10,12 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
+  DECISION_LABEL,
   getApplicationRow,
   getQueuePosition,
+  saveDecision,
   type ApplicationRow,
+  type StaffDecision,
 } from "../adapters/applications";
 import { VERDICT_STYLE } from "../domain/constants";
 import { ageBandLabel, amountBandLabel, salesBandLabel } from "../domain/bands";
@@ -46,8 +49,9 @@ export default function StaffNewApplicationDetail() {
   const [row, setRow] = useState<ApplicationRow | null>(null);
   const [loading, setLoading] = useState(true);
   const [notice, setNotice] = useState("");
-  const [action, setAction] = useState<string | null>(null);
   const [match, setMatch] = useState<DetailMatchResult | null>(null);
+  const [saving, setSaving] = useState<StaffDecision | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!lookupId) return;
@@ -61,8 +65,10 @@ export default function StaffNewApplicationDetail() {
       setNotice(r?.result?.noticeText ?? "");
       setLoading(false);
       // 신청자 입력값으로 과거 사례 대비 위치를 계산한다 — 심사 결과가 없어도 가능하다.
+      // 수치를 안 넣고 구간만 골랐으면 구간 대표값으로 비교한다 — **신청자 본인이 고른 구간**이라
+      // 대표값을 쓰는 것이 정당하다(화면에 "구간 대표값으로 비교"로 표기된다).
       const q = r?.inputQuery ? matchQueryOf(r.inputQuery) : null;
-      if (q) getDetailMatch(q, { keepMissingValues: true }).then(setMatch);
+      if (q) getDetailMatch(q).then(setMatch);
       if (r?.status === "pending") {
         timer = setTimeout(poll, 3000);
       }
@@ -75,13 +81,27 @@ export default function StaffNewApplicationDetail() {
     };
   }, [lookupId]);
 
+  /**
+   * 담당자 결정 저장. 저장이 성공하면 로컬 행도 즉시 갱신해 화면이 바로 바뀌게 한다
+   * (다시 조회하지 않아도 되고, 실패 시에는 아무것도 바꾸지 않아 상태가 어긋나지 않는다).
+   */
+  async function handleDecide(decision: StaffDecision) {
+    if (!row) return;
+    setSaving(decision);
+    setSaveError(null);
+    const res = await saveDecision(row.lookupId, decision);
+    setSaving(null);
+    if (res.ok) setRow({ ...row, decision });
+    else setSaveError(res.message ?? "결정 저장에 실패했습니다.");
+  }
+
   if (loading) return <Center>불러오는 중…</Center>;
   if (!row)
     return (
       <Center>
         건을 찾을 수 없습니다.{" "}
-        <button onClick={() => navigate("/staff/new")} className="underline">
-          큐로 돌아가기
+        <button onClick={() => navigate("/staff")} className="underline">
+          리스트로 돌아가기
         </button>
       </Center>
     );
@@ -99,15 +119,27 @@ export default function StaffNewApplicationDetail() {
       {/* 상단바 */}
       <header className="mb-4 flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4">
         <button
-          onClick={() => navigate("/staff/new")}
+          onClick={() => navigate("/staff")}
           className="text-sm text-slate-400 hover:text-slate-600"
         >
-          ← 신규 신청 큐
+          ← 검토 리스트
         </button>
         <h1 className="ml-1 text-lg font-bold text-slate-900">신규 신청 상세</h1>
         <span className="font-mono text-xs text-slate-400">{row.lookupId}</span>
         <span className="ml-auto">
-          {c ? (
+          {row.decision ? (
+            <span
+              className={`rounded-full px-3 py-1 text-sm font-bold ${
+                row.decision === "approved"
+                  ? "bg-emerald-100 text-emerald-700"
+                  : row.decision === "rejected"
+                    ? "bg-rose-100 text-rose-700"
+                    : "bg-slate-200 text-slate-700"
+              }`}
+            >
+              {DECISION_LABEL[row.decision]}
+            </span>
+          ) : c ? (
             <VerdictBadge verdict={c.verdict} showHint />
           ) : (
             <span
@@ -243,38 +275,53 @@ export default function StaffNewApplicationDetail() {
       </>
       )}
 
-      {/* 하단 액션 버튼줄 */}
-      <section className="mt-4 flex flex-wrap items-center gap-2">
-        <GhostBtn onClick={() => setAction("원자료 조회")}>원자료 조회</GhostBtn>
-        <GhostBtn onClick={() => window.print()}>결과 설명서</GhostBtn>
-        <div className="ml-auto flex flex-wrap gap-2">
-          <ActionBtn className="bg-slate-500 hover:bg-slate-600" onClick={() => setAction("보류")}>
-            보류
-          </ActionBtn>
-          {/* 모델 결과가 오기 전에는 확정 판단을 할 수 없으므로 비활성 */}
-          <ActionBtn
-            className="bg-rose-600 hover:bg-rose-700"
-            disabled={!c}
-            onClick={() => setAction("거절 확정")}
-          >
-            거절 확정
-          </ActionBtn>
-          <ActionBtn
-            className="bg-emerald-600 hover:bg-emerald-700"
-            disabled={!c}
-            onClick={() => setAction("승인 확정")}
-          >
-            승인 확정
-          </ActionBtn>
-        </div>
-      </section>
+      {/* 담당자 결정 */}
+      <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+        <h2 className="text-sm font-semibold text-slate-800">담당자 결정</h2>
+        {row.decision ? (
+          <p className="mt-2 text-sm text-slate-700">
+            이 건은 <strong>{DECISION_LABEL[row.decision]}</strong>으로 결정되어 있습니다.
+            아래에서 다시 바꿀 수 있습니다.
+          </p>
+        ) : (
+          <p className="mt-1 text-xs leading-relaxed text-slate-500">
+            모형 판정과 위의 과거 사례 비교를 참고해 직접 결정합니다.
+            {!c && " 모형 결과가 아직 없어도 신청자 입력값과 비교군으로 판단할 수 있습니다."}
+          </p>
+        )}
 
-      {action && (
-        <div className="mt-3 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
-          [체험판] "{action}" 처리는 아직 상태 테이블(decisions)에 반영되지 않습니다.
-          현재 화면에서는 동작 흐름만 시연합니다.
+        {saveError && (
+          <p className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+            {saveError}
+          </p>
+        )}
+
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <GhostBtn onClick={() => window.print()}>결과 설명서</GhostBtn>
+          <div className="ml-auto flex flex-wrap gap-2">
+            {(
+              [
+                ["held", "bg-slate-500 hover:bg-slate-600"],
+                ["rejected", "bg-rose-600 hover:bg-rose-700"],
+                ["approved", "bg-emerald-600 hover:bg-emerald-700"],
+              ] as [StaffDecision, string][]
+            ).map(([d, cls]) => (
+              <ActionBtn
+                key={d}
+                className={cls}
+                disabled={saving != null || row.decision === d}
+                onClick={() => handleDecide(d)}
+              >
+                {saving === d ? "저장 중…" : DECISION_LABEL[d]}
+              </ActionBtn>
+            ))}
+          </div>
         </div>
-      )}
+        <p className="mt-2 text-xs text-slate-400">
+          결정은 서버에 저장되어 검토 리스트에 반영됩니다. 결정 사유나 변경 이력은 남기지
+          않습니다(상태만 저장).
+        </p>
+      </section>
     </div>
   );
 }

@@ -246,18 +246,7 @@ function buildRecommendations(
     .slice(0, MAX_RECOMMENDATIONS);
 }
 
-export interface DetailMatchOptions {
-  /**
-   * 수치가 없을 때 구간 대표값으로 폴백하지 않고 null을 유지한다.
-   * **담당자 화면 전용** — 남의 매출을 지어내 결정 근거로 제시하지 않기 위해서다.
-   */
-  keepMissingValues?: boolean;
-}
-
-export async function getDetailMatch(
-  query: MatchQuery,
-  opts?: DetailMatchOptions,
-): Promise<DetailMatchResult | null> {
+export async function getDetailMatch(query: MatchQuery): Promise<DetailMatchResult | null> {
   const data = await loadDetailStats();
   const baseline = await resolveBaseline(
     query.industryKey,
@@ -266,24 +255,17 @@ export async function getDetailMatch(
   );
   if (!baseline) return null;
 
-  // 신청자 경로: 숫자 미입력 시 밴드 대표값(구간별 실제 중위값)으로 폴백.
-  // 담당자 경로(keep): 원천에 없는 값은 null로 남긴다.
-  const keep = opts?.keepMissingValues ?? false;
-  const myAge = keep ? query.bizAgeYears : resolveAge(query.bizAgeYears, query.bizAgeBand);
-  const mySales = keep ? query.salesManwon : resolveSales(query.salesManwon, query.salesBand);
-  const myAmount = keep
-    ? query.amountManwon
-    : resolveAmount(query.amountManwon, query.amountBand);
+  // 숫자를 입력하지 않았으면 밴드 대표값(구간별 실제 중위값)으로 폴백한다.
+  // 신청자용·담당자용 모두 비교 대상은 **신청자가 제출한 조건**이므로 같은 규칙을 쓴다 —
+  // 본인이 고른 구간의 대표값이라 지어낸 값이 아니고, 화면에 폴백임이 표기된다.
+  const myAge = resolveAge(query.bizAgeYears, query.bizAgeBand);
+  const mySales = resolveSales(query.salesManwon, query.salesBand);
+  const myAmount = resolveAmount(query.amountManwon, query.amountBand);
 
   const dimensions: DimensionCompare[] = [
-    compareDimension("bizAge", myAge, !keep && query.bizAgeYears == null, baseline.bizAgeYears),
-    compareDimension("sales", mySales, !keep && query.salesManwon == null, baseline.salesManwon),
-    compareDimension(
-      "amount",
-      myAmount,
-      !keep && query.amountManwon == null,
-      baseline.amountManwon,
-    ),
+    compareDimension("bizAge", myAge, query.bizAgeYears == null, baseline.bizAgeYears),
+    compareDimension("sales", mySales, query.salesManwon == null, baseline.salesManwon),
+    compareDimension("amount", myAmount, query.amountManwon == null, baseline.amountManwon),
   ];
 
   // 자금유형 현황은 업종그룹 단위로만 신뢰할 수 있다(세부업종 단위는 표본 부족).

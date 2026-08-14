@@ -4,7 +4,6 @@ import Landing from "./pages/Landing";
 import Preview from "./pages/Preview";
 import Result from "./pages/Result";
 import StaffHome from "./pages/StaffHome";
-import StaffDetail from "./pages/StaffDetail";
 import StaffStats from "./pages/StaffStats";
 import StaffNewApplicationDetail from "./pages/StaffNewApplicationDetail";
 
@@ -20,10 +19,10 @@ export default function App() {
           <Route path="/result/:lookupId" element={<Result />} />
           <Route path="/staff" element={<StaffHome />} />
           <Route path="/staff/stats" element={<StaffStats />} />
-          {/* 신규 신청 목록은 통합 검토 큐(/staff)로 흡수됐다 — 상세만 남는다 */}
+          {/* 신규 신청 목록은 검토 리스트(/staff)로 흡수됐다 — 상세만 남는다 */}
           <Route path="/staff/new" element={<Navigate to="/staff" replace />} />
+          {/* 기존 심사 상세(/staff/:id)는 폐기 — 과거 사례는 리스트가 아니라 비교군이다 */}
           <Route path="/staff/new/:lookupId" element={<StaffNewApplicationDetail />} />
-          <Route path="/staff/:lookupId" element={<StaffDetail />} />
         </Routes>
       </AppShell>
     </BrowserRouter>

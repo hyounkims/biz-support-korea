@@ -20,6 +20,15 @@ import { supabase } from "./supabaseClient";
 
 export type ApplicationStatus = "pending" | "done" | "error";
 
+/** 담당자 결정 — 상태만 저장한다(사유·이력 없음, 마이그레이션 0006) */
+export type StaffDecision = "approved" | "rejected" | "held";
+
+export const DECISION_LABEL: Record<StaffDecision, string> = {
+  approved: "승인 확정",
+  rejected: "거절 확정",
+  held: "보류",
+};
+
 export interface ApplicationRow {
   lookupId: string;
   status: ApplicationStatus;
@@ -27,6 +36,35 @@ export interface ApplicationRow {
   errorMessage: string | null;
   inputQuery: ScoringRequest;
   createdAt: string;
+  /** null이면 담당자가 아직 결정하지 않았다 */
+  decision: StaffDecision | null;
+}
+
+/**
+ * 조회는 `select("*")`를 쓴다.
+ *
+ * 컬럼을 나열하면 `decision`(마이그레이션 0006)이 아직 적용되지 않은 DB에서 PostgREST가
+ * 오류를 내고 **목록 전체가 실패**한다. 마이그레이션은 배포와 별도로 적용되므로 그 사이가
+ * 존재한다. `*`는 컬럼 유무와 무관하게 성공하고, 없으면 `decision`이 undefined로 와
+ * `toRow`가 null로 정규화한다 — 폴백 분기가 필요 없다.
+ * 이 테이블에는 숨길 컬럼이 없어 `*`로 가져와도 문제되지 않는다.
+ */
+
+/** PostgREST가 "그런 컬럼 없음"으로 답했는지 — 결정 저장 실패 안내에 쓴다 */
+function isMissingDecisionColumn(message: string | undefined): boolean {
+  return !!message && message.includes("decision");
+}
+
+function toRow(d: Record<string, unknown>): ApplicationRow {
+  return {
+    lookupId: d.lookup_id as string,
+    status: d.status as ApplicationStatus,
+    result: (d.result as CaseResult | null) ?? null,
+    errorMessage: (d.error_message as string | null) ?? null,
+    inputQuery: d.input_query as ScoringRequest,
+    createdAt: d.created_at as string,
+    decision: (d.decision as StaffDecision | null) ?? null,
+  };
 }
 
 /** 기존 조회번호와 같은 형식(12자 대문자 hex)의 새 조회번호 발급 */
@@ -121,18 +159,34 @@ export async function getQueuePosition(createdAt: string): Promise<number | null
 export async function getApplicationRow(lookupId: string): Promise<ApplicationRow | null> {
   const { data, error } = await supabase
     .from("new_applications")
-    .select("lookup_id, result, input_query, status, error_message, created_at")
+    .select("*")
     .eq("lookup_id", lookupId)
     .maybeSingle();
   if (error || !data) return null;
-  return {
-    lookupId: data.lookup_id,
-    status: data.status as ApplicationStatus,
-    result: data.result as CaseResult | null,
-    errorMessage: data.error_message,
-    inputQuery: data.input_query as ScoringRequest,
-    createdAt: data.created_at,
-  };
+  return toRow(data);
+}
+
+/**
+ * 담당자 결정 저장. 컬럼 단위 GRANT로 `decision`만 쓸 수 있다(마이그레이션 0006) —
+ * 담당자 화면에 인증이 없어 행 전체 update를 열면 result까지 조작될 수 있기 때문이다.
+ */
+export async function saveDecision(
+  lookupId: string,
+  decision: StaffDecision,
+): Promise<{ ok: boolean; message?: string }> {
+  const { error } = await supabase
+    .from("new_applications")
+    .update({ decision })
+    .eq("lookup_id", lookupId);
+  if (!error) return { ok: true };
+  if (isMissingDecisionColumn(error.message)) {
+    return {
+      ok: false,
+      message:
+        "결정 저장용 컬럼이 아직 없습니다. supabase/migrations/0006_staff_decision.sql을 적용해 주세요.",
+    };
+  }
+  return { ok: false, message: `결정 저장에 실패했습니다: ${error.message}` };
 }
 
 /**
@@ -142,15 +196,8 @@ export async function getApplicationRow(lookupId: string): Promise<ApplicationRo
 export async function getApplicationQueue(): Promise<ApplicationRow[]> {
   const { data, error } = await supabase
     .from("new_applications")
-    .select("lookup_id, result, input_query, status, error_message, created_at")
+    .select("*")
     .order("created_at", { ascending: false });
   if (error || !data) return [];
-  return data.map((r) => ({
-    lookupId: r.lookup_id,
-    status: r.status as ApplicationStatus,
-    result: r.result as CaseResult | null,
-    errorMessage: r.error_message,
-    inputQuery: r.input_query as ScoringRequest,
-    createdAt: r.created_at,
-  }));
+  return data.map(toRow);
 }

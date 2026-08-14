@@ -281,9 +281,10 @@ detail_stats = {
     "fundMixByGroup": fund_mix_by_group,
 }
 
-rev = df[df["자동판정"] == "담당자검토"].copy()
-rev["gap"] = (rev["예측부도확률_pct"] - rev["허용부실률기준_pct"]).abs()
-staff = [to_result(r) for _, r in rev.nsmallest(30, "gap").iterrows()]
+# staff-demo.json은 더 이상 만들지 않는다.
+# 담당자 검토 리스트에는 **서버에 접수된 건만** 들어가고(new_applications), 과거 실행 사례는
+# 리스트가 아니라 **비교군**으로만 쓴다 — 비교는 detail-stats.json의 집계(평균·전례 한계)로
+# 충분하므로 개별 30건을 배포할 이유가 없다.
 
 # ---- stats.json : 모니터링 통계 (담당자 화면 §7.2-6, 정적 집계) ----
 # 원천 4만여 건을 브라우저에 내리지 않고, 집계 수치만 추출한다 (설계 §4.5).
@@ -373,7 +374,7 @@ industry_stats = {"byIndustry": by_industry, "byIndustryFund": by_industry_fund}
 
 os.makedirs(OUT, exist_ok=True)
 total_kb = 0
-for name, obj in [("cases.json", cases), ("staff-demo.json", staff), ("stats.json", stats),
+for name, obj in [("cases.json", cases), ("stats.json", stats),
                   ("industry-stats.json", industry_stats), ("detail-stats.json", detail_stats)]:
     with open(OUT + name, "w", encoding="utf-8") as f:
         json.dump(obj, f, ensure_ascii=False, separators=(",", ":"))

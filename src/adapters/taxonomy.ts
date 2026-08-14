@@ -87,7 +87,7 @@ export async function getFundTypes(): Promise<string[]> {
  *
  * `client_results`의 업종코드는 1,015종인데 taxonomy 개별 항목은 표본 30건 이상인 270종뿐이다.
  * 미달 코드는 그룹 rollup(`{group}:__other__`)에 들어가 있으므로, 그 코드로 통계를 조회하면
- * 아무것도 찾지 못한다(검토 큐 30건 중 7건이 여기 해당).
+ * 아무것도 찾지 못한다(과거 사례 표본 30건 중 7건이 여기 해당).
  * 담당자 화면이 `CaseResult.industryKey`(원본 코드)를 그대로 넘길 수 있게 여기서 흡수한다.
  */
 export async function resolveIndustryKey(

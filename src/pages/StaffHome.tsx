@@ -1,48 +1,57 @@
 /**
- * 운영 홈 — 통합 검토 큐 (설계 §7.2-3).
+ * 운영 홈 — 검토 리스트 (설계 §7.2-3).
  *
- * 다루는 데이터는 두 가지뿐이다: `client_results.csv`에서 추출한 심사 결과(existing)와
- * 체험 화면에서 접수돼 서버에 저장된 신규 신청(new). 어댑터가 하나의 `QueueItem[]`으로
- * 합쳐 주므로 이 화면은 출처별 조회 분기를 갖지 않는다.
+ * **리스트에는 서버에 접수된 건만 들어간다.** 신청자가 접수하면 여기 추가되고, 모형 심사가
+ * 끝나면 결과가 붙고, 담당자가 결정하면 결정 상태로 바뀐다.
+ * 과거 실행 대출사례(`client_results`)는 리스트에 섞지 않고 **상세 화면의 비교군**으로만 쓴다.
  *
- * **지표는 역산하지 않는다.** 예전에는 검토대기 큐 크기를 자동처리율로 나눠 "금일 접수"를
- * 만들어내고 승인:거절을 임의 비율로 쪼갰다. 그 값(286/184/72)은 근거가 없었고, 만들어낸
- * 승인:거절 72:28은 실제 83.7:16.3과 방향까지 달랐다. 지금은 `stats.json`의 실측 집계를 쓴다.
+ * 상단 지표는 두 층으로 나눈다:
+ *   ① 이 리스트의 처리 현황 (실시간, 접수분)
+ *   ② 과거 심사 결과 누적 (client_results 실측) — 비교 기준이라는 뜻이 드러나게 별도 표기
+ * **역산해서 만든 수치는 쓰지 않는다**(설계 §9.3 ⑥).
  */
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { getUnifiedQueue, type QueueItem } from "../adapters/staff";
+import { getReviewList, summarize, type ReviewItem, type ReviewStage } from "../adapters/staff";
+import { DECISION_LABEL } from "../adapters/applications";
 import { staticStatsAdapter } from "../adapters/stats";
 import type { Stats } from "../domain/stats";
 import { amountBandLabel } from "../domain/bands";
 import { VERDICT_STYLE } from "../domain/constants";
 import VerdictBadge from "../components/VerdictBadge";
 
-type SourceFilter = "all" | "existing" | "new";
+type StageFilter = "all" | ReviewStage;
 
-const SOURCE_LABEL: Record<QueueItem["source"], string> = {
-  existing: "기존 심사",
-  new: "체험 접수",
+const STAGE_BADGE: Record<ReviewStage, { label: string; className: string }> = {
+  scoring: { label: "심사 중", className: "bg-amber-100 text-amber-700" },
+  scoreError: { label: "심사 오류", className: "bg-rose-100 text-rose-700" },
+  awaitingReview: { label: "결정 대기", className: "bg-indigo-100 text-indigo-700" },
+  decided: { label: "결정 완료", className: "bg-emerald-100 text-emerald-700" },
 };
 
 export default function StaffHome() {
   const navigate = useNavigate();
-  const [items, setItems] = useState<QueueItem[]>([]);
+  const [items, setItems] = useState<ReviewItem[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [loading, setLoading] = useState(true);
   const [keyword, setKeyword] = useState("");
-  const [source, setSource] = useState<SourceFilter>("all");
+  const [stage, setStage] = useState<StageFilter>("all");
 
-  useEffect(() => {
-    Promise.all([getUnifiedQueue(), staticStatsAdapter.getStats()]).then(([q, s]) => {
-      setItems(q);
+  const load = useCallback(() => {
+    setLoading(true);
+    Promise.all([getReviewList(), staticStatsAdapter.getStats()]).then(([list, s]) => {
+      setItems(list);
       setStats(s);
       setLoading(false);
     });
   }, []);
 
-  /** 표시용 값 — 결과가 있으면 결과값, 없으면 신청자 입력값 (설계 §7.2: 입력값을 가리지 않는다) */
-  function displayOf(i: QueueItem) {
+  useEffect(load, [load]);
+
+  const summary = useMemo(() => summarize(items), [items]);
+
+  /** 표시값 — 모형 결과가 있으면 그 값, 없으면 신청자 입력값(설계 §9.3 ⑦: 입력값을 가리지 않는다) */
+  function displayOf(i: ReviewItem) {
     if (i.result) {
       return {
         industry: i.result.industryName,
@@ -68,54 +77,39 @@ export default function StaffHome() {
   const filtered = useMemo(() => {
     const k = keyword.trim();
     return items.filter((i) => {
-      if (source !== "all" && i.source !== source) return false;
+      if (stage !== "all" && i.stage !== stage) return false;
       if (!k) return true;
       const d = displayOf(i);
-      return (
-        d.industry.includes(k) ||
-        d.region.includes(k) ||
-        i.lookupId.includes(k) ||
-        (i.result?.maskedName.includes(k) ?? false)
-      );
+      return d.industry.includes(k) || d.region.includes(k) || i.lookupId.includes(k);
     });
-    // displayOf는 순수 함수라 의존성에서 제외한다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, keyword, source]);
-
-  const counts = useMemo(
-    () => ({
-      existing: items.filter((i) => i.source === "existing").length,
-      newTotal: items.filter((i) => i.source === "new").length,
-      newPending: items.filter((i) => i.source === "new" && i.status === "pending").length,
-    }),
-    [items],
-  );
+  }, [items, keyword, stage]);
 
   function exportCsv() {
     const header = [
-      "출처",
       "신청번호",
-      "상태",
+      "접수일시",
+      "단계",
+      "담당자 결정",
       "업종",
       "소재지",
       "금액",
       "예측PD(%)",
-      "허용기준선(%)",
       "등급",
-      "판정",
-      "값출처",
+      "모형 판정",
+      "값 출처",
     ];
     const rows = filtered.map((i) => {
       const d = displayOf(i);
       return [
-        SOURCE_LABEL[i.source],
         i.lookupId,
-        i.status,
+        i.createdAt,
+        STAGE_BADGE[i.stage].label,
+        i.decision ? DECISION_LABEL[i.decision] : "",
         d.industry,
         d.region,
         d.amount,
         i.result ? i.result.pdPct.toFixed(2) : "",
-        i.result ? i.result.thresholdPct.toFixed(1) : "",
         i.result?.grade ?? "",
         i.result ? VERDICT_STYLE[i.result.verdict].label : "",
         d.fromInput ? "신청자 입력값" : "모형 결과",
@@ -129,13 +123,12 @@ export default function StaffHome() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "review-queue.csv";
+    a.download = "review-list.csv";
     a.click();
     URL.revokeObjectURL(url);
   }
 
-  const verdictCount = (v: string) =>
-    stats?.verdictDist.find((d) => d.verdict === v);
+  const verdictCount = (v: string) => stats?.verdictDist.find((d) => d.verdict === v);
 
   return (
     <div className="mx-auto max-w-5xl px-4 py-6">
@@ -146,243 +139,226 @@ export default function StaffHome() {
         </p>
       </header>
 
-      {loading ? (
-        <p className="text-slate-400">불러오는 중…</p>
-      ) : (
-        <>
-          {/* 지표 — stats.json 실측 집계. "금일"이 아니라 누적 전체다 */}
-          <section>
-            <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="text-sm font-semibold text-slate-800">심사 결과 누적</h2>
-              <span className="text-xs text-slate-400">
-                client_results 전수 {stats?.total.toLocaleString()}건 (2023-01~)
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <Metric label="전체 심사" value={stats?.total ?? 0} />
-              <Metric
-                label="승인 유력"
-                value={verdictCount("자동승인")?.count ?? 0}
-                pct={verdictCount("자동승인")?.pct}
-                tone="good"
-              />
-              <Metric
-                label="거절 유력"
-                value={verdictCount("자동거절")?.count ?? 0}
-                pct={verdictCount("자동거절")?.pct}
-                tone="bad"
-              />
-              <Metric
-                label="담당자 검토"
-                value={verdictCount("담당자검토")?.count ?? 0}
-                pct={verdictCount("담당자검토")?.pct}
-                tone="warn"
-              />
-            </div>
-          </section>
+      {/* ① 처리 현황 — 이 리스트(접수분) 실시간 */}
+      <section>
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-800">처리 현황</h2>
+          <span className="text-xs text-slate-400">체험 화면에서 접수된 건 · 실시간</span>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <Metric label="전체 접수" value={summary.total} />
+          <Metric label="결정 대기" value={summary.awaitingReview} tone="info" />
+          <Metric label="심사 중" value={summary.scoring} tone="warn" />
+          <Metric label="결정 완료" value={summary.decided} tone="good" />
+        </div>
+        {summary.decided > 0 && (
+          <p className="mt-2 text-xs text-slate-500">
+            결정 내역 — 승인 {summary.byDecision.approved}건 · 거절{" "}
+            {summary.byDecision.rejected}건 · 보류 {summary.byDecision.held}건
+          </p>
+        )}
+      </section>
 
-          {/* 판정 분리 현황 */}
-          <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-              <span className="font-semibold text-slate-800">모형 판정 분리 현황</span>
-              <span className="tabular-nums text-slate-600">
-                판정 명확 비율 {stats?.autoProcessRate.toFixed(1)}%{" "}
-                <span className="text-xs text-slate-400">(목표 70% 이상)</span>
-              </span>
-            </div>
-            <div className="flex h-4 w-full overflow-hidden rounded bg-slate-100">
-              {stats?.verdictDist.map((d) => (
-                <div
-                  key={d.verdict}
-                  className={
-                    d.verdict === "자동승인"
-                      ? "bg-emerald-500"
-                      : d.verdict === "자동거절"
-                        ? "bg-rose-500"
-                        : "bg-amber-400"
-                  }
-                  style={{ width: `${d.pct}%` }}
-                />
-              ))}
-            </div>
-            <div className="mt-3 flex flex-wrap gap-4 text-xs text-slate-500">
-              {stats?.verdictDist.map((d) => (
-                <span key={d.verdict} className="flex items-center gap-1.5">
-                  <span
-                    className={`h-2.5 w-2.5 rounded-full ${
-                      d.verdict === "자동승인"
-                        ? "bg-emerald-500"
-                        : d.verdict === "자동거절"
-                          ? "bg-rose-500"
-                          : "bg-amber-400"
-                    }`}
-                  />
-                  {VERDICT_STYLE[d.verdict as keyof typeof VERDICT_STYLE].label} {d.pct}%
-                </span>
-              ))}
-            </div>
-            <p className="mt-2 text-xs leading-relaxed text-slate-400">
-              모형이 승인·거절로 명확히 분리한 비중입니다. 최종 승인·거절은 담당자가 직접
-              확인한 뒤 결정합니다.
-            </p>
-          </section>
-
-          {/* 통합 검토 큐 */}
-          <section className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white">
-            <div className="border-b border-slate-100 px-5 py-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="text-sm font-semibold text-slate-800">
-                  검토 큐 <span className="text-slate-400">({filtered.length}건)</span>
-                </h2>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
-                    {(
-                      [
-                        ["all", `전체 ${items.length}`],
-                        ["new", `체험 접수 ${counts.newTotal}`],
-                        ["existing", `기존 심사 ${counts.existing}`],
-                      ] as [SourceFilter, string][]
-                    ).map(([key, label]) => (
-                      <button
-                        key={key}
-                        onClick={() => setSource(key)}
-                        className={`rounded-md px-2.5 py-1 font-medium transition ${
-                          source === key
-                            ? "bg-white text-slate-900 shadow-sm"
-                            : "text-slate-500 hover:text-slate-700"
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  <input
-                    type="search"
-                    value={keyword}
-                    onChange={(e) => setKeyword(e.target.value)}
-                    placeholder="업종·소재지·신청번호 필터"
-                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none"
-                  />
+      {/* 검토 리스트 */}
+      <section className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white">
+        <div className="border-b border-slate-100 px-5 py-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-slate-800">
+              검토 리스트 <span className="text-slate-400">({filtered.length}건)</span>
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+                {(
+                  [
+                    ["all", `전체 ${summary.total}`],
+                    ["awaitingReview", `결정 대기 ${summary.awaitingReview}`],
+                    ["scoring", `심사 중 ${summary.scoring}`],
+                    ["decided", `결정 완료 ${summary.decided}`],
+                  ] as [StageFilter, string][]
+                ).map(([key, label]) => (
                   <button
-                    onClick={exportCsv}
-                    className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+                    key={key}
+                    onClick={() => setStage(key)}
+                    className={`rounded-md px-2.5 py-1 font-medium transition ${
+                      stage === key
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-500 hover:text-slate-700"
+                    }`}
                   >
-                    CSV 내보내기
+                    {label}
                   </button>
-                </div>
+                ))}
               </div>
-              {/* 모수를 숨기지 않는다 — 정적 배포라 검토 건 전부를 실을 수 없다 */}
-              <p className="mt-1.5 text-xs text-slate-400">
-                체험 접수 {counts.newTotal}건(심사 중 {counts.newPending}) + 기존 심사{" "}
-                {counts.existing}건. 기존 심사는 담당자 검토{" "}
-                {(verdictCount("담당자검토")?.count ?? 0).toLocaleString()}건 중 기준선 근접{" "}
-                {counts.existing}건만 담고 있습니다.
-              </p>
+              <input
+                type="search"
+                value={keyword}
+                onChange={(e) => setKeyword(e.target.value)}
+                placeholder="업종·소재지·신청번호 필터"
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none"
+              />
+              <button
+                onClick={load}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+              >
+                새로고침
+              </button>
+              <button
+                onClick={exportCsv}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
+              >
+                CSV 내보내기
+              </button>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead className="bg-slate-50 text-left text-xs text-slate-500">
-                  <tr>
-                    <th className="px-4 py-2.5 font-medium">출처</th>
-                    <th className="px-4 py-2.5 font-medium">신청번호</th>
-                    <th className="px-4 py-2.5 font-medium">업종</th>
-                    <th className="px-4 py-2.5 font-medium">소재지</th>
-                    <th className="px-4 py-2.5 font-medium">금액</th>
-                    <th className="px-4 py-2.5 text-right font-medium">예측PD</th>
-                    <th className="px-4 py-2.5 font-medium">등급</th>
-                    <th className="px-4 py-2.5 font-medium">상태</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {filtered.map((i) => {
-                    const d = displayOf(i);
-                    return (
-                      <tr
-                        key={`${i.source}-${i.lookupId}`}
-                        onClick={() => navigate(i.detailPath)}
-                        className="cursor-pointer hover:bg-slate-50"
-                      >
-                        <td className="px-4 py-3">
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-xs font-medium ${
-                              i.source === "new"
-                                ? "bg-indigo-100 text-indigo-700"
-                                : "bg-slate-100 text-slate-500"
-                            }`}
-                          >
-                            {SOURCE_LABEL[i.source]}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-mono text-xs text-slate-500">
-                          {i.lookupId}
-                        </td>
-                        <td className="px-4 py-3 text-slate-700">
-                          {d.industry}
-                          {d.fromInput && (
-                            <span className="ml-1 text-xs text-slate-400">(입력값)</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-slate-700">{d.region}</td>
-                        <td className="px-4 py-3 tabular-nums text-slate-700">{d.amount}</td>
-                        <td className="px-4 py-3 text-right tabular-nums text-slate-600">
-                          {i.result ? `${i.result.pdPct.toFixed(2)}%` : "–"}
-                        </td>
-                        <td className="px-4 py-3">
-                          {i.result ? (
-                            <span className="rounded bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
-                              {i.result.grade}
-                            </span>
-                          ) : (
-                            <span className="text-slate-300">–</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          {i.result ? (
-                            <VerdictBadge verdict={i.result.verdict} size="sm" />
-                          ) : (
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                                i.status === "error"
-                                  ? "bg-rose-100 text-rose-700"
-                                  : "bg-amber-100 text-amber-700"
-                              }`}
-                              title={i.errorMessage ?? "모델 계산 대기 중"}
-                            >
-                              {i.status === "error" ? "오류" : "심사중"}
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </>
-      )}
+          </div>
+          <p className="mt-1.5 text-xs text-slate-400">
+            신청자가 접수하면 이 리스트에 추가되고, 모형 심사가 끝나면 결과가 붙습니다.
+            담당자가 결정하면 결정 완료로 바뀝니다. 과거 실행 사례는 건 상세에서 비교군으로
+            보여드립니다.
+          </p>
+        </div>
+
+        {loading ? (
+          <p className="p-5 text-slate-400">불러오는 중…</p>
+        ) : filtered.length === 0 ? (
+          <p className="p-5 text-slate-400">
+            {items.length === 0
+              ? "아직 접수된 건이 없습니다. 신청자 화면에서 조건을 입력하고 [실제 심사 받기]를 눌러보세요."
+              : "이 조건에 맞는 건이 없습니다."}
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-left text-xs text-slate-500">
+                <tr>
+                  <th className="px-4 py-2.5 font-medium">접수일시</th>
+                  <th className="px-4 py-2.5 font-medium">신청번호</th>
+                  <th className="px-4 py-2.5 font-medium">업종</th>
+                  <th className="px-4 py-2.5 font-medium">소재지</th>
+                  <th className="px-4 py-2.5 font-medium">금액</th>
+                  <th className="px-4 py-2.5 text-right font-medium">예측PD</th>
+                  <th className="px-4 py-2.5 font-medium">모형 판정</th>
+                  <th className="px-4 py-2.5 font-medium">단계</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.map((i) => {
+                  const d = displayOf(i);
+                  const badge = STAGE_BADGE[i.stage];
+                  return (
+                    <tr
+                      key={i.lookupId}
+                      onClick={() => navigate(i.detailPath)}
+                      className="cursor-pointer hover:bg-slate-50"
+                    >
+                      <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
+                        {formatDateTime(i.createdAt)}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-xs text-slate-500">
+                        {i.lookupId}
+                      </td>
+                      <td className="px-4 py-3 text-slate-700">
+                        {d.industry}
+                        {d.fromInput && (
+                          <span className="ml-1 text-xs text-slate-400">(입력값)</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-slate-700">{d.region}</td>
+                      <td className="px-4 py-3 tabular-nums text-slate-700">{d.amount}</td>
+                      <td className="px-4 py-3 text-right tabular-nums text-slate-600">
+                        {i.result ? `${i.result.pdPct.toFixed(2)}%` : "–"}
+                      </td>
+                      <td className="px-4 py-3">
+                        {i.result ? (
+                          <VerdictBadge verdict={i.result.verdict} size="sm" />
+                        ) : (
+                          <span className="text-slate-300">–</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge.className}`}
+                          title={i.stage === "scoreError" ? (i.errorMessage ?? "") : ""}
+                        >
+                          {i.decision ? DECISION_LABEL[i.decision] : badge.label}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+
+      {/* ② 비교 기준 — 과거 심사 결과 누적. 처리 대상이 아니라는 점이 드러나게 분리 */}
+      <section className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-5">
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-800">
+            비교 기준 — 과거 심사 결과 누적
+          </h2>
+          <span className="text-xs text-slate-400">
+            client_results 전수 {stats?.total.toLocaleString()}건 (2023-01~)
+          </span>
+        </div>
+        <p className="mb-3 text-xs leading-relaxed text-slate-500">
+          처리 대상이 아니라 <strong>판단 근거</strong>입니다. 건 상세에서 검토 중인 건을 이
+          집단의 평균·전례 한계와 비교해 보여드립니다.
+        </p>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <MiniStat label="전체 심사" value={stats?.total} />
+          <MiniStat
+            label="승인 유력"
+            value={verdictCount("자동승인")?.count}
+            pct={verdictCount("자동승인")?.pct}
+          />
+          <MiniStat
+            label="거절 유력"
+            value={verdictCount("자동거절")?.count}
+            pct={verdictCount("자동거절")?.pct}
+          />
+          <MiniStat
+            label="담당자 검토"
+            value={verdictCount("담당자검토")?.count}
+            pct={verdictCount("담당자검토")?.pct}
+          />
+        </div>
+        <p className="mt-3 text-xs tabular-nums text-slate-500">
+          판정 명확 비율 {stats?.autoProcessRate.toFixed(1)}%{" "}
+          <span className="text-slate-400">
+            (목표 70% 이상) — 모형이 승인·거절로 명확히 분리한 비중이며, 최종 승인·거절은
+            담당자가 확인한 뒤 결정합니다.
+          </span>
+        </p>
+      </section>
     </div>
   );
+}
+
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}. ${d.getDate()}. ${d.toLocaleTimeString("ko-KR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  })}`;
 }
 
 function Metric({
   label,
   value,
-  pct,
   tone,
 }: {
   label: string;
   value: number;
-  pct?: number;
-  tone?: "good" | "bad" | "warn";
+  tone?: "good" | "warn" | "info";
 }) {
   const color =
     tone === "good"
       ? "text-emerald-600"
-      : tone === "bad"
-        ? "text-rose-600"
-        : tone === "warn"
-          ? "text-amber-600"
+      : tone === "warn"
+        ? "text-amber-600"
+        : tone === "info"
+          ? "text-indigo-600"
           : "text-slate-900";
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4">
@@ -390,7 +366,26 @@ function Metric({
       <p className={`mt-1 text-2xl font-bold tabular-nums ${color}`}>
         {value.toLocaleString()}
       </p>
-      {pct != null && <p className="text-xs tabular-nums text-slate-400">{pct}%</p>}
+    </div>
+  );
+}
+
+function MiniStat({
+  label,
+  value,
+  pct,
+}: {
+  label: string;
+  value?: number;
+  pct?: number;
+}) {
+  return (
+    <div className="rounded-lg border border-slate-200 bg-white px-3 py-2">
+      <p className="text-xs text-slate-400">{label}</p>
+      <p className="mt-0.5 font-semibold tabular-nums text-slate-700">
+        {value?.toLocaleString() ?? "–"}
+        {pct != null && <span className="ml-1 text-xs font-normal text-slate-400">{pct}%</span>}
+      </p>
     </div>
   );
 }
