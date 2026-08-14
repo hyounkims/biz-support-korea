@@ -61,8 +61,24 @@ for (const band of bands) {
   }
   if (band.verdict === "담당자검토") {
     check(n.headline === "일반심사 대상입니다", `일반 headline: ${n.headline}`);
+    // 21.1%는 신속(7.3%)의 3배다 — 낮은 위험이라고 말하면 본인 위험도를 잘못 알린다
+    check(
+      !n.precedent!.includes("위험이 낮게"),
+      "일반심사 precedent가 '위험이 낮게'로 맺지 않음",
+    );
+    check(n.precedent!.includes("갈리는"), "일반심사 precedent가 경계 성격을 말함");
   }
 }
+
+// 맺음 문장이 트랙마다 달라야 한다 — 공유하면 남의 위험도를 말하게 된다
+const tails = bands.map((b) => {
+  const n = composeTrackNotice(
+    { verdict: b.verdict, pdPct: 1, grade: "A", thresholdPct: 17.7 },
+    bands,
+  );
+  return n.precedent.split(". ").pop();
+});
+check(new Set(tails).size === bands.length, `트랙별 맺음 문장이 서로 다름: ${tails.length}종`);
 
 // 통계를 못 읽은 경우 — precedent만 비고 나머지는 나온다
 const noBands = composeTrackNotice(

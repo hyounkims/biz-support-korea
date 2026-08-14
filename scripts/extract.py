@@ -112,7 +112,11 @@ def pick(cond, sort_key=None, asc=True):
             sub = sub.assign(_k=sort_key.loc[sub.index]).sort_values("_k", ascending=asc)
     return sub.iloc[0]
 
-c1_cond = ((df["자동판정"] == "자동승인") & df["사유1"].str.contains("성실상환") & (df["기여도_신용점수_pp"] > 0))
+# 화면(Landing의 TRACK_GROUP_NOTE)이 "신속 3건 모두 정상 상환", "일반 1건 정상 상환"이라고
+# 단정하므로 **선택 조건에 `부실 == 0`을 넣는다.** 지금 데이터에서 우연히 맞는 상태로 두면
+# 데이터가 바뀔 때 문장이 조용히 거짓이 된다(c2/c6에 이미 쓴 방식).
+c1_cond = ((df["자동판정"] == "자동승인") & df["사유1"].str.contains("성실상환")
+           & (df["기여도_신용점수_pp"] > 0) & (df["부실"] == 0))
 mask_food = df["ig"] == "food"
 c1 = pick(c1_cond & mask_food if (c1_cond & mask_food).any() else c1_cond, "예측부도확률_pct")
 vol_in_top3 = (
@@ -125,10 +129,13 @@ vol_in_top3 = (
 c2 = pick((df["자동판정"] == "자동거절") & vol_in_top3 & (df["기여도_신용점수_pp"] <= 0)
           & (df["부실"] == 1),
           "예측부도확률_pct", asc=False)
-c3 = pick((df["자동판정"] == "자동승인") & (df["위험등급"] == "A") & (df["ig"] == "beauty"),
+c3 = pick((df["자동판정"] == "자동승인") & (df["위험등급"] == "A") & (df["ig"] == "beauty")
+          & (df["부실"] == 0),
           "예측부도확률_pct")
-c4 = pick((df["자동판정"] == "담당자검토"), (df["예측부도확률_pct"] - df["허용부실률기준_pct"]).abs())
-c5 = pick((df["자동판정"] == "자동승인") & (df["기여도_씬파일러보정_pp"] > 0), "예측부도확률_pct")
+c4 = pick((df["자동판정"] == "담당자검토") & (df["부실"] == 0),
+          (df["예측부도확률_pct"] - df["허용부실률기준_pct"]).abs())
+c5 = pick((df["자동판정"] == "자동승인") & (df["기여도_씬파일러보정_pp"] > 0) & (df["부실"] == 0),
+          "예측부도확률_pct")
 # 반대로 이 건은 "모형은 위험하게 봤지만 정상 상환한" 사례여야 한다(모형 오탐 예시).
 c6 = pick((df["자동판정"] == "자동거절") & df["사유1"].str.contains("연체") & (df["부실"] == 0),
           "예측부도확률_pct", asc=False)

@@ -66,23 +66,32 @@ function fractionHint(pct: number): string {
   return "";
 }
 
+/**
+ * 맺음 문장은 **세 트랙이 각각 다르다.**
+ * 공유하면 안 되는 이유: 일반심사 구간의 부실률(21.1%)은 신속(7.3%)의 3배라
+ * "위험이 낮게 나와도"라고 맺으면 본인 위험도를 잘못 말해 준다. 그 구간의 성격은
+ * "낮다"가 아니라 "경계에 있어 갈린다"다.
+ */
+const PRECEDENT_TAIL: Record<Verdict, string> = {
+  자동승인: "위험이 낮게 나와도 서류는 그대로 확인합니다.",
+  담당자검토:
+    "위험 요인과 상쇄 요인이 비슷해 결과가 갈리는 구간이라, 담당자가 통상 절차로 확인합니다.",
+  자동거절: "거절이 아니라 더 자세히 보는 단계입니다.",
+};
+
 function precedentOf(verdict: Verdict, bands: RiskBandShare[]): string | null {
   const band = bands.find((b) => b.verdict === verdict);
   if (!band) return null;
 
   const normalPct = Math.round((100 - band.defaultPct) * 10) / 10;
+  const normal =
+    verdict === "자동거절"
+      ? `${normalPct}%${fractionHint(normalPct)}는 끝까지 정상 상환했습니다`
+      : `나머지 ${normalPct}%는 정상 상환했습니다`;
 
-  if (verdict === "자동거절") {
-    return (
-      `과거 이 구간에서 실행된 대출의 실제 부실률은 ${band.defaultPct}%였고, ` +
-      `${normalPct}%${fractionHint(normalPct)}는 끝까지 정상 상환했습니다. ` +
-      `거절이 아니라 더 자세히 보는 단계입니다.`
-    );
-  }
   return (
-    `과거 이 구간에서 실행된 대출의 실제 부실률은 ${band.defaultPct}%였습니다 — ` +
-    `나머지 ${normalPct}%는 정상 상환했습니다. ` +
-    `위험이 낮게 나와도 서류는 그대로 확인합니다.`
+    `과거 이 구간에서 실행된 대출의 실제 부실률은 ${band.defaultPct}%였고, ` +
+    `${normal}. ${PRECEDENT_TAIL[verdict]}`
   );
 }
 
