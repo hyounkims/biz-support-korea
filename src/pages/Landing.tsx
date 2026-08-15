@@ -535,12 +535,20 @@ export default function Landing() {
                     신용점수 (CB·SOHO)
                   </label>
                   <div className="flex gap-2">
+                    {/*
+                      밴드가 도착하기 전에는 고를 수 없게 한다. 로드 전에 선택하면
+                      대표값을 못 찾아 creditScore가 null로 나가고, 요약("8개 반영")과
+                      결과 화면("신용점수는 기본값")이 서로 모순된다.
+                    */}
                     <select
                       value={creditBand}
+                      disabled={creditBands.length === 0}
                       onChange={(e) => setCreditBand(e.target.value)}
-                      className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+                      className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
                     >
-                      <option value={UNKNOWN_CREDIT}>모름</option>
+                      <option value={UNKNOWN_CREDIT}>
+                        {creditBands.length === 0 ? "불러오는 중…" : "모름"}
+                      </option>
                       {creditBands.map((b) => (
                         <option key={b.key} value={b.key}>
                           {creditBandLabel(b)}

@@ -60,6 +60,19 @@ export default function Preview() {
     getIntakeGate().then(setGate);
   }, []);
 
+  /**
+   * 모달을 열 때 **다시 읽는다.** 마운트 시 한 번만 읽으면, 이 화면에 20분 머문 사용자가
+   * 취소 불가 작업 직전에 20분 묵은 "대기 N건"을 보게 된다.
+   *
+   * (알려진 한계: 게이트의 창은 브라우저 시계 기준이고 `created_at`은 서버가 찍는다.
+   *  `getQueuePosition`은 행 자신의 시각을 기준으로 잡아 이 문제를 피한다 — 게이트는
+   *  "지금 대기 인원"이라 기준 삼을 행이 없다. 시계 오차만큼 창이 밀린다.)
+   */
+  function openModal() {
+    setModalOpen(true);
+    void getIntakeGate().then(setGate);
+  }
+
   if (!match) {
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center gap-2 text-center text-slate-500">
@@ -138,7 +151,7 @@ export default function Preview() {
             조건 바꿔서 다시 보기
           </button>
           <button
-            onClick={() => setModalOpen(true)}
+            onClick={openModal}
             disabled={gate ? !gate.open : false}
             className="rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -147,10 +160,17 @@ export default function Preview() {
         </div>
         {gate && !gate.open ? (
           <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs leading-relaxed text-amber-800">
-            지금은 심사 신청을 받지 않습니다 — 앞에 <strong>{gate.waiting}건</strong>이 밀려
-            있어 <strong>약 {gate.etaMin}분</strong>이 걸립니다.{" "}
-            <strong>위 비교 결과는 그대로 확인하실 수 있습니다.</strong> 잠시 후 다시 시도해
-            주세요.
+            지금은 심사 신청을 받지 않습니다
+            {/* 대기 수가 0인데 닫혔다면 상한 설정 문제다 — "0건이 밀려 있어"라고 말하지 않는다 */}
+            {gate.waiting > 0 && (
+              <>
+                {" "}
+                — 앞에 <strong>{gate.waiting}건</strong>이 밀려 있어{" "}
+                <strong>약 {gate.etaMin}분</strong>이 걸립니다
+              </>
+            )}
+            . <strong>위 비교 결과는 그대로 확인하실 수 있습니다.</strong> 잠시 후 다시
+            시도해 주세요.
           </p>
         ) : (
           <p className="mt-2 text-center text-xs text-slate-400">
