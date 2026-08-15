@@ -6,17 +6,21 @@
  * (비동기 콜백 구조라 중간에 되돌릴 수단이 실제로 없다 — 설계 §6).
  */
 import { useEffect, useRef } from "react";
+import { MINUTES_PER_CASE, type IntakeGate } from "../adapters/applications";
 
 export default function ConfirmScoringModal({
   open,
   submitting,
   error,
+  gate,
   onConfirm,
   onCancel,
 }: {
   open: boolean;
   submitting: boolean;
   error: string | null;
+  /** 현재 대기 상황 — 없으면(조회 전·실패) 고정 문구로 폴백한다 */
+  gate?: IntakeGate | null;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -52,11 +56,25 @@ export default function ConfirmScoringModal({
         </h2>
 
         <ul className="mt-4 space-y-2.5 text-sm leading-relaxed text-slate-700">
+          {/*
+            대기 인원이 있으면 **실제 값**을 쓴다. "1분 정도"라는 고정 문구는 앞에 12건이
+            밀려 있을 때 거짓이 되고, 그 거짓말은 취소할 수 없는 작업 직전에 나온다.
+          */}
           <li className="flex gap-2">
             <span aria-hidden>⏱</span>
             <span>
-              모형 심사는 <strong>건당 1분 정도</strong> 걸립니다. 결과가 나오면 화면에 자동으로
-              표시됩니다.
+              {gate && !gate.unknown && gate.waiting > 0 ? (
+                <>
+                  지금 앞에 <strong>{gate.waiting}건</strong>이 있어{" "}
+                  <strong>약 {gate.etaMin}분</strong> 걸립니다 (약 {MINUTES_PER_CASE}분에 1건
+                  처리 기준). 결과가 나오면 화면에 자동으로 표시됩니다.
+                </>
+              ) : (
+                <>
+                  모형 심사는 <strong>건당 1분 정도</strong> 걸립니다. 결과가 나오면 화면에
+                  자동으로 표시됩니다.
+                </>
+              )}
             </span>
           </li>
           <li className="flex gap-2">

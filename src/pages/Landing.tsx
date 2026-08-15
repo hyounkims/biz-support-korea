@@ -138,6 +138,13 @@ export default function Landing() {
     pre?.priorFundHistory ?? "unknown",
   );
 
+  /*
+    조회번호 재조회. 결과 화면이 "조회번호로 언제든 다시 확인할 수 있습니다"라고 안내하는데
+    **입력할 곳이 없었다** — 지킬 수 없는 약속이었다.
+    없는 번호 처리는 결과 화면의 기존 notFound 경로가 맡는다(여기서 검증하지 않는다).
+  */
+  const [lookupInput, setLookupInput] = useState("");
+
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -289,6 +296,37 @@ export default function Landing() {
           지원 심사 과정을 직접 체험해 보세요.
         </p>
       </header>
+
+      {/* 이미 접수한 사람의 재방문 경로 */}
+      <div
+        id="lookup"
+        className="mb-8 flex flex-wrap items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3"
+      >
+        <span className="text-sm text-slate-600">이미 접수하셨나요?</span>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const id = lookupInput.trim().toUpperCase();
+            if (id) navigate(`/result/${id}`);
+          }}
+          className="flex gap-2"
+        >
+          <input
+            value={lookupInput}
+            onChange={(e) => setLookupInput(e.target.value)}
+            placeholder="조회번호 입력"
+            aria-label="조회번호"
+            className="w-44 rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-sm uppercase focus:border-slate-500 focus:outline-none"
+          />
+          <button
+            type="submit"
+            disabled={lookupInput.trim() === ""}
+            className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
+          >
+            결과 보기
+          </button>
+        </form>
+      </div>
 
       {/* 경로 A: 대표 사례 카드 — 심사 트랙별로 묶는다 */}
       <section className="mb-12">

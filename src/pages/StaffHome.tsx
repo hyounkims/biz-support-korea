@@ -14,7 +14,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getReviewList, summarize, type ReviewItem, type ReviewStage } from "../adapters/staff";
-import { DECISION_LABEL } from "../adapters/applications";
+import { DECISION_LABEL, STALE_PENDING_MINUTES } from "../adapters/applications";
 import { staticStatsAdapter } from "../adapters/stats";
 import type { Stats } from "../domain/stats";
 import type { Verdict } from "../domain/types";
@@ -23,9 +23,14 @@ import { PAST_TRACK_QUALIFIER, REVIEW_TRACK_STYLE } from "../domain/constants";
 import TrackBadge from "../components/TrackBadge";
 
 type StageFilter = "all" | ReviewStage;
+/** 트랙 필터 — 트랙을 도입한 목적이 "인력을 정밀심사에 집중"이라 골라 볼 수 있어야 한다 */
+type TrackFilter = "all" | Verdict;
 
 const STAGE_BADGE: Record<ReviewStage, { label: string; className: string }> = {
   scoring: { label: "심사 중", className: "bg-amber-100 text-amber-700" },
+  // 기다리면 되는 건("심사 중")과 색을 다르게 준다 — 같은 배지였을 때 3.4일 된 건이
+  // 방금 접수한 건과 구분되지 않았다
+  stalled: { label: "응답 지연", className: "bg-orange-200 text-orange-900" },
   scoreError: { label: "심사 오류", className: "bg-rose-100 text-rose-700" },
   awaitingReview: { label: "결정 대기", className: "bg-indigo-100 text-indigo-700" },
   decided: { label: "결정 완료", className: "bg-emerald-100 text-emerald-700" },
@@ -38,6 +43,7 @@ export default function StaffHome() {
   const [loading, setLoading] = useState(true);
   const [keyword, setKeyword] = useState("");
   const [stage, setStage] = useState<StageFilter>("all");
+  const [track, setTrack] = useState<TrackFilter>("all");
 
   const load = useCallback(() => {
     setLoading(true);
@@ -80,12 +86,26 @@ export default function StaffHome() {
     const k = keyword.trim();
     return items.filter((i) => {
       if (stage !== "all" && i.stage !== stage) return false;
+      // 결과가 없는 건은 트랙이 없다 — 트랙을 고르면 자연히 빠진다
+      if (track !== "all" && i.result?.verdict !== track) return false;
       if (!k) return true;
       const d = displayOf(i);
       return d.industry.includes(k) || d.region.includes(k) || i.lookupId.includes(k);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items, keyword, stage]);
+  }, [items, keyword, stage, track]);
+
+  /**
+   * 트랙별 건수 — **리스트 실측**이다. stats.json의 과거 비중(74.9/10.5/14.6%)이 아니다.
+   * 두 수치를 섞으면 "지금 접수분의 트랙 분포"와 "과거 이력의 구간 비중"이 뒤엉킨다.
+   */
+  const trackCounts = useMemo(() => {
+    const m = new Map<Verdict, number>();
+    for (const i of items) {
+      if (i.result) m.set(i.result.verdict, (m.get(i.result.verdict) ?? 0) + 1);
+    }
+    return m;
+  }, [items]);
 
   function exportCsv() {
     const header = [
@@ -156,12 +176,24 @@ export default function StaffHome() {
           <h2 className="text-sm font-semibold text-slate-800">처리 현황</h2>
           <span className="text-xs text-slate-400">체험 화면에서 접수된 건 · 실시간</span>
         </div>
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           <Metric label="전체 접수" value={summary.total} />
           <Metric label="결정 대기" value={summary.awaitingReview} tone="info" />
           <Metric label="심사 중" value={summary.scoring} tone="warn" />
+          <Metric label="응답 지연" value={summary.stalled} tone="bad" />
           <Metric label="결정 완료" value={summary.decided} tone="good" />
         </div>
+        {/*
+          모형 서버가 응답하지 못하고 있다는 사실은 **운영자가 알아야 한다.**
+          이전에는 지연 건이 "심사 중"에 섞여 있어 화면 어디서도 드러나지 않았다.
+        */}
+        {summary.stalled > 0 && (
+          <p className="mt-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs leading-relaxed text-orange-900">
+            <strong>모형 서버 응답이 {summary.stalled}건 지연 중입니다.</strong> 접수 후
+            {" "}{STALE_PENDING_MINUTES}분이 지나도 결과가 오지 않은 건입니다 — 서버 상태를
+            확인해 주세요. 결과가 늦게라도 도착하면 자동으로 반영됩니다.
+          </p>
+        )}
         {summary.decided > 0 && (
           <p className="mt-2 text-xs text-slate-500">
             결정 내역 — 승인 {summary.byDecision.approved}건 · 거절{" "}
@@ -184,6 +216,7 @@ export default function StaffHome() {
                     ["all", `전체 ${summary.total}`],
                     ["awaitingReview", `결정 대기 ${summary.awaitingReview}`],
                     ["scoring", `심사 중 ${summary.scoring}`],
+                    ["stalled", `응답 지연 ${summary.stalled}`],
                     ["decided", `결정 완료 ${summary.decided}`],
                   ] as [StageFilter, string][]
                 ).map(([key, label]) => (
@@ -192,6 +225,33 @@ export default function StaffHome() {
                     onClick={() => setStage(key)}
                     className={`rounded-md px-2.5 py-1 font-medium transition ${
                       stage === key
+                        ? "bg-white text-slate-900 shadow-sm"
+                        : "text-slate-500 hover:text-slate-700"
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {/* 트랙 필터 — 정렬은 건드리지 않는다(단계 우선 정렬 유지) */}
+              <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
+                {(
+                  [
+                    ["all", `트랙 전체 ${[...trackCounts.values()].reduce((a, b) => a + b, 0)}`],
+                    ...(["자동승인", "담당자검토", "자동거절"] as Verdict[]).map(
+                      (v) =>
+                        [v, `${REVIEW_TRACK_STYLE[v].track} ${trackCounts.get(v) ?? 0}`] as [
+                          TrackFilter,
+                          string,
+                        ],
+                    ),
+                  ] as [TrackFilter, string][]
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    onClick={() => setTrack(key)}
+                    className={`rounded-md px-2.5 py-1 font-medium transition ${
+                      track === key
                         ? "bg-white text-slate-900 shadow-sm"
                         : "text-slate-500 hover:text-slate-700"
                     }`}
@@ -439,7 +499,7 @@ function Metric({
 }: {
   label: string;
   value: number;
-  tone?: "good" | "warn" | "info";
+  tone?: "good" | "warn" | "info" | "bad";
 }) {
   const color =
     tone === "good"
@@ -448,7 +508,9 @@ function Metric({
         ? "text-amber-600"
         : tone === "info"
           ? "text-indigo-600"
-          : "text-slate-900";
+          : tone === "bad"
+            ? "text-orange-700"
+            : "text-slate-900";
   return (
     <div className="rounded-xl border border-slate-200 bg-white p-4">
       <p className="text-xs text-slate-400">{label}</p>

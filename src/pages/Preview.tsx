@@ -11,11 +11,16 @@
  *
  * 이 화면은 Supabase·모델 서버를 **전혀 호출하지 않는다**(설계 §7.1).
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { DetailMatchResult } from "../domain/types";
 import { HUMAN_REVIEW_NOTICE } from "../domain/constants";
-import { submitApplication } from "../adapters/applications";
+import {
+  getIntakeGate,
+  MINUTES_PER_CASE,
+  submitApplication,
+  type IntakeGate,
+} from "../adapters/applications";
 import { scoringRequestOf, type ScoringExtras } from "../domain/query";
 import BaselineComparison from "../components/BaselineComparison";
 import ConfirmScoringModal from "../components/ConfirmScoringModal";
@@ -44,6 +49,16 @@ export default function Preview() {
   const [modalOpen, setModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  /*
+    접수 게이트. 대기가 길면 심사 신청을 받지 않는다 — 건당 1분 순차 처리라
+    동시 유입이 몰리면 뒷사람이 분 단위로 밀린다.
+    **통계 비교는 게이트와 무관하게 계속 보인다**(§7.1의 핵심 제약).
+  */
+  const [gate, setGate] = useState<IntakeGate | null>(null);
+
+  useEffect(() => {
+    getIntakeGate().then(setGate);
+  }, []);
 
   if (!match) {
     return (
@@ -124,14 +139,27 @@ export default function Preview() {
           </button>
           <button
             onClick={() => setModalOpen(true)}
-            className="rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-700"
+            disabled={gate ? !gate.open : false}
+            className="rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             실제 심사 받기
           </button>
         </div>
-        <p className="mt-2 text-center text-xs text-slate-400">
-          심사는 건당 1분 정도 걸리고, 시작하면 취소할 수 없습니다.
-        </p>
+        {gate && !gate.open ? (
+          <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs leading-relaxed text-amber-800">
+            지금은 심사 신청을 받지 않습니다 — 앞에 <strong>{gate.waiting}건</strong>이 밀려
+            있어 <strong>약 {gate.etaMin}분</strong>이 걸립니다.{" "}
+            <strong>위 비교 결과는 그대로 확인하실 수 있습니다.</strong> 잠시 후 다시 시도해
+            주세요.
+          </p>
+        ) : (
+          <p className="mt-2 text-center text-xs text-slate-400">
+            {gate && !gate.unknown && gate.waiting > 0
+              ? `지금 대기 ${gate.waiting}건 · 예상 ${gate.etaMin}분 (약 ${MINUTES_PER_CASE}분에 1건 처리 기준)`
+              : "심사는 건당 1분 정도 걸립니다."}{" "}
+            시작하면 취소할 수 없습니다.
+          </p>
+        )}
       </section>
 
       <footer className="mt-8 rounded-lg bg-slate-100 px-4 py-4 text-xs leading-relaxed text-slate-500">
@@ -144,6 +172,7 @@ export default function Preview() {
         open={modalOpen}
         submitting={submitting}
         error={submitError}
+        gate={gate}
         onConfirm={handleConfirmScoring}
         onCancel={() => setModalOpen(false)}
       />

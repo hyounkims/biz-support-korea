@@ -11,7 +11,11 @@
  */
 import type { CaseOutcome, CaseResult, ScoringRequest } from "../domain/types";
 import { staticLookupAdapter } from "./lookup";
-import { getApplicationRow, getQueuePosition } from "./applications";
+import {
+  getApplicationRow,
+  getQueuePosition,
+  type StaffDecision,
+} from "./applications";
 import { supabase } from "./supabaseClient";
 
 /**
@@ -29,6 +33,12 @@ export type ResolveOutcome =
       origin: ResultOrigin;
       /** 과거 건(pastCase)의 실행 후 실제 결말. 신규 접수건에는 없다 */
       outcome?: CaseOutcome;
+      /**
+       * 담당자가 내린 최종 결정. 있으면 **모형 트랙보다 이것이 우선**이다 —
+       * 트랙은 "얼마나 자세히 볼지"이고 이건 실제 결론이다.
+       * 이 값이 없어서 신청자 화면의 진행 패널이 5단계(담당자 검토)에서 영원히 멈춰 있었다.
+       */
+      decision?: StaffDecision;
       inputQuery?: ScoringRequest;
     }
   /**
@@ -101,6 +111,7 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
       ...row.result,
       industryGroup: row.result.industryGroup ?? row.inputQuery.industryGroup,
     },
+    decision: row.decision ?? undefined,
     inputQuery: row.inputQuery,
   };
 }

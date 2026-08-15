@@ -130,7 +130,27 @@ export async function submitApplication(req: ScoringRequest): Promise<{ lookupId
  * 실패하면 null을 반환하고 화면은 순번 없이 "심사 중"만 보여준다 — 순번을 못 구했다고
  * 폴링 자체가 깨지면 안 된다.
  */
-const STALE_PENDING_MINUTES = 30;
+/**
+ * 이 시간을 넘긴 pending은 **큐가 아니라 멈춘 건**이다.
+ *
+ * 모델 서버가 응답하지 못한 채 남은 행은 영구히 pending으로 남는다 — 실제로 3.4일 된
+ * 행 13개가 쌓여 있는 걸 확인했다. 이 값을 창으로 써서:
+ *   ① 대기 순번이 계속 부풀지 않게 하고 (`getQueuePosition`)
+ *   ② 접수 게이트가 영원히 닫히지 않게 하고 (`getIntakeGate`)
+ *   ③ 담당자 리스트가 "심사 중"과 "응답 지연"을 구분하게 한다 (`staff.ts`)
+ */
+export const STALE_PENDING_MINUTES = 30;
+
+/** 모델 서버 처리율 가정 — 화면에 근거를 함께 표기한다("약 1분에 1건 처리 기준") */
+export const MINUTES_PER_CASE = 1;
+
+/** 이 인원을 넘으면 접수를 닫는다. 대기가 30분을 넘기지 않게 하는 값이다 */
+export const INTAKE_MAX_WAITING = 30;
+
+/** 유효 대기 창의 시작 시각 — 이 시각보다 오래된 pending은 세지 않는다 */
+function staleCutoff(from: string): string {
+  return new Date(new Date(from).getTime() - STALE_PENDING_MINUTES * 60_000).toISOString();
+}
 
 /**
  * 창(cutoff)을 **내 접수 시각 기준**으로 잡는다 — `Date.now()` 기준이 아니다.
@@ -140,19 +160,53 @@ const STALE_PENDING_MINUTES = 30;
  * 내 시각 기준이면 내 행은 항상 범위에 들어가므로 순번이 1 미만으로 떨어질 수 없다.
  */
 export async function getQueuePosition(createdAt: string): Promise<number | null> {
-  // 오래된 pending은 큐가 아니라 "멈춘 건"이다 — 모델 서버가 응답하지 못한 채 남은 행은
-  // 영구히 pending으로 남아 순번을 계속 부풀린다(실제로 이틀 전 행이 남아 있는 걸 확인).
-  const cutoff = new Date(
-    new Date(createdAt).getTime() - STALE_PENDING_MINUTES * 60_000,
-  ).toISOString();
   const { count, error } = await supabase
     .from("new_applications")
     .select("lookup_id", { count: "exact", head: true })
     .eq("status", "pending")
     .lte("created_at", createdAt)
-    .gte("created_at", cutoff);
+    .gte("created_at", staleCutoff(createdAt));
   if (error || count == null) return null;
   return Math.max(1, count);
+}
+
+export interface IntakeGate {
+  /** 지금 심사 신청을 받을 수 있는가 */
+  open: boolean;
+  /** 유효 대기 건수 — **정체 건은 빼고 센다** */
+  waiting: number;
+  /** 예상 대기(분). `waiting × MINUTES_PER_CASE` — 처리율 가정이므로 화면에 근거를 밝힌다 */
+  etaMin: number;
+  /** 대기 수를 못 구했으면 true — 이때는 막지 않는다(모르면 열어 둔다) */
+  unknown: boolean;
+}
+
+/**
+ * 접수 게이트 — 대기가 너무 길면 심사 신청을 받지 않는다.
+ *
+ * **정체 건을 대기 인원으로 세면 안 된다.** `status = "pending"`을 그대로 세면 지금
+ * 프로덕션의 3.4일 된 13건이 영구히 잡혀서, 처리량이 0인데 "예상 13분"을 표시하고
+ * 게이트가 **영영 열리지 않는다.** `getQueuePosition`과 같은 창을 쓴다.
+ *
+ * 조회 실패 시 `unknown: true, open: true` — 대기 수를 모른다고 접수를 막으면
+ * DB가 잠깐 흔들릴 때 체험 자체가 멈춘다. 막는 쪽이 아니라 여는 쪽으로 실패한다.
+ */
+export async function getIntakeGate(): Promise<IntakeGate> {
+  const now = new Date().toISOString();
+  const { count, error } = await supabase
+    .from("new_applications")
+    .select("lookup_id", { count: "exact", head: true })
+    .eq("status", "pending")
+    .gte("created_at", staleCutoff(now));
+  if (error || count == null) {
+    return { open: true, waiting: 0, etaMin: 0, unknown: true };
+  }
+  return {
+    open: count < INTAKE_MAX_WAITING,
+    waiting: count,
+    etaMin: count * MINUTES_PER_CASE,
+    unknown: false,
+  };
 }
 
 /** 신규 신청 건 1개 조회 (상태 포함 — 화면 폴링용) */

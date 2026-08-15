@@ -16,6 +16,11 @@ interface NavItem {
   end?: boolean;
 }
 
+/*
+  항목이 하나뿐이다. 조회번호 재조회는 **체험 시작 화면 맨 위**에 입력칸으로 두었다 —
+  NavLink에 해시(`/#lookup`)를 걸면 같은 라우트에서는 스크롤이 일어나지 않아
+  "눌러도 아무 일이 없는" 메뉴가 된다. 동작하지 않는 입구는 없는 것보다 나쁘다.
+*/
 const APPLICANT_ITEMS: NavItem[] = [{ to: "/", label: "체험 시작", end: true }];
 
 const STAFF_ITEMS: NavItem[] = [

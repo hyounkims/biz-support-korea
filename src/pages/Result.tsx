@@ -11,6 +11,11 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { resolveCase } from "../adapters/resolve";
+import {
+  DECISION_LABEL,
+  STALE_PENDING_MINUTES,
+  type StaffDecision,
+} from "../adapters/applications";
 import { stubStateAdapter } from "../adapters/state";
 import { getDetailMatch } from "../adapters/detailStats";
 import type {
@@ -71,6 +76,15 @@ export default function Result() {
   // 어떤 요인이 기본값으로 계산됐는지 판단하는 폴백 근거(설계 §9.3 ⑭).
   // 모델 서버가 `appliedDefaults`를 실어 주면 그쪽이 정본이 된다.
   const [inputQuery, setInputQuery] = useState<ScoringRequest | null>(null);
+  /**
+   * 폴링을 멈춘 상태. 모형 서버가 응답하지 않으면 3초마다 영원히 두드려 봐야 소용이 없고
+   * 서버가 살아날 때 부하만 늘린다. 대신 [다시 확인] 버튼으로 사용자가 직접 재시도한다.
+   */
+  /** 담당자 최종 결정 — 있으면 트랙보다 이것이 우선 표시된다 */
+  const [decision, setDecision] = useState<StaffDecision | null>(null);
+  const [pollStopped, setPollStopped] = useState(false);
+  /** [다시 확인]을 누르면 올라가 폴링 effect를 처음부터 다시 돌린다 */
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     staticStatsAdapter
@@ -104,6 +118,7 @@ export default function Result() {
         setResult(outcome.result);
         setOrigin(outcome.origin);
         setOutcome(outcome.outcome ?? null);
+        setDecision(outcome.decision ?? null);
         setInputQuery(outcome.inputQuery ?? null);
         setPending(false);
         if (!navState.match) void restoreMatch(outcome.inputQuery);
@@ -111,8 +126,21 @@ export default function Result() {
         setPending(true);
         setQueuePosition(outcome.queuePosition);
         setPendingSince(outcome.createdAt);
+        setInputQuery(outcome.inputQuery ?? null);
         if (!navState.match) void restoreMatch(outcome.inputQuery);
-        timer = setTimeout(poll, 3000);
+        /*
+          접수 후 STALE_PENDING_MINUTES가 지나도 결과가 없으면 **폴링을 멈춘다.**
+          지금 프로덕션에 3.4일 된 pending이 13건 있는데, 그 화면들은 3초마다 무한히
+          질의하고 있었다. 서버가 죽은 동안 부하만 늘리고 사용자에게 주는 정보는 없다.
+          늦게 도착한 콜백은 DB에 반영되므로 [다시 확인]이나 재방문으로 볼 수 있다.
+        */
+        const elapsedMin = (Date.now() - new Date(outcome.createdAt).getTime()) / 60_000;
+        if (elapsedMin >= STALE_PENDING_MINUTES) {
+          setPollStopped(true);
+        } else {
+          setPollStopped(false);
+          timer = setTimeout(poll, 3000);
+        }
       } else if (outcome.kind === "error") {
         setScoreError(outcome.message);
         setPending(false);
@@ -130,10 +158,14 @@ export default function Result() {
     };
     // navState.match는 최초 마운트 시점의 값만 의미가 있다(라우팅으로 들어온 직후).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lookupId]);
+  }, [lookupId, retryTick]);
 
-  // 우측 패널 단계: 모형 계산이 끝났으면 다음은 사람(담당자 검토)이다.
-  useProgressStep(result ? 5 : 4);
+  /*
+    우측 패널 단계 — 담당자가 결정하면 **6단계(최종 결정)까지 간다.**
+    예전에는 result만 보고 5로 고정해서, 담당자가 승인·거절을 눌러도 신청자 화면은
+    영원히 "담당자 검토 중"이었다. 6단계는 도달 불가능한 단계였다.
+  */
+  useProgressStep(decision ? 6 : result ? 5 : 4);
 
   async function handleAppeal() {
     if (!result) return;
@@ -169,6 +201,9 @@ export default function Result() {
     "기본값으로 계산됐다"는 거짓말이 과거 건에 붙는다(설계 §9.3 ⑨·⑫와 같은 누출).
   */
   const defaulted = result && !isPastCase ? defaultedFactors(inputQuery) : [];
+  const measureLine = result
+    ? `예측 위험도 ${result.pdPct.toFixed(2)}% (${result.grade}등급) · 허용 기준선 ${result.thresholdPct.toFixed(1)}%`
+    : "";
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
@@ -224,9 +259,23 @@ export default function Result() {
               )}
             </section>
           ) : (
-            <section className={`rounded-xl border p-5 ${v.banner}`}>
+            <section
+              className={`rounded-xl border p-5 ${decision ? DECISION_STYLE[decision].banner : v.banner}`}
+            >
+              {/*
+                담당자 결정이 있으면 **그것이 머리에 온다.** 트랙은 "얼마나 자세히 볼지"였고
+                이건 실제 결론이다 — 둘을 나란히 두면 무엇이 최종인지 흐려진다.
+              */}
               <div className="flex flex-wrap items-center gap-2">
-                <TrackBadge verdict={result.verdict} mode="new" showHint />
+                {decision ? (
+                  <span
+                    className={`rounded-full px-3 py-1 text-sm font-bold ${DECISION_STYLE[decision].badge}`}
+                  >
+                    담당자 결정: {DECISION_LABEL[decision]}
+                  </span>
+                ) : (
+                  <TrackBadge verdict={result.verdict} mode="new" showHint />
+                )}
                 <span className="text-xs text-slate-500">조회번호 {result.lookupId}</span>
               </div>
               {/*
@@ -236,23 +285,44 @@ export default function Result() {
                 고쳐도 본문이 판정을 말해 버린다. 구조화 필드로 다시 조립한다(설계 §9.3 ⑫).
                 트랙 배정을 기준선 비교로 설명하지 않는 이유는 notice.ts 주석 참조(§9.3 ⑬).
               */}
-              {notice && (
+              {decision ? (
                 <>
-                  <p className="mt-3 text-base font-bold text-slate-800">{notice.headline}</p>
-                  <p className="mt-1 text-sm leading-relaxed text-slate-700">{notice.body}</p>
-                  <p className="mt-2 text-xs tabular-nums text-slate-500">{notice.measure}</p>
-                  {notice.precedent && (
-                    <p className="mt-2 text-xs leading-relaxed text-slate-500">
-                      {notice.precedent}
-                    </p>
-                  )}
+                  <p className="mt-3 text-sm leading-relaxed text-slate-700">
+                    담당자가 서류와 사업 상황을 직접 확인하고 내린 결정입니다.
+                  </p>
+                  {/*
+                    트랙과 결정이 어긋난 건은 그 사실을 말한다 — 대표 사례의 modelAgreed
+                    문구와 같은 취지다. "모형은 참고 자료일 뿐"이 문구가 아니라 사례로 드러난다.
+                  */}
+                  <p className="mt-2 rounded-lg bg-white/70 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
+                    모형은 이 건을 <strong>{v.track}</strong> 트랙으로 보았고
+                    {decisionMatchesTrack(result.verdict, decision)
+                      ? ", 담당자 결정도 같은 방향이었습니다."
+                      : ", 담당자 결정은 그와 다른 방향이었습니다 — 모형이 보지 못한 사정이 있었다는 뜻입니다."}
+                  </p>
+                  <p className="mt-2 text-xs tabular-nums text-slate-500">{measureLine}</p>
                 </>
+              ) : (
+                notice && (
+                  <>
+                    <p className="mt-3 text-base font-bold text-slate-800">{notice.headline}</p>
+                    <p className="mt-1 text-sm leading-relaxed text-slate-700">{notice.body}</p>
+                    <p className="mt-2 text-xs tabular-nums text-slate-500">{notice.measure}</p>
+                    {notice.precedent && (
+                      <p className="mt-2 text-xs leading-relaxed text-slate-500">
+                        {notice.precedent}
+                      </p>
+                    )}
+                  </>
+                )
               )}
-              {/* 사람이 직접 심사한다는 점을 트랙 표시 바로 아래에서 강조한다 */}
-              <p className="mt-3 flex gap-2 rounded-lg bg-white/70 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
-                <span aria-hidden>👤</span>
-                <span>{HUMAN_REVIEW_NOTICE}</span>
-              </p>
+              {/* 결정 전에만 "아직 최종이 아니다"를 강조한다 — 결정 후에는 사실이 아니다 */}
+              {!decision && (
+                <p className="mt-3 flex gap-2 rounded-lg bg-white/70 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
+                  <span aria-hidden>👤</span>
+                  <span>{HUMAN_REVIEW_NOTICE}</span>
+                </p>
+              )}
             </section>
           )}
 
@@ -333,6 +403,8 @@ export default function Result() {
         /* 결과 자리를 비워두지 않고 진행 상태를 알린다 — 비교 섹션은 아래에서 이미 보인다 */
         <ScoringStatusBanner
           pending={pending}
+          pollStopped={pollStopped}
+          onRetry={() => setRetryTick((t) => t + 1)}
           error={scoreError}
           notFound={notFound}
           queuePosition={queuePosition}
@@ -390,6 +462,12 @@ export default function Result() {
             실제로 관측된 사실입니다. 당시 심사가 이 트랙 체계로 이뤄진 것은 아니며, 어떤
             판정이 있었는지는 이 데이터에 들어 있지 않습니다.
           </>
+        ) : decision ? (
+          <>
+            <strong>이 결과는 담당자가 직접 내린 결정입니다.</strong> 모형이 배정한 심사
+            트랙은 담당자가 참고한 자료 중 하나였습니다. 결정에 대해 설명을 요구하고 이의를
+            제기할 권리가 있습니다.
+          </>
         ) : (
           <>
             <strong>모형은 지원 여부를 결정하지 않습니다.</strong> 모형이 하는 일은 담당자가
@@ -409,18 +487,43 @@ export default function Result() {
   );
 }
 
+/** 담당자 결정 배지 색 — 트랙 색과 구분되게 둔다(결정은 트랙이 아니다) */
+const DECISION_STYLE: Record<StaffDecision, { banner: string; badge: string }> = {
+  approved: { banner: "bg-emerald-50 border-emerald-300", badge: "bg-emerald-600 text-white" },
+  rejected: { banner: "bg-rose-50 border-rose-300", badge: "bg-rose-600 text-white" },
+  held: { banner: "bg-slate-50 border-slate-300", badge: "bg-slate-600 text-white" },
+};
+
+/**
+ * 모형 트랙과 담당자 결정이 같은 방향인가.
+ *
+ * 신속심사(위험 낮게 봄) ↔ 승인, 정밀심사(위험 높게 봄) ↔ 거절이 "같은 방향"이다.
+ * 일반심사와 보류는 방향이 없으므로 **일치로 보지 않는다** — 억지로 맞다고 말하면
+ * 없는 인과를 만드는 것이다(설계 §9.3 ⑬).
+ */
+function decisionMatchesTrack(verdict: CaseResult["verdict"], decision: StaffDecision): boolean {
+  if (decision === "approved") return verdict === "자동승인";
+  if (decision === "rejected") return verdict === "자동거절";
+  return false;
+}
+
 /** 이 시간을 넘기면 "평소보다 오래 걸린다"고 알린다 (건당 1분 기준의 여유값) */
 const SLOW_WAIT_MINUTES = 5;
 
 /** 심사 진행 상태 — 결과가 아직 없을 때 트랙 섹션 자리에 들어간다 */
 function ScoringStatusBanner({
   pending,
+  pollStopped,
+  onRetry,
   error,
   notFound,
   queuePosition,
   pendingSince,
 }: {
   pending: boolean;
+  /** 자동 새로고침을 멈춘 상태 — 서버 응답이 지연되고 있다 */
+  pollStopped: boolean;
+  onRetry: () => void;
   error: string | null;
   notFound: boolean;
   /** 심사 대기 순번. null이면 순번 없이 표시한다 */
@@ -447,7 +550,9 @@ function ScoringStatusBanner({
       ? Math.floor((Date.now() - new Date(pendingSince).getTime()) / 60_000)
       : null;
 
-  const stalled = elapsedMin != null && elapsedMin >= SLOW_WAIT_MINUTES;
+  // 화면 문구는 SLOW_WAIT_MINUTES(5분)부터 바뀌고, 폴링은 STALE_PENDING_MINUTES(30분)에 멈춘다.
+  // 둘을 나눈 이유: "오래 걸린다"는 알림은 일찍 줘야 하고, 자동 재시도는 늦게 포기해야 한다.
+  const slow = elapsedMin != null && elapsedMin >= SLOW_WAIT_MINUTES;
 
   if (pending) {
     return (
@@ -457,7 +562,7 @@ function ScoringStatusBanner({
           <span className="font-semibold text-slate-700">심사 중</span>
           {/* 대기 순번 — 서버가 자기 큐 순번을 주기 시작하면 그 값으로 교체된다 */}
           {/* 정체된 건은 순번이 접수 시점 값이라 현재 상태를 말해주지 않는다 → 감춘다 */}
-          {queuePosition != null && !stalled && (
+          {queuePosition != null && !slow && (
             <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700 tabular-nums">
               대기 {queuePosition}번째
             </span>
@@ -478,11 +583,26 @@ function ScoringStatusBanner({
           표시되며, 창을 닫아도 조회번호로 다시 확인할 수 있습니다. 그동안 아래 비교 결과를
           먼저 확인해 보세요.
         </p>
-        {stalled && (
-          <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-700">
-            평소보다 오래 걸리고 있습니다. 모형 서버가 응답하지 못하는 상태일 수 있습니다 —
-            조회번호를 저장해 두시면 나중에 결과를 확인하실 수 있습니다.
-          </p>
+        {pollStopped ? (
+          <div className="mt-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-xs leading-relaxed text-orange-900">
+            <p>
+              <strong>모형 서버 응답이 지연되고 있습니다.</strong> 자동 새로고침을 멈췄습니다 —
+              결과가 도착하면 저장되므로, 조회번호로 나중에 다시 확인하실 수 있습니다.
+            </p>
+            <button
+              onClick={onRetry}
+              className="mt-2 rounded-lg border border-orange-300 bg-white px-3 py-1.5 font-semibold text-orange-900 transition hover:bg-orange-100"
+            >
+              지금 다시 확인
+            </button>
+          </div>
+        ) : (
+          slow && (
+            <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-700">
+              평소보다 오래 걸리고 있습니다. 모형 서버가 응답하지 못하는 상태일 수 있습니다 —
+              조회번호를 저장해 두시면 나중에 결과를 확인하실 수 있습니다.
+            </p>
+          )
         )}
       </div>
     );
