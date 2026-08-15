@@ -63,8 +63,13 @@ raw["개업일_dt"] = pd.to_datetime(raw["개업일자"], format="%Y%m")
 raw["업력년"] = (raw["대출일_dt"] - raw["개업일_dt"]).dt.days / 365.25
 sales_cols = ["매출액(실행연도Y-3년)", "매출액(실행연도Y-2년)", "매출액(실행연도Y-1년)"]
 raw["평균매출_만원"] = raw[sales_cols].mean(axis=1) / 10000
+# 매출변동성 = 3개년 CV. `serving_table2.py:41`과 **같은 정의**를 쓴다 —
+# 폼에서 3개년을 안 받았을 때 서버가 채울 모집단 기준값을 화면이 말해 줘야 하므로,
+# 정의가 어긋나면 "기본값 0.285"라는 안내 자체가 거짓이 된다.
+raw["매출변동성"] = (raw[sales_cols].std(axis=1) / raw[sales_cols].mean(axis=1)).clip(0, 1.2)
 
-df = res.merge(raw[["대출계좌번호", "업력년", "평균매출_만원", "사고여부", "고객상태"]],
+df = res.merge(raw[["대출계좌번호", "업력년", "평균매출_만원", "사고여부", "고객상태",
+                    "CB신용평점", "매출변동성"]],
                left_on="대출ID", right_on="대출계좌번호", how="left")
 # 실측 결말 — client_results 42,655건은 **전부 승인·실행된 과거 이력**이다(원천에 승인/거절
 # 컬럼이 아예 없고 대출실행일 결측이 0건). 따라서 이 데이터로 말할 수 있는 것은 "심사 결과"가
@@ -78,6 +83,13 @@ df["ig"] = df["code5"].str[:2].map(DIV2GROUP).fillna("etc")
 df["신청금액_만원"] = df["신청금액_원"] / 10000
 # 연매출은 결측을 채우지 않는다. 과거 fillna(8000)이 있었으나, 이 통계는 신청자에게
 # "이 업종 평균 연매출 X만원"으로 직접 표시되므로 채운 값은 잘못된 공표 수치가 된다(설계 §8).
+
+# 모형이 산출한 8개 요인 기여도(pp). `client_results`에 다 들어 있는데 화면에는 Top3 텍스트만
+# 나가고 있었다 — 사유 3건은 이 8개를 절대값 순으로 자른 결과다.
+# **0은 결측이 아니다**: 기존이력 "이력없음", 씬파일러 미해당이 0.00으로 나온다.
+CONTRIB_FACTORS = ["신용점수", "매출변동성", "상환부담", "업력",
+                   "업종", "자금유형", "기존이력", "씬파일러보정"]
+
 
 def to_result(r):
     reasons = []
@@ -100,6 +112,7 @@ def to_result(r):
         "amountManwon": int(round(r["신청금액_원"] / 10000)), "pdPct": float(r["예측부도확률_pct"]),
         "grade": r["위험등급"], "thresholdPct": float(r["허용부실률기준_pct"]), "verdict": r["자동판정"],
         "reasons": reasons, "noticeText": r["신청자_안내문"],
+        "contributions": {f: round(float(r[f"기여도_{f}_pp"]), 2) for f in CONTRIB_FACTORS},
         "industryGroup": None if pd.isna(ig) else ig,
     }
 
@@ -309,6 +322,44 @@ fund_types = [
     for f, c in df["자금유형"].value_counts().items()
 ]
 
+# ---- 신용점수 밴드 : 경계도 대표값도 **데이터에서** 정한다 ----
+#
+# 손으로 "600 미만 / 600~750 / 750 이상" 같은 경계를 적으면 안 된다 — 실데이터 CB신용평점은
+# 1000점 척도라 p10이 이미 740이고, 그런 경계는 90%를 한 구간에 몰아넣는다.
+# 매출·금액 밴드가 한 구간에 50~59% 쏠려 재조정했던 것과 같은 실수다(설계 §9.2 ③).
+#
+# 경계는 4분위, 대표값은 **그 구간의 실제 중앙값**이다(bands.ts의 업력·매출·금액과 같은 규칙).
+_cb = df["CB신용평점"].dropna()
+_cb_edges = [round(float(_cb.quantile(q)) / 10) * 10 for q in (0.25, 0.50, 0.75)]
+_cb_keys = ["lt1", "b2", "b3", "ge4"]
+credit_bands = []
+for i, key in enumerate(_cb_keys):
+    lo = _cb_edges[i - 1] if i > 0 else None
+    hi = _cb_edges[i] if i < len(_cb_edges) else None
+    sub_cb = _cb[((_cb >= lo) if lo is not None else True) & ((_cb < hi) if hi is not None else True)]
+    credit_bands.append({
+        "key": key,
+        "min": None if lo is None else int(lo),
+        "max": None if hi is None else int(hi),
+        "n": int(len(sub_cb)),
+        "pct": round(len(sub_cb) / len(_cb) * 100, 1),
+        # 대표값 = 실제 중앙값. 사용자가 구간만 고르면 이 값으로 보낸다.
+        "median": int(sub_cb.median()),
+    })
+# 한 구간에 절반 이상이 몰리면 밴드가 정보를 잃는다 — 산출 단계에서 막는다.
+_max_share = max(b["pct"] for b in credit_bands)
+assert _max_share < 50, f"신용점수 밴드가 한 구간에 쏠렸다: {_max_share}%"
+
+# 미입력 시 서버가 채울 모집단 기준값. 화면이 "기본값으로 계산됐다"고 말할 때
+# **무엇으로 채웠는지**를 함께 밝히기 위한 값이다(수치를 지어내지 않는다, 설계 §9.3 ⑥).
+population_defaults = {
+    "creditScore": int(_cb.median()),
+    "salesVolatility": round(float(df["매출변동성"].median()), 3),
+    # 씬파일러 = CB신용평점 결측(serving_table2.py:71). "대출 이력 없음"이 아니다.
+    "thinFilePct": round(float(df["CB신용평점"].isna().mean()) * 100, 1),
+    "priorHistory": "이력없음",
+}
+
 detail_stats = {
     "meta": {
         "totalRows": int(len(df)),
@@ -319,6 +370,8 @@ detail_stats = {
     "groups": groups,
     "industries": industries,
     "fundTypes": fund_types,
+    "creditBands": credit_bands,
+    "populationDefaults": population_defaults,
     "byDetailFund": by_detail_fund,
     "byDetail": by_detail,
     "byGroupFund": by_group_fund,
@@ -485,6 +538,15 @@ for b in risk_bands:
 print(f"  판별력: 상위 {risk_capture['topBandPct']}% 구간이 전체 부실의"
       f" {risk_capture['defaultSharePct']}% 포함")
 print(f"  정책 변수(policyCutRate) {policy_cut_rate}% — 기준선 위치로 정해지는 값, 성능 지표 아님")
+
+print()
+print("=== 신용점수 밴드 (CB신용평점 실측 4분위) ===")
+for b in credit_bands:
+    rng = f"{b['min'] or ''}~{b['max'] or ''}".strip("~")
+    print(f"  {b['key']:>4} {rng:>9}  n={b['n']:6,}  {b['pct']:5.1f}%  대표값(중앙값) {b['median']}")
+print(f"  미입력 시 모집단 기준값: 신용점수 {population_defaults['creditScore']} · "
+      f"매출변동성 {population_defaults['salesVolatility']} · "
+      f"씬파일러 {population_defaults['thinFilePct']}%")
 
 # 밴드 경계 조정용 참고 분위수 (constants.ts 경계를 손볼 때 근거로 쓴다, 설계 §5.4-(2))
 print()

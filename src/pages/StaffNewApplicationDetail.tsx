@@ -19,6 +19,7 @@ import {
 } from "../adapters/applications";
 import { REVIEW_TRACK_STYLE } from "../domain/constants";
 import { composeTrackNotice, trackNoticeText } from "../domain/notice";
+import { contributionsAsReasons, defaultedFactors } from "../domain/pipeline";
 import type { RiskBandShare } from "../domain/stats";
 import { staticStatsAdapter } from "../adapters/stats";
 import { ageBandLabel, amountBandLabel, salesBandLabel } from "../domain/bands";
@@ -133,6 +134,12 @@ export default function StaffNewApplicationDetail() {
   const overLine = diffPp > 0;
   // 편집 전 안내문. 매 렌더 재계산이라 통계가 늦게 와도 값이 반영된다.
   const composedNotice = c ? trackNoticeText(composeTrackNotice(c, bands)) : "";
+  /*
+    입력되지 않아 기본값으로 계산된 요인. 담당자에게는 두 가지 의미가 있다:
+      ① 이 예측이 얕다는 경고 — 온전한 예측으로 오인하면 안 된다
+      ② **무엇을 서류로 확인해야 하는지**의 목록
+  */
+  const defaulted = defaultedFactors(input);
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-6">
@@ -280,8 +287,32 @@ export default function StaffNewApplicationDetail() {
         <section className="rounded-xl border border-slate-200 bg-white p-5">
           <h2 className="mb-3 text-sm font-semibold text-slate-800">
             변수 기여도 (양방향)
+            {c.contributions && (
+              <span className="ml-1 font-normal text-slate-400">8개 요인 전체</span>
+            )}
           </h2>
-          <ReasonBars reasons={c.reasons} bidirectional />
+          {defaulted.length > 0 && (
+            <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
+              이 건은 <strong>{defaulted.join(" · ")}</strong> 정보 없이 계산됐습니다 —
+              신청자가 선택 입력을 비웠고 모집단 중앙값이 쓰였습니다.{" "}
+              <strong>서류로 확인해 주세요.</strong>
+            </p>
+          )}
+          {/*
+            담당자에게는 Top3가 아니라 **8개 전체**를 보여준다. 상쇄 관계("연체 이력이
+            있지만 성실상환도 있어 상쇄 중")를 보려면 잘린 목록으로는 부족하다.
+            contributions가 없는 옛 결과는 기존 Top3로 폴백한다.
+          */}
+          <ReasonBars
+            reasons={c.contributions ? contributionsAsReasons(c.contributions) : c.reasons}
+            bidirectional
+          />
+          {c.contributions && (
+            <p className="mt-3 text-xs leading-relaxed text-slate-400">
+              0.00%p는 정보 없음이 아니라 <strong>영향이 없었다</strong>는 뜻입니다
+              (예: 정책자금 이력 없음, 씬파일러 미해당).
+            </p>
+          )}
         </section>
       </div>
 

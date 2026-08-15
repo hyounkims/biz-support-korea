@@ -8,10 +8,12 @@
  * `detailStats.ts`와 같은 JSON을 읽으므로 fetch·캐시를 여기서 공유한다.
  */
 import type {
+  CreditBand,
   DetailStat,
   FundMixEntry,
   IndustryGroupOption,
   IndustryOption,
+  PopulationDefaults,
 } from "../domain/types";
 
 const DATA_BASE = "/data";
@@ -26,6 +28,8 @@ export interface DetailStatsFile {
   groups: IndustryGroupOption[];
   industries: IndustryOption[];
   fundTypes: { name: string; n: number }[];
+  creditBands: CreditBand[];
+  populationDefaults: PopulationDefaults;
   byDetailFund: Record<string, DetailStat>;
   byDetail: Record<string, DetailStat>;
   byGroupFund: Record<string, DetailStat>;
@@ -80,6 +84,33 @@ export async function getIndustries(groupKey: string): Promise<IndustryOption[]>
 /** 정책자금 유형 — 통계 조회의 키이므로 반드시 데이터에서 온 문자열을 쓴다 */
 export async function getFundTypes(): Promise<string[]> {
   return (await loadDetailStats()).fundTypes.map((f) => f.name);
+}
+
+/**
+ * 신용점수 밴드 — **경계도 대표값도 데이터에서 온다.**
+ *
+ * 업력·매출·금액 밴드는 `bands.ts`에 상수로 박혀 있는데(기존 ScoringRequest 계약 때문),
+ * 신용점수는 새 필드라 그 제약이 없다. 실데이터 CB신용평점은 1000점 척도라
+ * 손으로 적은 경계("750 이상")가 90%를 한 구간에 몰아넣는다 — 데이터에서 읽으면
+ * 그 실수 자체가 불가능해진다(설계 §9.2 ②·③).
+ */
+export async function getCreditBands(): Promise<CreditBand[]> {
+  return (await loadDetailStats()).creditBands;
+}
+
+/**
+ * 미입력 항목을 서버가 무엇으로 채우는지 — 화면이 "기본값으로 계산됐다"고 말할 때
+ * **무엇으로 채웠는지까지** 밝히기 위한 값이다. 우리가 지어내지 않는다(설계 §9.3 ⑥).
+ */
+export async function getPopulationDefaults(): Promise<PopulationDefaults> {
+  return (await loadDetailStats()).populationDefaults;
+}
+
+/** 밴드 표시 라벨 — 경계가 데이터에서 오므로 라벨도 여기서 만든다 */
+export function creditBandLabel(b: CreditBand): string {
+  if (b.min == null) return `${b.max}점 미만`;
+  if (b.max == null) return `${b.min}점 이상`;
+  return `${b.min}~${b.max}점`;
 }
 
 /**

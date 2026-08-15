@@ -29,6 +29,7 @@ import {
   REVIEW_TRACK_STYLE,
 } from "../domain/constants";
 import { composeTrackNotice } from "../domain/notice";
+import { contributionsAsReasons, defaultedFactors } from "../domain/pipeline";
 import type { RiskBandShare } from "../domain/stats";
 import { staticStatsAdapter } from "../adapters/stats";
 import RiskSpectrum from "../components/RiskSpectrum";
@@ -67,6 +68,9 @@ export default function Result() {
   const [appealMsg, setAppealMsg] = useState<string | null>(null);
   // 안내문의 "과거 이 구간의 실제 결말"에 쓴다. 못 읽으면 그 문장만 빠진다(수치를 만들지 않는다).
   const [bands, setBands] = useState<RiskBandShare[] | null>(null);
+  // 어떤 요인이 기본값으로 계산됐는지 판단하는 폴백 근거(설계 §9.3 ⑭).
+  // 모델 서버가 `appliedDefaults`를 실어 주면 그쪽이 정본이 된다.
+  const [inputQuery, setInputQuery] = useState<ScoringRequest | null>(null);
 
   useEffect(() => {
     staticStatsAdapter
@@ -100,6 +104,7 @@ export default function Result() {
         setResult(outcome.result);
         setOrigin(outcome.origin);
         setOutcome(outcome.outcome ?? null);
+        setInputQuery(outcome.inputQuery ?? null);
         setPending(false);
         if (!navState.match) void restoreMatch(outcome.inputQuery);
       } else if (outcome.kind === "pending") {
@@ -158,6 +163,12 @@ export default function Result() {
   const isPastCase = origin === "pastCase";
   // 신규 접수건 안내문은 웹이 조립한다 — 모델 원문에 "지원이 어렵습니다"가 들어 있다(§9.3 ⑫)
   const notice = result && !isPastCase ? composeTrackNotice(result, bands) : null;
+  /*
+    기본값으로 계산된 요인 — **과거 건에는 계산하지 않는다.**
+    대표 사례 6건은 `client_results`라 8요인이 전부 실측이다. 여기서 안 막으면
+    "기본값으로 계산됐다"는 거짓말이 과거 건에 붙는다(설계 §9.3 ⑨·⑫와 같은 누출).
+  */
+  const defaulted = result && !isPastCase ? defaultedFactors(inputQuery) : [];
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-8">
@@ -284,10 +295,38 @@ export default function Result() {
 
           <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="mb-3 text-sm font-semibold text-slate-800">주요 위험 요인</h2>
+            {/*
+              입력하지 않아 모집단 기본값이 쓰인 요인을 밝힌다. 이 안내가 없으면 8개를
+              나열해 놓고 절반만 보낸 상태가 개인화된 설명처럼 읽힌다(설계 §9.3 ⑭).
+              **모두 입력했으면 나오지 않는다** — 빈 경고를 상시 노출하지 않는다.
+            */}
+            {defaulted.length > 0 && (
+              <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
+                <strong>{defaulted.join(" · ")}</strong>은(는) 입력하지 않으셔서 전체 신청자의
+                중앙값으로 계산됐습니다. 조건을 다시 입력할 때 &quot;더 정확하게 보기&quot;에
+                채우시면 이 요인들도 본인 값으로 반영됩니다.
+              </p>
+            )}
             <ReasonBars reasons={result.reasons} />
             <p className="mt-3 text-xs text-slate-400">
               빨강 = 위험 증가 요인, 파랑 = 위험 감소(긍정) 요인
             </p>
+            {/* 모형이 낸 8개 기여도 전체 — 위 3건은 이 값을 절대값 순으로 자른 것이다 */}
+            {result.contributions && (
+              <details className="mt-4 border-t border-slate-100 pt-3">
+                <summary className="cursor-pointer text-xs font-medium text-slate-500 hover:text-slate-700">
+                  모형이 본 8개 요인 전체 보기
+                </summary>
+                <div className="mt-3">
+                  <ReasonBars reasons={contributionsAsReasons(result.contributions)} />
+                  <p className="mt-3 text-xs leading-relaxed text-slate-400">
+                    위 3건은 이 8개를 영향이 큰 순으로 자른 것입니다.{" "}
+                    <strong>0.00%p는 정보가 없다는 뜻이 아니라</strong> 그 요인이 이 건의
+                    위험도를 올리지도 내리지도 않았다는 뜻입니다.
+                  </p>
+                </div>
+              </details>
+            )}
           </section>
         </>
       ) : (

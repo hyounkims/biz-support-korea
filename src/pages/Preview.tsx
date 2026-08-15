@@ -16,7 +16,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import type { DetailMatchResult } from "../domain/types";
 import { HUMAN_REVIEW_NOTICE } from "../domain/constants";
 import { submitApplication } from "../adapters/applications";
-import { scoringRequestOf } from "../domain/query";
+import { scoringRequestOf, type ScoringExtras } from "../domain/query";
 import BaselineComparison from "../components/BaselineComparison";
 import ConfirmScoringModal from "../components/ConfirmScoringModal";
 import { useProgressStep } from "../components/AppShell";
@@ -25,10 +25,21 @@ export default function Preview() {
   useProgressStep(2); // 우측 패널: 유사 집단 비교 단계 (아직 심사 전)
   const location = useLocation();
   const navigate = useNavigate();
-  const navState = (location.state as { match?: DetailMatchResult; region?: string } | null) ?? {};
+  const navState =
+    (location.state as {
+      match?: DetailMatchResult;
+      region?: string;
+      extras?: ScoringExtras;
+    } | null) ?? {};
   const match = navState.match ?? null;
-  // 소재지는 통계 조회 키가 아니라 표시·저장용이라 MatchQuery 밖에서 따라온다(domain/query.ts).
-  const region = navState.region;
+  /*
+    소재지와 선택 입력(신용점수·3개년 매출·정책자금 이력)은 통계 조회 키가 아니라
+    스코어링·표시용이라 MatchQuery 밖에서 따라온다(domain/query.ts의 ScoringExtras).
+    `region`은 예전부터 따로 다뤄 왔으므로 extras에 없으면 그 값을 쓴다 — 조건 수정으로
+    되돌아왔다가 다시 온 경로에서 한쪽만 남는 경우를 막는다.
+  */
+  const extras: ScoringExtras = { region: navState.region, ...(navState.extras ?? {}) };
+  const region = extras.region;
 
   const [modalOpen, setModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -47,14 +58,15 @@ export default function Preview() {
 
   /** 조건 수정 — 입력값을 그대로 들고 폼으로 돌아간다(일부만 바꿔 다시 비교할 수 있게) */
   function handleEdit() {
-    navigate("/", { state: { prefill: match!.query, region } });
+    // 선택 입력도 함께 되돌려준다 — 일부만 복원되면 사용자가 다시 채워야 한다.
+    navigate("/", { state: { prefill: match!.query, region, extras } });
   }
 
   async function handleConfirmScoring() {
     setSubmitting(true);
     setSubmitError(null);
     try {
-      const { lookupId } = await submitApplication(scoringRequestOf(match!.query, { region }));
+      const { lookupId } = await submitApplication(scoringRequestOf(match!.query, extras));
       // 비교 결과를 함께 넘겨 결과 화면에서 다시 계산하지 않게 한다.
       navigate(`/result/${lookupId}`, { state: { match, applied: true } });
     } catch (err) {

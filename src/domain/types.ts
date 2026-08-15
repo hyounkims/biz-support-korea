@@ -43,6 +43,15 @@ export interface CaseResult {
 
   reasons: Reason[];        // 항상 1~3건, 영향 절대값 내림차순
   /**
+   * 모형 8개 요인의 기여도(pp). `reasons`는 이 값을 절대값 순으로 3개 자른 것이라,
+   * 전체를 보려면 이쪽이 필요하다.
+   *
+   * ⚠ **0은 결측이 아니다** — 기존이력 "이력없음", 씬파일러 미해당이 0.00으로 나온다.
+   * 0을 "정보 없음"으로 표시하면 안 된다.
+   * 옛 배포본 JSON에는 없을 수 있어 optional이다.
+   */
+  contributions?: Record<string, number>;
+  /**
    * 모델이 만든 신청자 안내문 (구간별 템플릿).
    * ⚠ **신청자 화면에 그대로 내보내지 않는다** — "지원이 어렵습니다" 같은 표현이 들어 있다.
    * 화면 문장은 `domain/notice.ts`의 `composeTrackNotice`가 조립한다(설계 §9.3 ⑫).
@@ -111,6 +120,34 @@ export interface MatchQuery {
   bizAgeYears: number | null;   // 년, 소수점 허용
   salesManwon: number | null;   // 만원
   amountManwon: number | null;  // 만원
+}
+
+/**
+ * 신용점수 밴드 — `extract.py`가 CB신용평점 실측 4분위로 산출한다.
+ * `median`은 그 구간의 **실제 중앙값**이고, 사용자가 구간만 고르면 이 값을 보낸다
+ * (업력·매출·금액 대표값과 같은 규칙, `bands.ts`).
+ */
+export interface CreditBand {
+  key: string;
+  /** null = 하한 없음 */
+  min: number | null;
+  /** null = 상한 없음 (미포함 상한) */
+  max: number | null;
+  n: number;
+  pct: number;
+  median: number;
+}
+
+/**
+ * 신청자가 선택 입력을 비웠을 때 **서버가 채우는 모집단 기준값**.
+ * 화면이 "기본값으로 계산됐다"고 말할 때 무엇으로 채웠는지 함께 밝히는 데 쓴다.
+ */
+export interface PopulationDefaults {
+  creditScore: number;
+  salesVolatility: number;
+  /** 씬파일러 비율(%) — CB신용평점 결측 기준이다. "대출 이력 없음"이 아니다 */
+  thinFilePct: number;
+  priorHistory: string;
 }
 
 /** 업종 taxonomy 항목 — detail-stats.json이 유일한 정의처 (설계 §5.4-(1)) */
@@ -301,4 +338,27 @@ export interface ScoringRequest {
   bizAgeYears?: number;
   salesManwon?: number;
   amountManwon?: number;
+
+  /**
+   * ---- 선택 입력 (2026-08-15 추가) ----
+   * 모형이 보는 8개 요인 중 폼이 받지 못하던 것들이다. 비우면 서버가 모집단 기준값으로
+   * 채우고, 화면은 그 사실을 밝힌다(설계 §9.3 ⑭).
+   *
+   * ⚠ **씬파일러 필드는 두지 않는다.** 모형의 `thin`은 `CB신용평점` 결측이지
+   * "사업자 대출 이력 없음"이 아니다(`serving_table2.py:71`). 없는 인과를 폼에서 만들면
+   * §9.3 ⑬을 반복한다 — `creditScore: null`을 보내고 판정은 서버가 한다.
+   */
+  creditBand?: string;
+  /** 신용점수. 구간만 고르면 그 구간의 실제 중앙값, "모름"이면 **null** */
+  creditScore?: number | null;
+  /** 직전 3개년 매출(만원, 최근순). 매출변동성(3개년 CV) 계산용 */
+  salesY1Manwon?: number;
+  salesY2Manwon?: number;
+  salesY3Manwon?: number;
+  /**
+   * 과거 정책자금 이력 — 모형의 `기존정책자금이력`(이력없음/성실상환/연체이력)과 값이
+   * 1:1로 대응한다. 다만 모형 쪽은 **같은 기업의 과거 대출 결과에서 유도**한 값이고
+   * (`serving_table2.py:21-33`) 이건 **자기 신고**다 — 서버와 취급 방식을 합의해야 한다.
+   */
+  priorFundHistory?: "none" | "onTime" | "delinquent";
 }

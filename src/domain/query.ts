@@ -11,6 +11,23 @@
 import type { MatchQuery, ScoringRequest } from "./types";
 
 /**
+ * `MatchQuery`에 없지만 스코어링에는 필요한 값들.
+ *
+ * 여기 있는 것들의 공통점: **통계 비교의 키가 아니다.** 소재지는 표시·저장용이고,
+ * 신용점수·3개년 매출·정책자금 이력은 모델 피처 전용이다(집단 평균 비교에 쓰지 않는다).
+ * `MatchQuery`에 섞으면 "이것도 비교 기준인가" 하는 오해가 생긴다.
+ */
+export interface ScoringExtras {
+  region?: string;
+  creditBand?: string;
+  creditScore?: number | null;
+  salesY1Manwon?: number;
+  salesY2Manwon?: number;
+  salesY3Manwon?: number;
+  priorFundHistory?: "none" | "onTime" | "delinquent";
+}
+
+/**
  * 비교 입력 → 저장·제출용 요청. null 수치는 필드를 아예 빼서 보낸다.
  *
  * `region`(사업장 소재지)은 `MatchQuery`에 없다 — 통계 조회의 키가 아니라 표시·저장용이기
@@ -18,9 +35,13 @@ import type { MatchQuery, ScoringRequest } from "./types";
  * MatchQuery에 넣지 않는 이유: 통계 타입에 통계와 무관한 필드가 섞이면 "이것도 비교 기준인가"
  * 하는 오해가 생긴다.
  */
-export function scoringRequestOf(q: MatchQuery, extra?: { region?: string }): ScoringRequest {
+export function scoringRequestOf(q: MatchQuery, extra?: ScoringExtras): ScoringRequest {
+  const { region, ...scoringOnly } = extra ?? {};
   return {
-    ...(extra?.region ? { region: extra.region } : {}),
+    ...(region ? { region } : {}),
+    // 선택 입력은 들어온 것만 싣는다 — 안 고른 항목을 기본값으로 채워 보내면
+    // 서버가 "사용자가 이 값을 답했다"로 읽는다(설계 §9.3 ⑥).
+    ...scoringOnly,
     industryGroup: q.industryGroup,
     industryKey: q.industryKey,
     industryName: q.industryName,
