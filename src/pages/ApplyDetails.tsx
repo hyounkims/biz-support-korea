@@ -39,6 +39,7 @@ import type {
   OwnershipType,
 } from "../domain/types";
 import { REGIONS } from "../domain/constants";
+import { eunNeun } from "../lib/josa";
 import ConfirmScoringModal from "../components/ConfirmScoringModal";
 import { useProgressStep } from "../components/AppShell";
 
@@ -190,11 +191,11 @@ export default function ApplyDetails() {
         </p>
         {approxFields.length > 0 && (
           <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
-            <strong>
-              {approxFields.map((f) => APPLY_LABEL[f]).join(" · ")}
-            </strong>
-            은(는) 앞에서 입력하신 값으로 <strong>계산한 근사값</strong>입니다 — 정확한 값으로
-            고쳐 주시면 예측이 더 정확해집니다.
+            {/* 조사를 받침에 맞춰 고른다 — "개업일자은(는)"이 읽기에 걸린다 */}
+            <strong>{approxFields.map((f) => APPLY_LABEL[f]).join(" · ")}</strong>
+            {eunNeun(APPLY_LABEL[approxFields[approxFields.length - 1]]).slice(-1)} 앞에서
+            입력하신 값으로 <strong>계산한 근사값</strong>입니다 — 정확한 값으로 고쳐 주시면
+            예측이 더 정확해집니다.
           </p>
         )}
       </header>

@@ -28,6 +28,7 @@ import type {
   OwnershipType,
 } from "./types";
 import { resolveAmount, resolveSales, resolveAge } from "./bands";
+import { eulReul, eunNeun, iGa } from "../lib/josa";
 import type { ScoringExtras } from "./query";
 
 /** 폼 상태 — 입력칸이므로 전부 문자열로 들고, 제출 시점에 숫자로 바꾼다 */
@@ -160,14 +161,16 @@ export type ApplyErrors = Partial<Record<ApplyField, string>>;
 /** 숫자 한 칸 검증 — 범위는 데이터(`fieldRanges`)에서 온다 */
 function checkNumber(raw: string, label: string, range: FieldRange): string | null {
   const v = parseNumberAllowZero(raw);
-  if (v == null) return `${label}을(를) 입력해 주세요.`;
-  if (!range.allowZero && v <= 0) return `${label}은(는) 0보다 커야 합니다.`;
+  if (v == null) return `${eulReul(label)} 입력해 주세요.`;
+  if (!range.allowZero && v <= 0) return `${eunNeun(label)} 0보다 커야 합니다.`;
   // 하한은 0을 제외한 p1을 쓴다 — SOHO신용평점처럼 원천에 0이 섞인 필드에서
   // min을 하한으로 쓰면 명백한 오입력을 통과시킨다.
   const lo = range.allowZero ? range.min : Math.min(range.p1, range.min > 0 ? range.min : range.p1);
-  if (v < lo) return `${label}이(가) 너무 작습니다. (실제 사례 최소 ${Math.round(lo).toLocaleString()})`;
+  if (v < lo) {
+    return `${iGa(label)} 너무 작습니다. (실제 사례 최소 ${Math.round(lo).toLocaleString()})`;
+  }
   if (v > range.max) {
-    return `${label}이(가) 너무 큽니다. (실제 사례 최대 ${Math.round(range.max).toLocaleString()})`;
+    return `${iGa(label)} 너무 큽니다. (실제 사례 최대 ${Math.round(range.max).toLocaleString()})`;
   }
   return null;
 }

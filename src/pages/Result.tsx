@@ -13,6 +13,7 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { resolveCase } from "../adapters/resolve";
 import {
   DECISION_LABEL,
+  getMockQueueStart,
   STALE_PENDING_MINUTES,
   type StaffDecision,
 } from "../adapters/applications";
@@ -35,14 +36,18 @@ import {
 } from "../domain/constants";
 import { composeTrackNotice } from "../domain/notice";
 import { contributionsAsReasons, defaultedFactors } from "../domain/pipeline";
-import type { RiskBandShare } from "../domain/stats";
+import type { RiskBandShare, Stats } from "../domain/stats";
 import { staticStatsAdapter } from "../adapters/stats";
 import RiskSpectrum from "../components/RiskSpectrum";
 import ReasonBars from "../components/ReasonBars";
 import DistributionChart from "../components/DistributionChart";
 import BaselineComparison from "../components/BaselineComparison";
 import TrackBadge from "../components/TrackBadge";
+import ScoringWaitPanel from "../components/ScoringWaitPanel";
+import ModelPredictionShell from "../components/ModelPredictionShell";
+import ModelPerformance from "../components/ModelPerformance";
 import { surnameOnly } from "../lib/mask";
+import { eunNeun } from "../lib/josa";
 import { getIndustryStat, getIndustryFundStat } from "../adapters/industryStats";
 import { comparePosition } from "../lib/comparePosition";
 import { useProgressStep } from "../components/AppShell";
@@ -63,7 +68,6 @@ export default function Result() {
   const [match, setMatch] = useState<DetailMatchResult | null>(navState.match ?? null);
   const [loading, setLoading] = useState(Boolean(lookupId));
   const [pending, setPending] = useState(false);
-  const [queuePosition, setQueuePosition] = useState<number | null>(null);
   const [pendingSince, setPendingSince] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   // 과거 실행 건인지 체험 접수건인지 — 라벨을 고르는 기준이다(설계 §9.3 ⑨)
@@ -73,6 +77,18 @@ export default function Result() {
   const [appealMsg, setAppealMsg] = useState<string | null>(null);
   // 안내문의 "과거 이 구간의 실제 결말"에 쓴다. 못 읽으면 그 문장만 빠진다(수치를 만들지 않는다).
   const [bands, setBands] = useState<RiskBandShare[] | null>(null);
+  /** 탭 ③(모형 성능)이 쓰는 전체 통계. 탭 ①·②는 bands만 쓴다 */
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [tab, setTab] = useState<TabKey>("model");
+  /**
+   * 남은 대기 순번 — **테스트용 mock 카운트다운**이다.
+   *
+   * 모델 서버가 자기 큐 순번을 주기 시작하면 `resolveCase`의 `queuePosition`이 정본이 되고
+   * 이 값은 쓰이지 않는다(`getMockQueueStart` 주석의 계약).
+   * 0에 도달하면 "큐를 통과했다"는 뜻이고, 그 뒤로도 결과가 없으면 모형 계산 → 정체로
+   * 이어진다 — 카운트다운이 정체 감지를 가리지 않게 하려는 구분이다.
+   */
+  const [queueLeft, setQueueLeft] = useState<number | null>(null);
   // 어떤 요인이 기본값으로 계산됐는지 판단하는 폴백 근거(설계 §9.3 ⑭).
   // 모델 서버가 `appliedDefaults`를 실어 주면 그쪽이 정본이 된다.
   const [inputQuery, setInputQuery] = useState<ScoringRequest | null>(null);
@@ -89,9 +105,41 @@ export default function Result() {
   useEffect(() => {
     staticStatsAdapter
       .getStats()
-      .then((s) => setBands(s.riskBands))
+      .then((s) => {
+        setBands(s.riskBands);
+        setStats(s);
+      })
       .catch(() => setBands(null));
   }, []);
+
+  /*
+    카운트다운 — 접수 직후(`applied`)이고 아직 결과가 없을 때만 돌린다.
+    조회번호로 재방문한 경우에는 돌리지 않는다: 이미 시간이 지났으므로 "대기 N번째"가
+    사실이 아니고, 그때는 경과 시간과 정체 표시가 맞는 정보다.
+  */
+  useEffect(() => {
+    if (!navState.applied || result) return;
+    let cancelled = false;
+    /*
+      **`queuePosition`을 시작값으로 쓰지 않는다.** 그 값은 서버가 준 순번이 아니라
+      우리 DB를 `STALE_PENDING_MINUTES` 창으로 제한해 센 값이라(정체 건 제외) 1~2가 나온다.
+      카운트다운은 "현재 대기 중인 전체"를 세야 하므로 정의가 다르다 — 정체 25건 포함 시
+      25에서 시작한다. 모델 서버가 **자기 큐 순번**을 주기 시작하면 그때 그 필드를 우선한다.
+    */
+    getMockQueueStart().then((start) => {
+      if (!cancelled) setQueueLeft(start);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navState.applied, result]);
+
+  useEffect(() => {
+    if (queueLeft == null || queueLeft <= 0) return;
+    const t = setTimeout(() => setQueueLeft((n) => (n == null ? null : n - 1)), 1000);
+    return () => clearTimeout(t);
+  }, [queueLeft]);
 
   useEffect(() => {
     // 라우트가 /result/:lookupId 하나뿐이라 실제로는 항상 존재한다(방어적 가드).
@@ -124,7 +172,12 @@ export default function Result() {
         if (!navState.match) void restoreMatch(outcome.inputQuery);
       } else if (outcome.kind === "pending") {
         setPending(true);
-        setQueuePosition(outcome.queuePosition);
+        /*
+          `outcome.queuePosition`은 쓰지 않는다 — 우리 DB를 STALE 창으로 제한해 센 값이라
+          카운트다운("현재 대기 전체")과 정의가 다르다. 어댑터의 계약은 남겨 두고
+          (모델 서버가 자기 큐 순번을 주기 시작하면 그 값으로 교체), 화면 대기 표시는
+          `getMockQueueStart` 기반 카운트다운이 맡는다.
+        */
         setPendingSince(outcome.createdAt);
         setInputQuery(outcome.inputQuery ?? null);
         if (!navState.match) void restoreMatch(outcome.inputQuery);
@@ -201,6 +254,11 @@ export default function Result() {
     "기본값으로 계산됐다"는 거짓말이 과거 건에 붙는다(설계 §9.3 ⑨·⑫와 같은 누출).
   */
   const defaulted = result && !isPastCase ? defaultedFactors(inputQuery) : [];
+  /** 경과 분 — 대기 패널과 상태 배너가 같은 값을 쓰게 상위에서 계산한다 */
+  const elapsedMin =
+    pendingSince != null
+      ? Math.floor((Date.now() - new Date(pendingSince).getTime()) / 60_000)
+      : null;
   const measureLine = result
     ? `예측 위험도 ${result.pdPct.toFixed(2)}% (${result.grade}등급) · 허용 기준선 ${result.thresholdPct.toFixed(1)}%`
     : "";
@@ -223,7 +281,49 @@ export default function Result() {
         </div>
       )}
 
-      {/* 심사 트랙 + 안내문 — 서버 계산이 끝나야 채워진다 */}
+      {/*
+        신청 정보 요약 — **탭 밖**에 둔다. 어느 탭을 보고 있든 내 조건이 보여야 한다.
+        결과가 없어도(심사 중) 입력값은 보여준다 — 모델 결과가 없다는 이유로 사용자가
+        제출한 정보까지 가리지 않는다(설계 §9.3 ⑦).
+      */}
+      {result && (
+        <dl className="mb-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
+          <Field label="신청자" value={surnameOnly(result.maskedName)} />
+          <Field label="업종" value={result.industryName} />
+          <Field label="소재지" value={result.region} />
+          <Field label="자금유형" value={result.fundType} />
+          <Field label="신청일" value={result.appliedDate} />
+          <Field label="신청금액" value={`${result.amountManwon.toLocaleString()}만원`} />
+        </dl>
+      )}
+
+      {/*
+        3탭 — 셋을 나눈 기준은 **데이터 출처와 가용성**이다.
+          ① 모델링 예측 : 모델 서버가 줘야 채워진다 (없으면 대기 패널)
+          ② 통계 비교   : 정적 JSON + 내 입력뿐이라 **항상** 채워져 있다 (설계 §7.1의 핵심 제약)
+          ③ 모형 성능   : 정적 JSON. 담당자 화면과 같은 컴포넌트를 써 수치가 갈라지지 않는다
+        탭으로 나누면 ②의 발견성이 떨어지므로 대기 패널에서 ②로 보내는 링크를 둔다.
+      */}
+      <div role="tablist" className="mb-4 flex gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            role="tab"
+            aria-selected={tab === t.key}
+            onClick={() => setTab(t.key)}
+            className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition ${
+              tab === t.key
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* ── 탭 ① 모델링 예측 ── */}
+      <div hidden={tab !== "model"}>
       {result && v ? (
         <>
           {isPastCase ? (
@@ -326,15 +426,6 @@ export default function Result() {
             </section>
           )}
 
-          <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
-            <Field label="신청자" value={surnameOnly(result.maskedName)} />
-            <Field label="업종" value={result.industryName} />
-            <Field label="소재지" value={result.region} />
-            <Field label="자금유형" value={result.fundType} />
-            <Field label="신청일" value={result.appliedDate} />
-            <Field label="신청금액" value={`${result.amountManwon.toLocaleString()}만원`} />
-          </dl>
-
           <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
             <h2 className="mb-3 text-sm font-semibold text-slate-800">위험등급</h2>
             <RiskSpectrum
@@ -372,9 +463,10 @@ export default function Result() {
             */}
             {defaulted.length > 0 && (
               <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
-                <strong>{defaulted.join(" · ")}</strong>은(는) 입력하지 않으셔서 전체 신청자의
-                중앙값으로 계산됐습니다. 조건을 다시 입력할 때 &quot;더 정확하게 보기&quot;에
-                채우시면 이 요인들도 본인 값으로 반영됩니다.
+                <strong>{defaulted.join(" · ")}</strong>
+                {eunNeun(defaulted[defaulted.length - 1]).slice(-1)} 입력하지 않으셔서 전체
+                신청자의 중앙값으로 계산됐습니다. 심사를 다시 받으실 때 채우시면 이 요인들도
+                본인 값으로 반영됩니다.
               </p>
             )}
             <ReasonBars reasons={result.reasons} />
@@ -399,21 +491,66 @@ export default function Result() {
             )}
           </section>
         </>
-      ) : (
-        /* 결과 자리를 비워두지 않고 진행 상태를 알린다 — 비교 섹션은 아래에서 이미 보인다 */
-        <ScoringStatusBanner
-          pending={pending}
+      ) : scoreError || notFound ? (
+        <ScoringStatusBanner error={scoreError} notFound={notFound} />
+      ) : queueLeft != null && queueLeft > 0 ? (
+        /* 큐 대기 중 — 목업 디자인의 대기 패널 */
+        <ScoringWaitPanel
+          queueLeft={queueLeft}
+          elapsedMin={elapsedMin}
           pollStopped={pollStopped}
           onRetry={() => setRetryTick((t) => t + 1)}
-          error={scoreError}
-          notFound={notFound}
-          queuePosition={queuePosition}
-          pendingSince={pendingSince}
+          onSeeStats={() => setTab("stats")}
         />
-      )}
+      ) : pending && !pollStopped ? (
+        /* 큐를 통과했고 모형이 계산 중 — 같은 패널의 2단계 */
+        <ScoringWaitPanel
+          queueLeft={0}
+          elapsedMin={elapsedMin}
+          pollStopped={false}
+          onRetry={() => setRetryTick((t) => t + 1)}
+          onSeeStats={() => setTab("stats")}
+        />
+      ) : lookupId ? (
+        /*
+          정체 또는 결과 없음 — 껍데기가 자리를 지킨다.
+          모형 서버 미연결 상태를 숨기지 않는다(다음 단계에서 실제 내용으로 교체).
+        */
+        <ModelPredictionShell
+          lookupId={lookupId}
+          stalled={pollStopped}
+          onRetry={() => setRetryTick((t) => t + 1)}
+          onSeeStats={() => setTab("stats")}
+        />
+      ) : null}
+      </div>
 
-      {/* 업종 평균 대비 내 조건 비교 + 추천 + 자금유형 현황 */}
-      {match && <BaselineComparison match={match} />}
+      {/* ── 탭 ② 통계 비교 — 심사 상태와 무관하게 항상 채워져 있다 ── */}
+      <div hidden={tab !== "stats"}>
+        {match ? (
+          <BaselineComparison match={match} />
+        ) : (
+          <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
+            비교할 입력 조건을 찾지 못했습니다.
+          </p>
+        )}
+      </div>
+
+      {/* ── 탭 ③ 모형 성능 — 담당자 모니터링 통계와 같은 컴포넌트 ── */}
+      <div hidden={tab !== "perf"}>
+        {stats ? (
+          <>
+            <p className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600">
+              이 모형이 <strong>과거에 얼마나 맞았는지</strong>를 그대로 보여드립니다. 아래
+              수치는 실제로 승인·실행된 {stats.total.toLocaleString()}건이 이후 어떻게 됐는지를
+              집계한 것입니다 — 심사 결과 분포가 아닙니다.
+            </p>
+            <ModelPerformance s={stats} />
+          </>
+        ) : (
+          <p className="text-slate-400">불러오는 중…</p>
+        )}
+      </div>
 
       {/* 다음 행동 */}
       <section className="mt-4 grid gap-3 sm:grid-cols-3">
@@ -487,6 +624,18 @@ export default function Result() {
   );
 }
 
+/**
+ * 탭 3개 — 나눈 기준은 **데이터 출처와 가용성**이다.
+ * 순서가 중요하다: 심사를 받으러 온 사람이 가장 먼저 볼 것이 ①이다.
+ */
+type TabKey = "model" | "stats" | "perf";
+
+const TABS: { key: TabKey; label: string }[] = [
+  { key: "model", label: "모델링 예측" },
+  { key: "stats", label: "통계 비교" },
+  { key: "perf", label: "모형 성능" },
+];
+
 /** 담당자 결정 배지 색 — 트랙 색과 구분되게 둔다(결정은 트랙이 아니다) */
 const DECISION_STYLE: Record<StaffDecision, { banner: string; badge: string }> = {
   approved: { banner: "bg-emerald-50 border-emerald-300", badge: "bg-emerald-600 text-white" },
@@ -507,29 +656,18 @@ function decisionMatchesTrack(verdict: CaseResult["verdict"], decision: StaffDec
   return false;
 }
 
-/** 이 시간을 넘기면 "평소보다 오래 걸린다"고 알린다 (건당 1분 기준의 여유값) */
-const SLOW_WAIT_MINUTES = 5;
-
-/** 심사 진행 상태 — 결과가 아직 없을 때 트랙 섹션 자리에 들어간다 */
+/**
+ * 오류·미발견 전용 배너.
+ *
+ * 대기 표시(순번·경과·정체)는 `ScoringWaitPanel`로 옮겼다 — 목업 디자인의 대기 화면이
+ * 그 역할을 대체하되 기능은 전부 가져갔다. 여기 남은 것은 "심사가 진행될 수 없는 상태"뿐이다.
+ */
 function ScoringStatusBanner({
-  pending,
-  pollStopped,
-  onRetry,
   error,
   notFound,
-  queuePosition,
-  pendingSince,
 }: {
-  pending: boolean;
-  /** 자동 새로고침을 멈춘 상태 — 서버 응답이 지연되고 있다 */
-  pollStopped: boolean;
-  onRetry: () => void;
   error: string | null;
   notFound: boolean;
-  /** 심사 대기 순번. null이면 순번 없이 표시한다 */
-  queuePosition: number | null;
-  /** 접수 시각(ISO) — 경과 시간 계산용 */
-  pendingSince: string | null;
 }) {
   if (error) {
     return (
@@ -538,78 +676,11 @@ function ScoringStatusBanner({
       </div>
     );
   }
-  if (notFound) {
-    return (
-      <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-600">
-        심사 결과를 찾을 수 없습니다. 아래 비교 결과만 표시합니다.
-      </div>
-    );
-  }
-  const elapsedMin =
-    pendingSince != null
-      ? Math.floor((Date.now() - new Date(pendingSince).getTime()) / 60_000)
-      : null;
-
-  // 화면 문구는 SLOW_WAIT_MINUTES(5분)부터 바뀌고, 폴링은 STALE_PENDING_MINUTES(30분)에 멈춘다.
-  // 둘을 나눈 이유: "오래 걸린다"는 알림은 일찍 줘야 하고, 자동 재시도는 늦게 포기해야 한다.
-  const slow = elapsedMin != null && elapsedMin >= SLOW_WAIT_MINUTES;
-
-  if (pending) {
-    return (
-      <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-600">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
-          <span className="font-semibold text-slate-700">심사 중</span>
-          {/* 대기 순번 — 서버가 자기 큐 순번을 주기 시작하면 그 값으로 교체된다 */}
-          {/* 정체된 건은 순번이 접수 시점 값이라 현재 상태를 말해주지 않는다 → 감춘다 */}
-          {queuePosition != null && !slow && (
-            <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold text-slate-700 tabular-nums">
-              대기 {queuePosition}번째
-            </span>
-          )}
-          {/*
-            "예상 N분"처럼 완료 시점을 약속하지 않는다 — 모형 서버 처리량을 알 수 없고,
-            서버가 응답하지 못하는 동안에도 카운트다운이 그럴듯하게 흘러가 거짓 기대를 만든다.
-            대신 이미 일어난 사실(경과 시간)만 보여주고, 오래 걸리면 그 사실을 알린다.
-          */}
-          {elapsedMin != null && (
-            <span className="text-xs tabular-nums text-slate-500">
-              경과 {elapsedMin < 1 ? "1분 미만" : `${elapsedMin}분`}
-            </span>
-          )}
-        </div>
-        <p className="mt-2 text-xs leading-relaxed text-slate-500">
-          모형 심사는 보통 건당 1분 정도 걸립니다. 결과가 나오는 대로 이 화면에 자동으로
-          표시되며, 창을 닫아도 조회번호로 다시 확인할 수 있습니다. 그동안 아래 비교 결과를
-          먼저 확인해 보세요.
-        </p>
-        {pollStopped ? (
-          <div className="mt-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2.5 text-xs leading-relaxed text-orange-900">
-            <p>
-              <strong>모형 서버 응답이 지연되고 있습니다.</strong> 자동 새로고침을 멈췄습니다 —
-              결과가 도착하면 저장되므로, 조회번호로 나중에 다시 확인하실 수 있습니다.
-            </p>
-            <button
-              onClick={onRetry}
-              className="mt-2 rounded-lg border border-orange-300 bg-white px-3 py-1.5 font-semibold text-orange-900 transition hover:bg-orange-100"
-            >
-              지금 다시 확인
-            </button>
-          </div>
-        ) : (
-          slow && (
-            <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-700">
-              평소보다 오래 걸리고 있습니다. 모형 서버가 응답하지 못하는 상태일 수 있습니다 —
-              조회번호를 저장해 두시면 나중에 결과를 확인하실 수 있습니다.
-            </p>
-          )
-        )}
-      </div>
-    );
-  }
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-600">
-      심사 결과 없이 업종 평균 비교만 표시합니다.
+      {notFound
+        ? "심사 결과를 찾을 수 없습니다. 통계 비교 탭은 그대로 확인하실 수 있습니다."
+        : "심사 결과 없이 통계 비교만 표시합니다."}
     </div>
   );
 }

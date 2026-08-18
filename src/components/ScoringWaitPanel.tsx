@@ -25,6 +25,13 @@
  */
 import { MINUTES_PER_CASE, STALE_PENDING_MINUTES } from "../adapters/applications";
 
+/**
+ * 이 시간을 넘기면 "평소보다 오래 걸린다"고 알린다.
+ * 폴링 중단(`STALE_PENDING_MINUTES` 30분)과 나눈 이유: **알림은 일찍, 자동 재시도 포기는
+ * 늦게.** 5분에 바로 포기하면 정상적으로 밀린 건을 실패로 만든다.
+ */
+const SLOW_WAIT_MINUTES = 5;
+
 /** 대기 → 계산 → 정리. `queueLeft`가 0이 되면 2단계로 넘어간다 */
 type WaitPhase = "queued" | "computing" | "stalled";
 
@@ -99,6 +106,14 @@ export default function ScoringWaitPanel({
       {elapsedMin != null && (
         <p className="mt-4 text-xs tabular-nums text-slate-500">
           경과 {elapsedMin < 1 ? "1분 미만" : `${elapsedMin}분`}
+        </p>
+      )}
+
+      {/* 30분 전에도 오래 걸리면 알린다 — 사용자가 창을 닫아도 되는지 판단할 근거 */}
+      {!pollStopped && elapsedMin != null && elapsedMin >= SLOW_WAIT_MINUTES && (
+        <p className="mx-auto mt-4 max-w-md rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200">
+          평소보다 오래 걸리고 있습니다. 창을 닫아도 결과는 저장되니, 조회번호로 나중에 다시
+          확인하실 수 있습니다.
         </p>
       )}
 
