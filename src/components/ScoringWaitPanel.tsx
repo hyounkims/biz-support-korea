@@ -1,0 +1,217 @@
+/**
+ * 심사 대기 패널 — 모델 결과가 오기 전 "모델링 예측" 탭 자리를 채운다.
+ *
+ * ## 왜 빈 스피너가 아닌가
+ *
+ * 1분 대기를 **결과에 무엇이 나올지 설명하는 시간**으로 쓴다. 그리고 이 화면은 통계 탭과의
+ * 차이를 미리 알려주는 자리이기도 하다 — 같은 조건에 대해 두 탭이 다른 숫자를 말할 때
+ * 무엇이 무엇인지 혼동되지 않아야 한다(통계는 **집단 평균**, 모델링은 **내 조건의 예측**).
+ *
+ * ## 어휘
+ *
+ * 목업의 "종합 판정 — 양호·주의·위험"을 쓰지 않는다. 화면 구간 어휘는 심사 트랙
+ * (신속/일반/정밀)으로 통일돼 있고, "판정"은 모형이 결정한다는 뜻으로 읽혀 화면에서 뺐다
+ * (`REVIEW_TRACK_STYLE` 주석 / 설계 §5.2).
+ *
+ * ## 3단계는 모형 계산 구간의 소진행이다
+ *
+ * 우측 패널의 6단계(1~4 웹·모형, **5~6 사람**)를 대체하지 않는다. 그 목록을 상시 노출하는
+ * 것 자체가 "모형이 결정하지 않는다"의 구조적 안전장치라(설계 §1.1-4), 3단계로 갈아치우면
+ * 모형이 끝이라고 읽힌다. 여기 3단계는 **모형 계산 안에서** 어디까지 왔는지만 말한다.
+ *
+ * ## 다크 배경
+ *
+ * 앱 전체는 라이트다. 이 패널만 어둡게 두어 "지금 진행 중인 구간"임을 시각적으로 분리한다.
+ */
+import { MINUTES_PER_CASE, STALE_PENDING_MINUTES } from "../adapters/applications";
+
+/** 대기 → 계산 → 정리. `queueLeft`가 0이 되면 2단계로 넘어간다 */
+type WaitPhase = "queued" | "computing" | "stalled";
+
+export default function ScoringWaitPanel({
+  queueLeft,
+  elapsedMin,
+  pollStopped,
+  onRetry,
+  onSeeStats,
+}: {
+  /** 남은 대기 순번. null이면 순번을 못 구했다(표시하지 않는다) */
+  queueLeft: number | null;
+  elapsedMin: number | null;
+  /** 정체로 자동 새로고침을 멈춘 상태 */
+  pollStopped: boolean;
+  onRetry: () => void;
+  /** 통계 탭으로 이동 — 탭으로 옮기면서 떨어진 발견성을 메운다 */
+  onSeeStats: () => void;
+}) {
+  const phase: WaitPhase = pollStopped
+    ? "stalled"
+    : queueLeft != null && queueLeft > 0
+      ? "queued"
+      : "computing";
+
+  return (
+    <section className="overflow-hidden rounded-xl bg-slate-900 px-6 py-8 text-center text-slate-300">
+      <span className="inline-flex items-center gap-2 rounded-full bg-indigo-500/20 px-3 py-1 text-xs font-semibold text-indigo-300">
+        <span className="flex gap-0.5" aria-hidden>
+          <Dot delay="0ms" />
+          <Dot delay="150ms" />
+          <Dot delay="300ms" />
+        </span>
+        {phase === "stalled" ? "응답 지연" : "분석 중"}
+      </span>
+
+      <h2 className="mt-5 text-2xl font-bold text-white">
+        {phase === "stalled" ? "결과가 늦어지고 있어요" : "결과를 준비하고 있어요"}
+      </h2>
+      <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-slate-400">
+        {phase === "queued" ? (
+          <>
+            앞에 <strong className="text-slate-200">{queueLeft}건</strong>이 대기하고 있어요.
+            약 {MINUTES_PER_CASE}분에 1건씩 처리되고, 차례가 되면 자동으로 시작됩니다.
+          </>
+        ) : phase === "computing" ? (
+          <>
+            입력하신 정보를 <strong className="text-slate-200">5개의 예측 모델</strong>이 함께
+            살펴보고 있어요. 완료되면 아래 내용을 확인하실 수 있어요.
+          </>
+        ) : (
+          <>
+            모형 서버 응답이 {STALE_PENDING_MINUTES}분을 넘겨 자동 새로고침을 멈췄어요.
+            결과가 도착하면 저장되므로 조회번호로 다시 확인하실 수 있습니다.
+          </>
+        )}
+      </p>
+
+      {/* 진행 3단계 — 모형 계산 구간 안에서의 위치 */}
+      <ol className="mx-auto mt-7 flex max-w-md items-start justify-between">
+        <Step label="심사 대기" state={phase === "queued" ? "current" : "done"} />
+        <Connector done={phase !== "queued"} />
+        <Step
+          label="모델 분석 중"
+          state={phase === "queued" ? "todo" : phase === "computing" ? "current" : "stalled"}
+        />
+        <Connector done={false} />
+        <Step label="결과 정리" state="todo" />
+      </ol>
+
+      {/* 이미 일어난 사실만 — "예상 완료 N분"처럼 약속하지 않는다 */}
+      {elapsedMin != null && (
+        <p className="mt-4 text-xs tabular-nums text-slate-500">
+          경과 {elapsedMin < 1 ? "1분 미만" : `${elapsedMin}분`}
+        </p>
+      )}
+
+      {pollStopped && (
+        <button
+          onClick={onRetry}
+          className="mt-4 rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-100 transition hover:bg-slate-700"
+        >
+          지금 다시 확인
+        </button>
+      )}
+
+      {/* 결과 예고 — 통계 탭과의 차이를 여기서 미리 구분해 준다 */}
+      <div className="mt-9 border-t border-slate-800 pt-7">
+        <p className="text-xs font-medium text-slate-500">이 탭에서 보여드릴 내용</p>
+        <div className="mt-4 grid gap-3 text-left sm:grid-cols-3">
+          <PreviewCard
+            icon="🎯"
+            title="심사 트랙"
+            desc="신속·일반·정밀 심사 중 어디로 배정되는지 알려드려요. 수치보다 이 구간의 의미가 더 중요해요."
+          />
+          <PreviewCard
+            icon="📊"
+            title="예측 부실률"
+            desc="통계 비교 탭은 같은 조건 집단의 평균을 보여드려요. 여기서는 내 조건의 수치화된 예측을 알려드려요."
+          />
+          <PreviewCard
+            icon="🔍"
+            title="구체적 보완점"
+            desc="조건이 비슷한데 결과가 갈린 분들과 비교해, 어떤 요소가 크게 달랐는지 짚어드려요."
+          />
+        </div>
+      </div>
+
+      {/* 탭으로 옮기면서 떨어진 통계 발견성을 메운다 */}
+      <button
+        onClick={onSeeStats}
+        className="mt-7 text-sm font-medium text-indigo-300 underline decoration-indigo-500/40 underline-offset-4 hover:text-indigo-200"
+      >
+        기다리는 동안 통계 비교를 먼저 보기 →
+      </button>
+
+      <p className="mt-7 text-xs leading-relaxed text-slate-600">
+        GLM · Random Forest · LightGBM · XGBoost · CatBoost — 5개 모델의 예측을 함께 사용해요
+      </p>
+    </section>
+  );
+}
+
+function Dot({ delay }: { delay: string }) {
+  return (
+    <span
+      className="h-1 w-1 animate-pulse rounded-full bg-indigo-300"
+      style={{ animationDelay: delay }}
+    />
+  );
+}
+
+function Step({
+  label,
+  state,
+}: {
+  label: string;
+  state: "done" | "current" | "todo" | "stalled";
+}) {
+  const circle =
+    state === "done"
+      ? "bg-emerald-500 text-white"
+      : state === "current"
+        ? "bg-indigo-500/20 text-indigo-300 ring-2 ring-indigo-400"
+        : state === "stalled"
+          ? "bg-orange-500/20 text-orange-300 ring-2 ring-orange-400"
+          : "bg-slate-800 text-slate-500";
+  return (
+    <li className="flex w-24 shrink-0 flex-col items-center gap-2">
+      <span
+        className={`flex h-9 w-9 items-center justify-center rounded-full text-sm font-bold ${circle}`}
+      >
+        {state === "done" ? "✓" : state === "todo" ? "···" : "●"}
+      </span>
+      <span
+        className={`text-xs font-medium ${
+          state === "current" || state === "stalled" ? "text-slate-100" : "text-slate-500"
+        }`}
+      >
+        {label}
+      </span>
+    </li>
+  );
+}
+
+function Connector({ done }: { done: boolean }) {
+  return (
+    <li aria-hidden className={`mt-4 h-px flex-1 ${done ? "bg-emerald-600" : "bg-slate-700"}`} />
+  );
+}
+
+function PreviewCard({
+  icon,
+  title,
+  desc,
+}: {
+  icon: string;
+  title: string;
+  desc: string;
+}) {
+  return (
+    <div className="rounded-xl border border-slate-800 bg-slate-800/40 p-4">
+      <p className="text-lg" aria-hidden>
+        {icon}
+      </p>
+      <p className="mt-1.5 text-sm font-bold text-slate-100">{title}</p>
+      <p className="mt-1.5 text-xs leading-relaxed text-slate-400">{desc}</p>
+    </div>
+  );
+}

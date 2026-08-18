@@ -170,6 +170,27 @@ export async function getQueuePosition(createdAt: string): Promise<number | null
   return Math.max(1, count);
 }
 
+/**
+ * 카운트다운 시작값 — **테스트용 mock**이다.
+ *
+ * 지금 모델 서버는 자기 큐 순번을 내려주지 않는다. 서버가 주기 시작하면 그 값이 우선하고
+ * 이 함수는 쓰이지 않는다(`getQueuePosition` 주석의 계약과 같다).
+ *
+ * `getIntakeGate`의 `waiting`과 **다른 값을 센다** — 여기는 정체 건도 포함한다:
+ *   - 게이트는 정체를 빼야 한다. 안 그러면 응답 없는 pending이 접수를 영구히 막는다.
+ *   - 카운트다운은 포함해야 한다. 사용자가 "현재 대기심사중인 전체를 포함해서"라고
+ *     지정했고, 정체를 빼면 시작값이 1이 되어 테스트에서 아무것도 보이지 않는다.
+ * 두 값이 다른 것은 의도다. 같은 함수로 합치면 한쪽이 반드시 틀린다.
+ */
+export async function getMockQueueStart(): Promise<number> {
+  const { count, error } = await supabase
+    .from("new_applications")
+    .select("lookup_id", { count: "exact", head: true })
+    .eq("status", "pending");
+  if (error || count == null) return 1;
+  return Math.max(1, count);
+}
+
 export interface IntakeGate {
   /** 지금 심사 신청을 받을 수 있는가 */
   open: boolean;
