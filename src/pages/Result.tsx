@@ -259,6 +259,9 @@ export default function Result() {
     pendingSince != null
       ? Math.floor((Date.now() - new Date(pendingSince).getTime()) / 60_000)
       : null;
+  const tabs = tabsFor(isPastCase);
+  // 과거 건으로 진입했는데 통계 탭이 골라져 있으면(직전 화면의 상태) 첫 탭으로 되돌린다
+  const activeTab = tabs.some((t) => t.key === tab) ? tab : "model";
   const measureLine = result
     ? `예측 위험도 ${result.pdPct.toFixed(2)}% (${result.grade}등급) · 허용 기준선 ${result.thresholdPct.toFixed(1)}%`
     : "";
@@ -305,14 +308,14 @@ export default function Result() {
         탭으로 나누면 ②의 발견성이 떨어지므로 대기 패널에서 ②로 보내는 링크를 둔다.
       */}
       <div role="tablist" className="mb-4 flex gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button
             key={t.key}
             role="tab"
-            aria-selected={tab === t.key}
+            aria-selected={activeTab === t.key}
             onClick={() => setTab(t.key)}
             className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition ${
-              tab === t.key
+              activeTab === t.key
                 ? "bg-white text-slate-900 shadow-sm"
                 : "text-slate-500 hover:text-slate-700"
             }`}
@@ -323,7 +326,7 @@ export default function Result() {
       </div>
 
       {/* ── 탭 ① 모델링 예측 ── */}
-      <div hidden={tab !== "model"}>
+      <div hidden={activeTab !== "model"}>
       {result && v ? (
         <>
           {isPastCase ? (
@@ -525,19 +528,21 @@ export default function Result() {
       ) : null}
       </div>
 
-      {/* ── 탭 ② 통계 비교 — 심사 상태와 무관하게 항상 채워져 있다 ── */}
-      <div hidden={tab !== "stats"}>
-        {match ? (
-          <BaselineComparison match={match} />
-        ) : (
-          <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
-            비교할 입력 조건을 찾지 못했습니다.
-          </p>
-        )}
-      </div>
+      {/* ── 탭 ② 통계 비교 — 심사 상태와 무관하게 항상 채워져 있다 (신규 건 전용) ── */}
+      {!isPastCase && (
+        <div hidden={activeTab !== "stats"}>
+          {match ? (
+            <BaselineComparison match={match} />
+          ) : (
+            <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
+              비교할 입력 조건을 찾지 못했습니다. 조건 입력부터 다시 진행해 주세요.
+            </p>
+          )}
+        </div>
+      )}
 
       {/* ── 탭 ③ 모형 성능 — 담당자 모니터링 통계와 같은 컴포넌트 ── */}
-      <div hidden={tab !== "perf"}>
+      <div hidden={activeTab !== "perf"}>
         {stats ? (
           <>
             <p className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600">
@@ -630,11 +635,28 @@ export default function Result() {
  */
 type TabKey = "model" | "stats" | "perf";
 
-const TABS: { key: TabKey; label: string }[] = [
-  { key: "model", label: "모델링 예측" },
-  { key: "stats", label: "통계 비교" },
-  { key: "perf", label: "모형 성능" },
-];
+/**
+ * 탭 목록은 **대상에 따라 다르다.**
+ *
+ * 통계 비교 탭의 내용은 "같은 조건 집단의 평균 대비 **내 조건**"이다. 과거 사례를 볼 때는
+ * 비교할 "내 조건"이 없어(그 건은 남의 조건이고 `inputQuery`도 없다) 빈 탭이 된다 —
+ * 빈 탭을 두면 고장난 것처럼 보이므로 아예 내보내지 않는다.
+ *
+ * 첫 탭 라벨도 다르다: 신규 건은 앞으로의 **예측**이고, 과거 건은 모형이 사후에 다시
+ * 매긴 **평가**다. 같은 라벨을 쓰면 과거 건이 지금 예측된 것처럼 읽힌다(§9.3 ⑨와 같은 부류).
+ */
+function tabsFor(isPastCase: boolean): { key: TabKey; label: string }[] {
+  return isPastCase
+    ? [
+        { key: "model", label: "모형 평가" },
+        { key: "perf", label: "모형 성능" },
+      ]
+    : [
+        { key: "model", label: "모델링 예측" },
+        { key: "stats", label: "통계 비교" },
+        { key: "perf", label: "모형 성능" },
+      ];
+}
 
 /** 담당자 결정 배지 색 — 트랙 색과 구분되게 둔다(결정은 트랙이 아니다) */
 const DECISION_STYLE: Record<StaffDecision, { banner: string; badge: string }> = {
