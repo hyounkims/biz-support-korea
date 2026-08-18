@@ -18,12 +18,10 @@ import { HUMAN_REVIEW_NOTICE } from "../domain/constants";
 import {
   getIntakeGate,
   MINUTES_PER_CASE,
-  submitApplication,
   type IntakeGate,
 } from "../adapters/applications";
-import { scoringRequestOf, type ScoringExtras } from "../domain/query";
+import type { ScoringExtras } from "../domain/query";
 import BaselineComparison from "../components/BaselineComparison";
-import ConfirmScoringModal from "../components/ConfirmScoringModal";
 import { useProgressStep } from "../components/AppShell";
 
 export default function Preview() {
@@ -46,9 +44,6 @@ export default function Preview() {
   const extras: ScoringExtras = { region: navState.region, ...(navState.extras ?? {}) };
   const region = extras.region;
 
-  const [modalOpen, setModalOpen] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
   /*
     접수 게이트. 대기가 길면 심사 신청을 받지 않는다 — 건당 1분 순차 처리라
     동시 유입이 몰리면 뒷사람이 분 단위로 밀린다.
@@ -59,19 +54,6 @@ export default function Preview() {
   useEffect(() => {
     getIntakeGate().then(setGate);
   }, []);
-
-  /**
-   * 모달을 열 때 **다시 읽는다.** 마운트 시 한 번만 읽으면, 이 화면에 20분 머문 사용자가
-   * 취소 불가 작업 직전에 20분 묵은 "대기 N건"을 보게 된다.
-   *
-   * (알려진 한계: 게이트의 창은 브라우저 시계 기준이고 `created_at`은 서버가 찍는다.
-   *  `getQueuePosition`은 행 자신의 시각을 기준으로 잡아 이 문제를 피한다 — 게이트는
-   *  "지금 대기 인원"이라 기준 삼을 행이 없다. 시계 오차만큼 창이 밀린다.)
-   */
-  function openModal() {
-    setModalOpen(true);
-    void getIntakeGate().then(setGate);
-  }
 
   if (!match) {
     return (
@@ -90,21 +72,12 @@ export default function Preview() {
     navigate("/", { state: { prefill: match!.query, region, extras } });
   }
 
-  async function handleConfirmScoring() {
-    setSubmitting(true);
-    setSubmitError(null);
-    try {
-      const { lookupId } = await submitApplication(scoringRequestOf(match!.query, extras));
-      // 비교 결과를 함께 넘겨 결과 화면에서 다시 계산하지 않게 한다.
-      navigate(`/result/${lookupId}`, { state: { match, applied: true } });
-    } catch (err) {
-      // 접수 실패 — 이 화면에 머무른다. 비교 결과는 그대로 보이므로 잃는 것이 없다.
-      setSubmitError(
-        err instanceof Error ? err.message : "접수에 실패했습니다. 잠시 후 다시 시도해 주세요.",
-      );
-    } finally {
-      setSubmitting(false);
-    }
+  /**
+   * 접수는 여기서 하지 않는다 — `/apply`에서 모형 8요인을 전부 받은 뒤에 한다.
+   * 취소 불가 확인 팝업도 그쪽으로 옮겼다(정보를 다 받기 전에 경고할 이유가 없다).
+   */
+  function goToApply() {
+    navigate("/apply", { state: { match, region, extras } });
   }
 
   return (
@@ -137,12 +110,6 @@ export default function Preview() {
         <p className="mt-1 text-xs leading-relaxed text-slate-500">
           {HUMAN_REVIEW_NOTICE}
         </p>
-        {/* 모달이 열려 있는 동안은 모달 안에만 표시한다 — 같은 오류가 두 번 보이지 않게 */}
-        {submitError && !modalOpen && (
-          <p className="mt-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-            {submitError} 위 비교 결과는 그대로 확인하실 수 있습니다.
-          </p>
-        )}
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <button
             onClick={handleEdit}
@@ -151,7 +118,7 @@ export default function Preview() {
             조건 바꿔서 다시 보기
           </button>
           <button
-            onClick={openModal}
+            onClick={goToApply}
             disabled={gate ? !gate.open : false}
             className="rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
@@ -188,14 +155,6 @@ export default function Preview() {
         예측·보장하지 않습니다.
       </footer>
 
-      <ConfirmScoringModal
-        open={modalOpen}
-        submitting={submitting}
-        error={submitError}
-        gate={gate}
-        onConfirm={handleConfirmScoring}
-        onCancel={() => setModalOpen(false)}
-      />
     </div>
   );
 }

@@ -150,6 +150,49 @@ export interface PopulationDefaults {
   priorHistory: string;
 }
 
+/**
+ * 전체 표준산업분류코드 (1,015종) — `industries`(표본 30건 이상 270종)와 다르다.
+ *
+ * rollup("기타 ○○ 업종")을 고른 사용자는 코드가 없으므로, 심사 신청 때 여기서 정확한
+ * 업종을 찾아 고른다. 전체의 16%가 rollup이라 무시할 규모가 아니다.
+ */
+export interface IndustryCode {
+  code: string;
+  name: string;
+  group: string;
+}
+
+/** 사업장소유구분 선택지 — 실측 2종(임차 85.7% / 자가 14.3%) */
+export interface OwnershipType {
+  value: string;
+  n: number;
+  pct: number;
+}
+
+/**
+ * 필수 숫자 항목의 유효 범위. `extract.py`가 실측으로 산출한다.
+ *
+ * `allowZero`가 필요한 이유: **그 도메인에서 0이 정상값인지는 데이터가 아니라 의미로
+ * 정해진다.** 상시근로자수 0명은 전체의 43%(18,496건)인 정상값이고, SOHO신용평점 0은
+ * 17건 섞인 오류다. 하나의 파서를 재사용하면 전자를 미입력으로 삼킨다(설계 §9.3 ⑯).
+ */
+export interface FieldRange {
+  min: number;
+  max: number;
+  /** 0을 제외한 하한 후보 — 명백한 오입력을 거를 때 쓴다 */
+  p1: number;
+  p99: number;
+  allowZero: boolean;
+  zeroCount: number;
+}
+
+export type FieldRangeKey =
+  | "creditScore"
+  | "sohoScore"
+  | "employeeCount"
+  | "principalWon"
+  | "salesWon";
+
 /** 업종 taxonomy 항목 — detail-stats.json이 유일한 정의처 (설계 §5.4-(1)) */
 export interface IndustryGroupOption {
   key: string;
@@ -361,4 +404,19 @@ export interface ScoringRequest {
    * (`serving_table2.py:21-33`) 이건 **자기 신고**다 — 서버와 취급 방식을 합의해야 한다.
    */
   priorFundHistory?: "none" | "onTime" | "delinquent";
+
+  /**
+   * ---- 심사 신청 필수 항목 (2026-08-18) ----
+   * `/apply`에서 전부 받는다. 정의와 근거는 `domain/applyForm.ts` 참조.
+   * `ScoringExtras`와 같은 필드를 갖는다 — 그쪽이 폼 → 요청 변환의 출발점이다.
+   */
+  sohoScore?: number;
+  /** 표준산업분류코드 5자리. `industryKey`(rollup 가능)와 달리 **항상 실제 코드**다 */
+  industryCode?: string;
+  principalWon?: number;
+  /** 개업일자 YYYYMM */
+  openedYm?: string;
+  ownershipType?: string;
+  /** 상시근로자수. **0명이 정상값**이다 — 0을 미입력으로 취급하면 안 된다(§9.3 ⑯) */
+  employeeCount?: number;
 }

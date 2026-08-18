@@ -69,7 +69,8 @@ raw["평균매출_만원"] = raw[sales_cols].mean(axis=1) / 10000
 raw["매출변동성"] = (raw[sales_cols].std(axis=1) / raw[sales_cols].mean(axis=1)).clip(0, 1.2)
 
 df = res.merge(raw[["대출계좌번호", "업력년", "평균매출_만원", "사고여부", "고객상태",
-                    "CB신용평점", "매출변동성"]],
+                    "CB신용평점", "SOHO신용평점", "매출변동성",
+                    "사업장소유구분", "상시근로자수", "총납입대상원금"]],
                left_on="대출ID", right_on="대출계좌번호", how="left")
 # 실측 결말 — client_results 42,655건은 **전부 승인·실행된 과거 이력**이다(원천에 승인/거절
 # 컬럼이 아예 없고 대출실행일 결측이 0건). 따라서 이 데이터로 말할 수 있는 것은 "심사 결과"가
@@ -352,6 +353,57 @@ assert _max_share < 50, f"신용점수 밴드가 한 구간에 쏠렸다: {_max_
 
 # 미입력 시 서버가 채울 모집단 기준값. 화면이 "기본값으로 계산됐다"고 말할 때
 # **무엇으로 채웠는지**를 함께 밝히기 위한 값이다(수치를 지어내지 않는다, 설계 §9.3 ⑥).
+# ---- 심사 신청에 필요한 필수 항목의 선택지·유효 범위 ----
+#
+# 손으로 적지 않는 이유는 업종명 25개 사고와 같다(설계 §9.2 ②). 특히:
+#   - 표준산업분류코드는 1,015종인데 위 taxonomy(`industries`)는 표본 30건 이상인 270종뿐이다.
+#     rollup("기타 ○○ 업종")을 고른 사용자는 고를 코드가 없으므로 **전체 목록**이 필요하다.
+#   - 유효 범위를 코드에 박으면 실데이터 교체 시 조용히 어긋난다.
+
+# 전체 업종코드 — rollup 선택자가 정확한 업종을 찾을 때 쓴다(약 1,015종).
+_codes = (df.groupby(["code5", "ig"])["업종명"].first().reset_index())
+industry_codes = [
+    {"code": r["code5"], "name": display_industry_name(r["업종명"]), "group": r["ig"]}
+    for _, r in _codes.sort_values("code5").iterrows()
+]
+assert len(industry_codes) > 900, f"업종코드가 너무 적다: {len(industry_codes)}종"
+
+# 사업장소유구분 — 실측 2종(임차/자가). 결측 30건은 선택지에서 제외한다.
+ownership_types = [
+    {"value": str(v), "n": int(c), "pct": round(c / df["사업장소유구분"].notna().sum() * 100, 1)}
+    for v, c in df["사업장소유구분"].value_counts().items()
+]
+
+def field_range(series, *, allow_zero):
+    """
+    필수 숫자 항목의 유효 범위.
+
+    `p1`을 하한 후보로 함께 내보내는 이유: SOHO신용평점에 0값이 17건 섞여 있어(실제 척도는
+    300~900) min을 그대로 하한으로 쓰면 명백한 오입력을 통과시킨다.
+    `allowZero`는 **그 도메인에서 0이 정상값인지**를 데이터가 아니라 의미로 정한다 —
+    상시근로자수 0명은 전체의 43%인 정상값이고, 신용평점 0은 오류다.
+    """
+    v = series.dropna()
+    nonzero = v[v > 0]
+    return {
+        "min": float(v.min()),
+        "max": float(v.max()),
+        "p1": float(nonzero.quantile(0.01)),
+        "p99": float(nonzero.quantile(0.99)),
+        "allowZero": allow_zero,
+        "zeroCount": int((v == 0).sum()),
+    }
+
+field_ranges = {
+    "creditScore": field_range(df["CB신용평점"], allow_zero=False),
+    "sohoScore": field_range(df["SOHO신용평점"], allow_zero=False),
+    # 0명이 18,496건(43%)이다. `parseNumber`의 `v > 0`을 그대로 쓰면 이 값을 미입력으로
+    # 삼켜 버린다(설계 §9.3 ⑯).
+    "employeeCount": field_range(df["상시근로자수"], allow_zero=True),
+    "principalWon": field_range(df["총납입대상원금"], allow_zero=False),
+    "salesWon": field_range(df["평균매출_만원"] * 10000, allow_zero=False),
+}
+
 population_defaults = {
     "creditScore": int(_cb.median()),
     "salesVolatility": round(float(df["매출변동성"].median()), 3),
@@ -372,6 +424,9 @@ detail_stats = {
     "fundTypes": fund_types,
     "creditBands": credit_bands,
     "populationDefaults": population_defaults,
+    "industryCodes": industry_codes,
+    "ownershipTypes": ownership_types,
+    "fieldRanges": field_ranges,
     "byDetailFund": by_detail_fund,
     "byDetail": by_detail,
     "byGroupFund": by_group_fund,
@@ -547,6 +602,14 @@ for b in credit_bands:
 print(f"  미입력 시 모집단 기준값: 신용점수 {population_defaults['creditScore']} · "
       f"매출변동성 {population_defaults['salesVolatility']} · "
       f"씬파일러 {population_defaults['thinFilePct']}%")
+
+print()
+print("=== 심사 신청 필수 항목 (선택지·유효 범위) ===")
+print(f"  업종코드 전체 {len(industry_codes):,}종 (taxonomy 개별 항목은 {sum(1 for i in industries if not i['key'].endswith(ROLLUP_SUFFIX))}종)")
+print("  사업장소유구분: " + " / ".join(f"{o['value']} {o['pct']}%" for o in ownership_types))
+for k, r in field_ranges.items():
+    zero = f" · 0값 {r['zeroCount']:,}건" + (" (정상)" if r["allowZero"] else " (오류로 처리)")
+    print(f"  {k:>14}: {r['min']:,.0f} ~ {r['max']:,.0f}  p1 {r['p1']:,.0f} / p99 {r['p99']:,.0f}{zero}")
 
 # 밴드 경계 조정용 참고 분위수 (constants.ts 경계를 손볼 때 근거로 쓴다, 설계 §5.4-(2))
 print()

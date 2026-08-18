@@ -1,0 +1,561 @@
+/**
+ * 심사 신청 추가 정보 (`/apply`) — 실제 심사를 받기 직전 단계.
+ *
+ * 모형은 8개 요인을 보는데 조건 입력 폼은 4개만 채운다. 통계 비교(가상 결과)는 그 4개로
+ * 충분하므로 앞단을 가볍게 두고, **심사를 받는 시점에 나머지를 전부 받는다.**
+ * 그래야 사유 Top3가 개인의 것이 된다(설계 §9.3 ⑭).
+ *
+ * 모달이 아니라 별도 페이지인 이유: 13개 항목은 모달에 들어가지 않는다.
+ * 취소 불가 확인 팝업(`ConfirmScoringModal`)은 이 페이지의 제출 지점으로 옮겼다.
+ *
+ * 새로고침하면 nav state가 사라진다(localStorage 금지, 설계 §11) — 그때는 조건 입력으로
+ * 돌려보낸다. `Preview.tsx`가 쓰는 패턴과 같다.
+ */
+import { useEffect, useMemo, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { submitApplication } from "../adapters/applications";
+import {
+  getFieldRanges,
+  getIndustryCodes,
+  getOwnershipTypes,
+  loadDetailStats,
+  searchIndustryCodes,
+} from "../adapters/taxonomy";
+import { scoringRequestOf, type ScoringExtras } from "../domain/query";
+import {
+  APPLY_LABEL,
+  buildPrefill,
+  extrasFromApplyForm,
+  validateApplyForm,
+  type ApplyErrors,
+  type ApplyField,
+  type ApplyForm,
+} from "../domain/applyForm";
+import type {
+  DetailMatchResult,
+  FieldRange,
+  FieldRangeKey,
+  IndustryCode,
+  OwnershipType,
+} from "../domain/types";
+import { REGIONS } from "../domain/constants";
+import ConfirmScoringModal from "../components/ConfirmScoringModal";
+import { useProgressStep } from "../components/AppShell";
+
+const EMPTY_FORM: ApplyForm = {
+  creditScore: "",
+  sohoScore: "",
+  industryCode: "",
+  fundType: "",
+  principalWon: "",
+  salesY1Won: "",
+  salesY2Won: "",
+  salesY3Won: "",
+  openedYm: "",
+  region: "",
+  ownershipType: "",
+  employeeCount: "",
+  priorFundHistory: "",
+};
+
+export default function ApplyDetails() {
+  useProgressStep(3); // 심사 접수 단계
+  const location = useLocation();
+  const navigate = useNavigate();
+  const navState =
+    (location.state as {
+      match?: DetailMatchResult;
+      region?: string;
+      extras?: ScoringExtras;
+    } | null) ?? {};
+  const match = navState.match ?? null;
+
+  const [form, setForm] = useState<ApplyForm>(EMPTY_FORM);
+  const [approxFields, setApproxFields] = useState<ApplyField[]>([]);
+  const [needsIndustryCode, setNeedsIndustryCode] = useState(false);
+  const [errors, setErrors] = useState<ApplyErrors>({});
+  const [submitted, setSubmitted] = useState(false);
+
+  const [ranges, setRanges] = useState<Record<FieldRangeKey, FieldRange> | null>(null);
+  const [ownershipTypes, setOwnershipTypes] = useState<OwnershipType[]>([]);
+  const [industryCodes, setIndustryCodes] = useState<IndustryCode[]>([]);
+  const [codeKeyword, setCodeKeyword] = useState("");
+
+  const [modalOpen, setModalOpen] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // 선택지·유효 범위·프리필을 한 번에 준비한다. rollupSuffix는 meta에 있다.
+  useEffect(() => {
+    if (!match) return;
+    let cancelled = false;
+    Promise.all([
+      getFieldRanges(),
+      getOwnershipTypes(),
+      getIndustryCodes(),
+      loadDetailStats(),
+    ]).then(([r, o, codes, data]) => {
+      if (cancelled) return;
+      setRanges(r);
+      setOwnershipTypes(o);
+      setIndustryCodes(codes);
+      const pre = buildPrefill(
+        match.query,
+        { region: navState.region, ...(navState.extras ?? {}) },
+        data.meta.rollupSuffix,
+      );
+      setForm(pre.form);
+      setApproxFields(pre.approxFields);
+      setNeedsIndustryCode(pre.needsIndustryCode);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // 최초 마운트 시점의 nav state만 의미가 있다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [match]);
+
+  const codeResults = useMemo(
+    () => searchIndustryCodes(industryCodes, codeKeyword),
+    [industryCodes, codeKeyword],
+  );
+
+  /** 제출 후에는 입력할 때마다 검증을 다시 돌려 오류가 즉시 사라지게 한다 */
+  function set(field: ApplyField, value: string) {
+    const next = { ...form, [field]: value };
+    setForm(next);
+    if (submitted && ranges) setErrors(validateApplyForm(next, ranges, ownershipTypes));
+  }
+
+  function handleReview() {
+    if (!ranges) return;
+    setSubmitted(true);
+    const e = validateApplyForm(form, ranges, ownershipTypes);
+    setErrors(e);
+    if (Object.keys(e).length > 0) {
+      // 첫 오류 칸으로 스크롤 — 13개 중 어디가 문제인지 찾게 만들지 않는다
+      document
+        .querySelector(`[data-field="${Object.keys(e)[0]}"]`)
+        ?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    setModalOpen(true);
+  }
+
+  async function handleConfirm() {
+    if (!match) return;
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const extras = extrasFromApplyForm(form);
+      const { lookupId } = await submitApplication(scoringRequestOf(match.query, extras));
+      navigate(`/result/${lookupId}`, { state: { match, applied: true } });
+    } catch (err) {
+      setSubmitError(
+        err instanceof Error ? err.message : "접수에 실패했습니다. 잠시 후 다시 시도해 주세요.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (!match) {
+    return (
+      <div className="flex min-h-[50vh] flex-col items-center justify-center gap-2 text-center text-slate-500">
+        <p>신청할 조건이 없습니다. 조건을 먼저 입력해 주세요.</p>
+        <button onClick={() => navigate("/")} className="text-sm underline">
+          조건 입력으로 →
+        </button>
+      </div>
+    );
+  }
+
+  const isApprox = (f: ApplyField) => approxFields.includes(f);
+
+  return (
+    <div className="mx-auto max-w-2xl px-4 py-8">
+      <button
+        onClick={() => navigate(-1)}
+        className="mb-4 text-sm text-slate-400 hover:text-slate-600"
+      >
+        ← 가상 결과로
+      </button>
+
+      <header className="rounded-xl border border-slate-200 bg-white p-5">
+        <h1 className="text-lg font-bold text-slate-900">심사에 필요한 정보</h1>
+        <p className="mt-2 text-sm leading-relaxed text-slate-600">
+          모형은 <strong>8개 요인</strong>을 함께 봅니다. 앞에서 받은 조건으로는 절반만
+          채워지기 때문에, 정확한 예측을 위해 나머지를 여기서 받습니다.{" "}
+          <strong>전부 필수 항목</strong>입니다.
+        </p>
+        {approxFields.length > 0 && (
+          <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
+            <strong>
+              {approxFields.map((f) => APPLY_LABEL[f]).join(" · ")}
+            </strong>
+            은(는) 앞에서 입력하신 값으로 <strong>계산한 근사값</strong>입니다 — 정확한 값으로
+            고쳐 주시면 예측이 더 정확해집니다.
+          </p>
+        )}
+      </header>
+
+      <div className="mt-4 space-y-4">
+        {/* 신용평점 — 두 점수의 척도가 다르다(CB 1000점 / SOHO 900점) */}
+        <Card title="신용평점">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <NumField
+              field="creditScore"
+              value={form.creditScore}
+              onChange={set}
+              error={errors.creditScore}
+              unit="점"
+              hint="1,000점 척도입니다."
+            />
+            <NumField
+              field="sohoScore"
+              value={form.sohoScore}
+              onChange={set}
+              error={errors.sohoScore}
+              unit="점"
+              hint="소상공인 전용 평점으로 900점 척도입니다."
+            />
+          </div>
+          <p className="mt-3 text-xs leading-relaxed text-slate-500">
+            두 점수는 나이스평가정보·한국기업데이터 등 신용조회 서비스나 거래 은행에서 무료로
+            확인하실 수 있습니다.
+          </p>
+        </Card>
+
+        {/* 사업 정보 */}
+        <Card title="사업 정보">
+          <div className="space-y-4">
+            {/*
+              rollup 업종을 고른 사용자(전체 16%)는 표준산업분류 코드가 없다.
+              그룹 대표 코드를 대신 넣으면 남의 업종을 지어내 보내는 셈이라 검색으로 고르게 한다.
+            */}
+            {needsIndustryCode ? (
+              <div data-field="industryCode">
+                <label className="mb-1 block text-sm font-medium text-slate-700">
+                  {APPLY_LABEL.industryCode} <span className="text-rose-500">*</span>
+                </label>
+                <p className="mb-2 text-xs leading-relaxed text-slate-500">
+                  고르신 업종(<strong>{match.query.industryName}</strong>)은 여러 업종을 묶은
+                  항목이라 코드가 없습니다. <strong>정확한 업종을 검색해 골라 주세요.</strong>
+                </p>
+                {form.industryCode ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm">
+                    <span className="font-mono text-xs text-emerald-700">
+                      {form.industryCode}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-slate-700">
+                      {industryCodes.find((c) => c.code === form.industryCode)?.name}
+                    </span>
+                    <button
+                      onClick={() => set("industryCode", "")}
+                      className="shrink-0 text-xs text-slate-500 underline"
+                    >
+                      다시 고르기
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <input
+                      value={codeKeyword}
+                      onChange={(e) => setCodeKeyword(e.target.value)}
+                      placeholder="업종명 또는 코드로 검색 (예: 김밥, 56194)"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+                    />
+                    {codeResults.length > 0 && (
+                      <ul className="mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200">
+                        {codeResults.map((c) => (
+                          <li key={c.code}>
+                            <button
+                              onClick={() => {
+                                set("industryCode", c.code);
+                                setCodeKeyword("");
+                              }}
+                              className="flex w-full gap-2 px-3 py-2 text-left text-sm hover:bg-slate-50"
+                            >
+                              <span className="shrink-0 font-mono text-xs text-slate-400">
+                                {c.code}
+                              </span>
+                              <span className="min-w-0 truncate text-slate-700">{c.name}</span>
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    {codeKeyword.trim() !== "" && codeResults.length === 0 && (
+                      <p className="mt-1 text-xs text-slate-400">검색 결과가 없습니다.</p>
+                    )}
+                  </>
+                )}
+                {errors.industryCode && <ErrorText>{errors.industryCode}</ErrorText>}
+              </div>
+            ) : (
+              <ReadonlyField
+                field="industryCode"
+                value={`${form.industryCode} · ${match.query.industryName}`}
+                note="앞에서 고르신 업종의 코드입니다."
+              />
+            )}
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <ReadonlyField
+                field="fundType"
+                value={form.fundType}
+                note="앞에서 고르신 자금유형입니다."
+              />
+              <div data-field="region">
+                <Label field="region" />
+                <select
+                  value={form.region}
+                  onChange={(e) => set("region", e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+                >
+                  <option value="">선택해 주세요</option>
+                  {REGIONS.map((r) => (
+                    <option key={r} value={r}>
+                      {r}
+                    </option>
+                  ))}
+                </select>
+                {errors.region && <ErrorText>{errors.region}</ErrorText>}
+              </div>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div data-field="openedYm">
+                <Label field="openedYm" approx={isApprox("openedYm")} />
+                <input
+                  value={form.openedYm}
+                  onChange={(e) => set("openedYm", e.target.value)}
+                  inputMode="numeric"
+                  maxLength={6}
+                  placeholder="202006"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+                />
+                <p className="mt-1 text-xs text-slate-400">
+                  {isApprox("openedYm")
+                    ? `입력하신 업력에서 계산한 값입니다 — 정확한 개업 연월로 고쳐 주세요.`
+                    : "YYYYMM 6자리"}
+                </p>
+                {errors.openedYm && <ErrorText>{errors.openedYm}</ErrorText>}
+              </div>
+              <div data-field="ownershipType">
+                <Label field="ownershipType" />
+                <select
+                  value={form.ownershipType}
+                  onChange={(e) => set("ownershipType", e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+                >
+                  <option value="">선택해 주세요</option>
+                  {ownershipTypes.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.value}
+                    </option>
+                  ))}
+                </select>
+                {errors.ownershipType && <ErrorText>{errors.ownershipType}</ErrorText>}
+              </div>
+            </div>
+
+            <NumField
+              field="employeeCount"
+              value={form.employeeCount}
+              onChange={set}
+              error={errors.employeeCount}
+              unit="명"
+              hint="대표자 본인만 운영하시면 0명으로 입력해 주세요."
+            />
+          </div>
+        </Card>
+
+        {/* 금액 — 원 단위. 원천 컬럼이 원 단위라 사용자가 서류 숫자를 그대로 옮기기 쉽다 */}
+        <Card title="금액 (원)">
+          <div className="space-y-4">
+            <NumField
+              field="principalWon"
+              value={form.principalWon}
+              onChange={set}
+              error={errors.principalWon}
+              unit="원"
+              approx={isApprox("principalWon")}
+              hint={
+                isApprox("principalWon")
+                  ? "앞에서 입력하신 희망금액으로 채웠습니다 — 실제 상환 예정 원금으로 고쳐 주세요."
+                  : undefined
+              }
+            />
+            <div>
+              <p className="mb-2 text-sm font-medium text-slate-700">
+                최근 3개년 매출액 <span className="text-rose-500">*</span>
+              </p>
+              <p className="mb-3 text-xs leading-relaxed text-slate-500">
+                3년치가 모두 있어야 <strong>매출 흔들림(변동성)</strong>을 계산할 수 있습니다 —
+                모형이 보는 8개 요인 중 하나입니다.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                {(
+                  [
+                    ["salesY1Won", "작년"],
+                    ["salesY2Won", "재작년"],
+                    ["salesY3Won", "3년 전"],
+                  ] as [ApplyField, string][]
+                ).map(([field, label]) => (
+                  <div key={field} data-field={field}>
+                    <p className="mb-1 text-xs text-slate-500">
+                      {label}
+                      {isApprox(field) && <span className="ml-1 text-amber-600">계산된 값</span>}
+                    </p>
+                    <input
+                      value={form[field]}
+                      onChange={(e) => set(field, e.target.value)}
+                      inputMode="numeric"
+                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-right text-sm focus:border-slate-500 focus:outline-none"
+                    />
+                    {errors[field] && <ErrorText>{errors[field]}</ErrorText>}
+                  </div>
+                ))}
+              </div>
+              {isApprox("salesY1Won") && (
+                <p className="mt-2 text-xs text-amber-700">
+                  작년 매출은 앞에서 입력하신 연매출로 채웠습니다. 재작년·3년 전은 직접 입력해
+                  주세요 — <strong>같은 값을 세 칸에 넣으면 변동성이 0으로 계산됩니다.</strong>
+                </p>
+              )}
+            </div>
+          </div>
+        </Card>
+
+        {/* 과거 이력 */}
+        <Card title="과거 정책자금 이력">
+          <div data-field="priorFundHistory">
+            <select
+              value={form.priorFundHistory}
+              onChange={(e) => set("priorFundHistory", e.target.value)}
+              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none sm:w-1/2"
+            >
+              <option value="">선택해 주세요</option>
+              <option value="none">받은 적 없음</option>
+              <option value="onTime">성실히 상환함</option>
+              <option value="delinquent">연체한 적 있음</option>
+            </select>
+            <p className="mt-1 text-xs text-slate-400">
+              성실상환 이력은 <strong>위험을 낮추는</strong> 요인으로 반영됩니다.
+            </p>
+            {errors.priorFundHistory && <ErrorText>{errors.priorFundHistory}</ErrorText>}
+          </div>
+        </Card>
+      </div>
+
+      {submitted && Object.keys(errors).length > 0 && (
+        <p className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+          {Object.keys(errors).length}개 항목을 확인해 주세요.
+        </p>
+      )}
+      {submitError && !modalOpen && (
+        <p className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
+          {submitError}
+        </p>
+      )}
+
+      <button
+        onClick={handleReview}
+        disabled={!ranges}
+        className="mt-6 w-full rounded-lg bg-slate-900 px-4 py-3 font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50"
+      >
+        입력 확인하고 심사 받기
+      </button>
+      <p className="mt-2 text-center text-xs text-slate-400">
+        접수한 조건은 서버에 저장됩니다. 이름·연락처 등 개인정보는 받지 않습니다.
+      </p>
+
+      <ConfirmScoringModal
+        open={modalOpen}
+        submitting={submitting}
+        error={submitError}
+        onConfirm={handleConfirm}
+        onCancel={() => setModalOpen(false)}
+      />
+    </div>
+  );
+}
+
+function Card({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-xl border border-slate-200 bg-white p-5">
+      <h2 className="mb-4 text-sm font-semibold text-slate-800">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+function Label({ field, approx = false }: { field: ApplyField; approx?: boolean }) {
+  return (
+    <label className="mb-1 block text-sm font-medium text-slate-700">
+      {APPLY_LABEL[field]} <span className="text-rose-500">*</span>
+      {approx && <span className="ml-1 text-xs font-normal text-amber-600">계산된 값</span>}
+    </label>
+  );
+}
+
+function NumField({
+  field,
+  value,
+  onChange,
+  error,
+  unit,
+  hint,
+  approx = false,
+}: {
+  field: ApplyField;
+  value: string;
+  onChange: (f: ApplyField, v: string) => void;
+  error?: string;
+  unit: string;
+  hint?: string;
+  approx?: boolean;
+}) {
+  return (
+    <div data-field={field}>
+      <Label field={field} approx={approx} />
+      <div className="flex items-center gap-2">
+        <input
+          value={value}
+          onChange={(e) => onChange(field, e.target.value)}
+          inputMode="numeric"
+          className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-right text-sm focus:border-slate-500 focus:outline-none"
+        />
+        <span className="shrink-0 text-sm text-slate-500">{unit}</span>
+      </div>
+      {hint && <p className="mt-1 text-xs text-slate-400">{hint}</p>}
+      {error && <ErrorText>{error}</ErrorText>}
+    </div>
+  );
+}
+
+/** 앞에서 고른 값이라 여기서 바꾸지 않는다 — 바꾸려면 조건 입력으로 돌아가야 한다 */
+function ReadonlyField({
+  field,
+  value,
+  note,
+}: {
+  field: ApplyField;
+  value: string;
+  note: string;
+}) {
+  return (
+    <div data-field={field}>
+      <Label field={field} />
+      <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
+        {value || "-"}
+      </div>
+      <p className="mt-1 text-xs text-slate-400">{note}</p>
+    </div>
+  );
+}
+
+function ErrorText({ children }: { children: React.ReactNode }) {
+  return <p className="mt-1 text-xs font-medium text-rose-600">{children}</p>;
+}

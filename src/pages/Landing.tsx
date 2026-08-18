@@ -15,15 +15,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { staticLookupAdapter } from "../adapters/lookup";
 import { getDetailMatch } from "../adapters/detailStats";
-import {
-  creditBandLabel,
-  getCreditBands,
-  getFundTypes,
-  getIndustries,
-  getIndustryGroups,
-} from "../adapters/taxonomy";
+import { getFundTypes, getIndustries, getIndustryGroups } from "../adapters/taxonomy";
 import type {
-  CreditBand,
   CuratedCase,
   IndustryGroupOption,
   IndustryOption,
@@ -52,12 +45,6 @@ import {
   placeholderSales,
 } from "../domain/bands";
 import { useProgressStep } from "../components/AppShell";
-
-/** 신용점수 셀렉트의 "모름" 키 — 밴드 키와 겹치지 않는 값이어야 한다 */
-const UNKNOWN_CREDIT = "unknown";
-
-/** 과거 정책자금 이력 — "unknown"은 **보내지 않는다**(고르지 않았다는 뜻) */
-type PriorHistory = "unknown" | "none" | "onTime" | "delinquent";
 
 /** 대표 사례 그룹 순서 — 신속 → 일반 → 정밀 (위험도 순) */
 const TRACK_ORDER: Verdict[] = ["자동승인", "담당자검토", "자동거절"];
@@ -92,11 +79,8 @@ export default function Landing() {
     (location.state as {
       prefill?: MatchQuery;
       region?: string;
-      extras?: ScoringExtras;
     } | null) ?? {};
   const prefill = navState.prefill;
-  // "조건 수정"으로 돌아온 경우의 선택 입력. prefill과 같은 지위다 — 최초 렌더에서만 쓴다.
-  const pre = navState.extras;
 
   const [cases, setCases] = useState<CuratedCase[]>([]);
   const [loadingCases, setLoadingCases] = useState(true);
@@ -120,23 +104,6 @@ export default function Landing() {
   const [bizAgeInput, setBizAgeInput] = useState(prefill?.bizAgeYears?.toString() ?? "");
   const [salesInput, setSalesInput] = useState(prefill?.salesManwon?.toString() ?? "");
   const [amountInput, setAmountInput] = useState(prefill?.amountManwon?.toString() ?? "");
-
-  /*
-    ---- 선택 입력 (모형 8요인 중 폼이 받지 못하던 것들) ----
-    **MatchQuery에 넣지 않는다.** 통계 비교(업종×자금유형 집단의 업력·매출·금액 평균)에는
-    쓰이지 않고 모델 스코어링에만 들어가기 때문이다 — 통계 타입에 통계와 무관한 필드를
-    섞으면 "이것도 비교 기준인가" 하는 오해가 생긴다(region을 MatchQuery 밖에 둔 것과 같은 이유).
-    /preview로 nav state를 통해 따라가고 거기서 ScoringRequest에 실린다.
-  */
-  const [creditBands, setCreditBands] = useState<CreditBand[]>([]);
-  const [creditBand, setCreditBand] = useState(pre?.creditBand ?? UNKNOWN_CREDIT);
-  const [creditInput, setCreditInput] = useState(pre?.creditScore?.toString() ?? "");
-  const [salesY1, setSalesY1] = useState(pre?.salesY1Manwon?.toString() ?? "");
-  const [salesY2, setSalesY2] = useState(pre?.salesY2Manwon?.toString() ?? "");
-  const [salesY3, setSalesY3] = useState(pre?.salesY3Manwon?.toString() ?? "");
-  const [priorHistory, setPriorHistory] = useState<PriorHistory>(
-    pre?.priorFundHistory ?? "unknown",
-  );
 
   /*
     조회번호 재조회. 결과 화면이 "조회번호로 언제든 다시 확인할 수 있습니다"라고 안내하는데
@@ -168,7 +135,6 @@ export default function Landing() {
       .getStats()
       .then((s) => setBands(s.riskBands))
       .catch(() => setBands(null));
-    getCreditBands().then(setCreditBands);
   }, []);
 
   useEffect(() => {
@@ -205,25 +171,6 @@ export default function Landing() {
 
   const ready = industryGroup !== "" && industryKey !== "" && fundType !== "";
 
-  /**
-   * 모형 8개 요인 중 지금 입력으로 실제 채워지는 개수.
-   *
-   * 기본 4개는 항상 채워진다 — 업력 / 업종 / 자금유형 / 상환부담(희망금액÷연매출).
-   * 나머지 4개(신용점수 / 매출변동성 / 기존이력 / 씬파일러)는 선택 입력에 달렸다.
-   * 씬파일러는 **신용점수를 답하면** 서버가 판정할 수 있으므로 신용점수와 함께 움직인다
-   * — 우리가 따로 파생하지 않는다(설계 §9.3 ⑬).
-   */
-  const hasOptionalInput =
-    creditBand !== UNKNOWN_CREDIT ||
-    priorHistory !== "unknown" ||
-    [salesY1, salesY2, salesY3].some((v) => v.trim() !== "");
-  const has3YearSales =
-    parseNumber(salesY1) != null && parseNumber(salesY2) != null && parseNumber(salesY3) != null;
-  const reflectedCount =
-    4 +
-    (creditBand !== UNKNOWN_CREDIT ? 2 : 0) + // 신용점수 + 씬파일러 판정
-    (has3YearSales ? 1 : 0) +
-    (priorHistory !== "unknown" ? 1 : 0);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -246,27 +193,10 @@ export default function Landing() {
     };
 
     /*
-      선택 입력 → 스코어링 전용 필드.
-
-      **"모름"이면 creditScore를 null로 보낸다.** 구간 대표값을 대신 넣으면 모르는 사람에게
-      중앙값 신용점수를 부여하는 셈이고, 씬파일러 판정(CB 결측 여부)도 우리가 가로채게 된다
-      — 그 판정은 서버가 한다(설계 §9.3 ⑬).
+      모형 피처(신용점수·3개년 매출·정책자금 이력)는 여기서 받지 않는다 — `/apply`에서
+      전부 필수로 받는다. 이 화면은 통계 비교에 필요한 것만 넘긴다.
     */
-    const chosenCredit = creditBands.find((b) => b.key === creditBand);
-    const creditNumber = parseNumber(creditInput);
-    const extras: ScoringExtras = {
-      region,
-      ...(creditBand !== UNKNOWN_CREDIT
-        ? {
-            creditBand,
-            creditScore: creditNumber ?? chosenCredit?.median ?? null,
-          }
-        : { creditBand: UNKNOWN_CREDIT, creditScore: null }),
-      ...(parseNumber(salesY1) != null ? { salesY1Manwon: parseNumber(salesY1)! } : {}),
-      ...(parseNumber(salesY2) != null ? { salesY2Manwon: parseNumber(salesY2)! } : {}),
-      ...(parseNumber(salesY3) != null ? { salesY3Manwon: parseNumber(salesY3)! } : {}),
-      ...(priorHistory !== "unknown" ? { priorFundHistory: priorHistory } : {}),
-    };
+    const extras: ScoringExtras = { region };
 
     try {
       // 통계 비교만 계산한다 — 정적 JSON만 쓰므로 외부 의존이 없고 즉시 끝난다.
@@ -510,117 +440,13 @@ export default function Landing() {
           </div>
 
           {/*
-            선택 입력 — 모형이 보는 8요인 중 위 항목들로 채워지지 않는 것들.
-            **기본 폼을 길게 만들지 않으려고 접어 둔다.** 비워도 심사는 진행되며,
-            무엇이 빠졌는지는 결과 화면이 밝힌다(설계 §9.3 ⑭).
+            선택 입력은 `/apply`(심사 신청 추가 정보)로 옮겼다.
+
+            여기 있을 이유가 없었다: 신용점수·3개년 매출·정책자금 이력은 **통계 비교에
+            쓰이지 않는다**(비교는 업종×자금유형 집단의 업력·매출·금액 평균으로 한다).
+            심사를 받을 때만 필요하므로 그 시점에 묻고, 대신 **전부 필수**로 받아
+            모형 8요인이 다 채워지게 한다(설계 §7.1 / §9.3 ⑭).
           */}
-          {/* 값이 하나라도 있으면 펼친 채로 연다 — 접혀 있으면 되돌아온 사용자가 자기 입력을 못 본다 */}
-          <details open={hasOptionalInput} className="rounded-lg border border-slate-200 bg-white">
-            <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-              더 정확하게 보기{" "}
-              <span className="font-normal text-slate-400">
-                (선택 · 지금은 모형 8개 요인 중 {reflectedCount}개가 반영됩니다)
-              </span>
-            </summary>
-            <div className="space-y-4 border-t border-slate-100 p-4">
-              <p className="text-xs leading-relaxed text-slate-500">
-                아래를 입력하면 모형이 보는 8개 요인이 모두 반영됩니다. 비워두면 그 요인은
-                <strong> 전체 신청자의 중앙값</strong>으로 계산되고, 결과 화면에 그 사실이
-                표시됩니다.
-              </p>
-
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-700">
-                    신용점수 (CB·SOHO)
-                  </label>
-                  <div className="flex gap-2">
-                    {/*
-                      밴드가 도착하기 전에는 고를 수 없게 한다. 로드 전에 선택하면
-                      대표값을 못 찾아 creditScore가 null로 나가고, 요약("8개 반영")과
-                      결과 화면("신용점수는 기본값")이 서로 모순된다.
-                    */}
-                    <select
-                      value={creditBand}
-                      disabled={creditBands.length === 0}
-                      onChange={(e) => setCreditBand(e.target.value)}
-                      className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none disabled:bg-slate-50 disabled:text-slate-400"
-                    >
-                      <option value={UNKNOWN_CREDIT}>
-                        {creditBands.length === 0 ? "불러오는 중…" : "모름"}
-                      </option>
-                      {creditBands.map((b) => (
-                        <option key={b.key} value={b.key}>
-                          {creditBandLabel(b)}
-                        </option>
-                      ))}
-                    </select>
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      value={creditInput}
-                      onChange={(e) => setCreditInput(e.target.value)}
-                      placeholder={
-                        creditBands.find((b) => b.key === creditBand)?.median.toString() ?? ""
-                      }
-                      className="w-24 rounded-lg border border-slate-300 px-3 py-2 text-right text-sm focus:border-slate-500 focus:outline-none"
-                    />
-                  </div>
-                  <p className="mt-1 text-xs text-slate-400">
-                    1,000점 척도입니다. 모르면 그대로 두세요.
-                  </p>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-sm font-medium text-slate-700">
-                    과거 정책자금 이력
-                  </label>
-                  <select
-                    value={priorHistory}
-                    onChange={(e) => setPriorHistory(e.target.value as PriorHistory)}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
-                  >
-                    <option value="unknown">선택 안 함</option>
-                    <option value="none">받은 적 없음</option>
-                    <option value="onTime">성실히 상환함</option>
-                    <option value="delinquent">연체한 적 있음</option>
-                  </select>
-                  <p className="mt-1 text-xs text-slate-400">
-                    성실상환 이력은 <strong>위험을 낮추는</strong> 요인으로 반영됩니다.
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 block text-sm font-medium text-slate-700">
-                  직전 3개년 매출 <span className="font-normal text-slate-400">(만원)</span>
-                </label>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    ["작년", salesY1, setSalesY1],
-                    ["재작년", salesY2, setSalesY2],
-                    ["3년 전", salesY3, setSalesY3],
-                  ].map(([label, value, setter]) => (
-                    <div key={label as string}>
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        value={value as string}
-                        onChange={(e) => (setter as (v: string) => void)(e.target.value)}
-                        placeholder={placeholderSales(salesBand)}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-right text-sm focus:border-slate-500 focus:outline-none"
-                      />
-                      <p className="mt-0.5 text-center text-xs text-slate-400">{label as string}</p>
-                    </div>
-                  ))}
-                </div>
-                <p className="mt-1 text-xs text-slate-400">
-                  3년치를 넣어야 <strong>매출 흔들림(변동성)</strong>을 계산할 수 있습니다.
-                  일부만 넣으면 이 요인은 반영되지 않습니다.
-                </p>
-              </div>
-            </div>
-          </details>
 
           {error && <p className="text-sm text-rose-600">{error}</p>}
 

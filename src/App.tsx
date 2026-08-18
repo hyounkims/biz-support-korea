@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import AppShell from "./components/AppShell";
 import Landing from "./pages/Landing";
 import Preview from "./pages/Preview";
+import ApplyDetails from "./pages/ApplyDetails";
 import Result from "./pages/Result";
 import StaffHome from "./pages/StaffHome";
 import StaffStats from "./pages/StaffStats";
@@ -16,6 +17,8 @@ export default function App() {
           <Route path="/" element={<Landing />} />
           {/* 가상 결과 — 통계 비교만. 심사·저장 없음 (설계 §7.1) */}
           <Route path="/preview" element={<Preview />} />
+          {/* 실제 심사 직전 단계 — 모형 8요인을 전부 채운다 (설계 §7.1) */}
+          <Route path="/apply" element={<ApplyDetails />} />
           <Route path="/result/:lookupId" element={<Result />} />
           <Route path="/staff" element={<StaffHome />} />
           <Route path="/staff/stats" element={<StaffStats />} />

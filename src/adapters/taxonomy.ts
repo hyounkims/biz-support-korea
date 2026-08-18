@@ -10,9 +10,13 @@
 import type {
   CreditBand,
   DetailStat,
+  FieldRange,
+  FieldRangeKey,
   FundMixEntry,
+  IndustryCode,
   IndustryGroupOption,
   IndustryOption,
+  OwnershipType,
   PopulationDefaults,
 } from "../domain/types";
 
@@ -30,6 +34,9 @@ export interface DetailStatsFile {
   fundTypes: { name: string; n: number }[];
   creditBands: CreditBand[];
   populationDefaults: PopulationDefaults;
+  industryCodes: IndustryCode[];
+  ownershipTypes: OwnershipType[];
+  fieldRanges: Record<FieldRangeKey, FieldRange>;
   byDetailFund: Record<string, DetailStat>;
   byDetail: Record<string, DetailStat>;
   byGroupFund: Record<string, DetailStat>;
@@ -131,6 +138,34 @@ export async function resolveIndustryKey(
   if (!group) return null;
   const rollup = `${group}${data.meta.rollupSuffix}`;
   return data.industries.some((i) => i.key === rollup) ? rollup : null;
+}
+
+/**
+ * 전체 업종코드 목록 — 심사 신청 때 rollup 선택자가 정확한 업종을 찾는 데 쓴다.
+ * 1,015종이라 한 번 읽어 캐시된 `detail-stats.json`에서 꺼낸다(추가 요청 없음).
+ */
+export async function getIndustryCodes(): Promise<IndustryCode[]> {
+  return (await loadDetailStats()).industryCodes;
+}
+
+/** 업종명·코드로 검색 — rollup 선택자가 자기 업종을 찾을 때 */
+export function searchIndustryCodes(
+  all: IndustryCode[],
+  keyword: string,
+  limit = 20,
+): IndustryCode[] {
+  const k = keyword.trim();
+  if (k === "") return [];
+  return all.filter((c) => c.name.includes(k) || c.code.startsWith(k)).slice(0, limit);
+}
+
+export async function getOwnershipTypes(): Promise<OwnershipType[]> {
+  return (await loadDetailStats()).ownershipTypes;
+}
+
+/** 필수 숫자 항목의 유효 범위 — validate가 코드에 박힌 숫자를 쓰지 않게 한다 */
+export async function getFieldRanges(): Promise<Record<FieldRangeKey, FieldRange>> {
+  return (await loadDetailStats()).fieldRanges;
 }
 
 /** rollup(합성) 키인지 — 모델 서버에 표준산업분류 코드로 보낼 수 없는 항목 판별용 */
