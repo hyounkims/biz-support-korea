@@ -219,6 +219,23 @@ check(!n.measure.includes("undefined"), `등급 없이도 문장이 깨지지 �
 check(n.measure.includes("상위 80.6%"), "백분위가 등급 자리를 대신한다");
 check(!n.measure.includes("허용 기준선"), "없는 기준선을 말하지 않는다");
 
+/* ─────────────── api/의 상대 import에 .js 확장자가 있는가 ─────────────── */
+
+/*
+  Vercel은 `api/`를 ESM(`moduleResolution: node16`)으로 컴파일해서 상대 경로에 확장자를
+  요구한다. 확장자를 빼면 `vercel build`가 TS2835를 **로그에만 찍고 "성공"으로 끝내고**,
+  배포된 함수가 런타임에 FUNCTION_INVOCATION_FAILED로 죽는다 — 실제로 그렇게 한 번 죽었다.
+  타입검사로는 안 걸리므로(api/*.ts는 어느 tsconfig에도 없다) 여기서 텍스트로 막는다.
+*/
+const { readdirSync, readFileSync } = await import("node:fs");
+for (const f of readdirSync("api").filter((n) => n.endsWith(".ts"))) {
+  const src = readFileSync(`api/${f}`, "utf8");
+  const bad = [...src.matchAll(/\bfrom\s+"(\.[^"]*)"/g)]
+    .map((mm) => mm[1])
+    .filter((p) => !p.endsWith(".js"));
+  check(bad.length === 0, `api/${f} 상대 import에 .js 확장자${bad.length ? " 누락: " + bad.join(", ") : ""}`);
+}
+
 await server.close();
 console.log(fail ? `\n=== FAIL ${fail}건 ===` : "\n=== 전부 통과 ===");
 process.exit(fail ? 1 : 0);

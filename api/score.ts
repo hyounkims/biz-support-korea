@@ -42,8 +42,14 @@ import { createClient } from "@supabase/supabase-js";
   `api/*.ts`는 어느 tsconfig의 include에도 없어 **npm run build가 타입검사하지 않는다.**
   이 매핑이 어긋나면 전 건 422인데 배포 후에야 알게 된다 — src에 두면 타입검사와
   단위 검증(scripts/check-model-contract.mts)이 둘 다 걸린다.
+
+  ⚠ **`.js` 확장자를 빼면 안 된다.** Vercel은 `api/`를 ESM(`moduleResolution: node16`)으로
+  컴파일해서 상대 경로에 확장자를 요구한다(TS2835). 확장자 없이 배포하면 빌드는
+  "성공"으로 끝나고 **런타임에만 FUNCTION_INVOCATION_FAILED**가 난다 — `vercel build`
+  로그에 TS2835가 찍히는데도 빌드가 통과하므로 배포 전에 알아채기 어렵다.
+  `src/` 안에서는 Vite가 확장자 없는 경로를 쓰므로 이 규칙은 api 쪽에만 해당한다.
 */
-import { buildModelInput } from "../src/domain/modelRequest";
+import { buildModelInput } from "../src/domain/modelRequest.js";
 
 function serviceClient() {
   const url = process.env.VITE_SUPABASE_URL;
