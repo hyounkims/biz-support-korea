@@ -37,9 +37,33 @@ export interface CaseResult {
   amountManwon: number;
 
   pdPct: number;            // 예측 부도확률 (%)
-  grade: Grade;
-  thresholdPct: number;     // 허용 부실률 기준선 (%)
   verdict: Verdict;
+
+  /**
+   * ---- 아래 둘은 `client_results`(과거 사례)에만 있다 ----
+   *
+   * 실제 모델 서버는 등급도 허용 기준선도 주지 않는다(`ensemble`에 `risk_percentile`이
+   * 대신 온다). **파생하지 않는다** — 등급 경계는 그 데이터의 PD 분위수로 정해진 것이라
+   * 다른 모형의 출력에 갖다 붙이면 근거 없는 등급이 된다.
+   * 없으면 화면이 등급 스펙트럼·기준선 카드를 숨긴다.
+   */
+  grade?: Grade;
+  thresholdPct?: number;    // 허용 부실률 기준선 (%)
+
+  /**
+   * ---- 실제 모델 서버 응답에만 있다 (`ensemble`) ----
+   * 등급 대신 "이 조건이 전체에서 어디쯤인지"를 말해 준다.
+   */
+  riskPercentile?: number;
+  /** 서버가 준 위험 라벨 원문(양호/주의/위험). 트랙 확정에 실패했을 때 함께 표기한다 */
+  riskLabel?: string;
+  /**
+   * 서버 `shap_top3` / `counterfactual_top3` 원본.
+   * **원소 형태를 아직 모른다**(mock 모드라 빈 배열) — 형태를 안다고 가정한 타입을 적으면
+   * 실제 값이 왔을 때 조용히 어긋난다. 확인된 뒤 좁힌다(설계 §9.3 ⑰).
+   */
+  rawReasons?: unknown[];
+  counterfactuals?: unknown[];
 
   reasons: Reason[];        // 항상 1~3건, 영향 절대값 내림차순
   /**

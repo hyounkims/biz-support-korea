@@ -67,6 +67,21 @@ export const APPLY_LABEL: Record<ApplyField, string> = {
   priorFundHistory: "과거 정책자금 이력",
 };
 
+/**
+ * **현재 모델 서버가 받지 않는 항목.**
+ *
+ * 서버 입력 스키마는 10개로 고정돼 있고 **정의되지 않은 필드를 보내면 422**다. 아래 셋은
+ * 그 목록에 없다 — 확장 대비로 계속 수집하되 필수에서 내린다. 쓰지 않는 값을 필수로 두면
+ * 진입 장벽만 남는다(원래 "전체 필수"는 서버가 쓸 것이라는 전제에서 정한 것이다).
+ *
+ * 서버가 받기 시작하면 이 목록에서 빼고 `api/score.ts`의 `INPUT_FIELDS`에 추가한다.
+ */
+export const UNUSED_BY_MODEL: ApplyField[] = [
+  "salesY2Won",
+  "salesY3Won",
+  "priorFundHistory",
+];
+
 /** 숫자 필드 ↔ 유효 범위 키 매핑. 매출 3개는 같은 범위를 쓴다 */
 const RANGE_OF: Partial<Record<ApplyField, FieldRangeKey>> = {
   creditScore: "creditScore",
@@ -204,6 +219,10 @@ export function validateApplyForm(
   const e: ApplyErrors = {};
 
   for (const [field, key] of Object.entries(RANGE_OF) as [ApplyField, FieldRangeKey][]) {
+    // 서버가 쓰지 않는 항목은 비워도 된다. 다만 **입력했다면 범위는 검증한다** —
+    // 저장은 되므로 명백한 오입력을 그대로 두면 나중에 쓸 때 오염된 값이 된다.
+    const optional = UNUSED_BY_MODEL.includes(field);
+    if (optional && form[field].trim() === "") continue;
     const msg = checkNumber(form[field], APPLY_LABEL[field], ranges[key]);
     if (msg) e[field] = msg;
   }
@@ -228,8 +247,12 @@ export function validateApplyForm(
     e.ownershipType = "선택할 수 없는 값입니다.";
   }
 
-  if (!["none", "onTime", "delinquent"].includes(form.priorFundHistory)) {
-    e.priorFundHistory = "과거 정책자금 이력을 선택해 주세요.";
+  // 과거 정책자금 이력도 서버가 받지 않는다 — 고르지 않아도 통과시킨다.
+  if (
+    form.priorFundHistory !== "" &&
+    !["none", "onTime", "delinquent"].includes(form.priorFundHistory)
+  ) {
+    e.priorFundHistory = "선택할 수 없는 값입니다.";
   }
 
   return e;
@@ -244,6 +267,12 @@ export function validateApplyForm(
  */
 export function extrasFromApplyForm(form: ApplyForm): ScoringExtras {
   const num = (s: string) => parseNumberAllowZero(s)!;
+  const optNum = (s: string) => {
+    const v = parseNumberAllowZero(s);
+    return v == null ? undefined : v;
+  };
+  const y2 = optNum(form.salesY2Won);
+  const y3 = optNum(form.salesY3Won);
   return {
     region: form.region,
     creditScore: num(form.creditScore),
@@ -251,11 +280,14 @@ export function extrasFromApplyForm(form: ApplyForm): ScoringExtras {
     industryCode: form.industryCode.trim(),
     principalWon: num(form.principalWon),
     salesY1Manwon: num(form.salesY1Won) / MANWON,
-    salesY2Manwon: num(form.salesY2Won) / MANWON,
-    salesY3Manwon: num(form.salesY3Won) / MANWON,
+    // 아래 셋은 서버가 받지 않아 비어 있을 수 있다 — 없으면 필드를 아예 넣지 않는다.
+    ...(y2 != null ? { salesY2Manwon: y2 / MANWON } : {}),
+    ...(y3 != null ? { salesY3Manwon: y3 / MANWON } : {}),
     openedYm: form.openedYm.trim(),
     ownershipType: form.ownershipType,
     employeeCount: num(form.employeeCount),
-    priorFundHistory: form.priorFundHistory as "none" | "onTime" | "delinquent",
+    ...(form.priorFundHistory !== ""
+      ? { priorFundHistory: form.priorFundHistory as "none" | "onTime" | "delinquent" }
+      : {}),
   };
 }

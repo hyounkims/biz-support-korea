@@ -17,6 +17,11 @@
  */
 import type { CaseResult, ScoringRequest } from "../domain/types";
 import { supabase } from "./supabaseClient";
+import {
+  isStoredTipaResult,
+  mapTipaResult,
+  type ProviderText,
+} from "./modelResult";
 
 export type ApplicationStatus = "pending" | "done" | "error";
 
@@ -33,6 +38,16 @@ export interface ApplicationRow {
   lookupId: string;
   status: ApplicationStatus;
   result: CaseResult | null;
+  /**
+   * 모델 서버가 생성한 자연어(message/explanation/disclaimer).
+   * **신청자 화면에 내보내지 않는다** — 담당자 참고용이다(설계 §9.3 ⑫).
+   */
+  providerText: ProviderText | null;
+  /**
+   * 서버 `risk_band`를 심사 트랙으로 확정하지 못한 경우의 원문 라벨.
+   * 그때는 경계 구간(일반심사)으로 두고 이 값을 화면에 함께 보여준다.
+   */
+  unknownBand: string | null;
   errorMessage: string | null;
   inputQuery: ScoringRequest;
   createdAt: string;
@@ -55,13 +70,53 @@ function isMissingDecisionColumn(message: string | undefined): boolean {
   return !!message && message.includes("decision");
 }
 
+/**
+ * DB 행 → 화면 타입. **결과 파싱의 유일한 지점**이라 스키마 분기를 여기 둔다.
+ *
+ * `result`에 두 형태가 들어올 수 있다:
+ *   ① `{ schema: "tipa-v1", raw: {…} }` — 실제 모델 서버 응답을 **원본 그대로** 담은 것
+ *   ② 그 밖 — 옛 형식(`CaseResult` 직접 저장). 이미 들어온 행과 정적 사례가 이 형태다
+ *
+ * ①을 우리 타입으로만 변환해 저장하지 않는 이유는 `modelResult.ts` 주석 참조
+ * (배열 원소 형태를 아직 몰라 원본이 필요하다, 설계 §9.3 ⑰).
+ */
 function toRow(d: Record<string, unknown>): ApplicationRow {
+  const rawResult = d.result ?? null;
+  const inputQuery = d.input_query as ScoringRequest;
+  let result: CaseResult | null = null;
+  let providerText: ProviderText | null = null;
+  let unknownBand: string | null = null;
+
+  if (isStoredTipaResult(rawResult)) {
+    // 서버 응답에는 업종명·금액 같은 표시 항목이 없다 — 신청 당시 입력값으로 채운다.
+    const mapped = mapTipaResult(rawResult, {
+      lookupId: d.lookup_id as string,
+      fallback: {
+        industryName: inputQuery?.industryName ?? inputQuery?.industryKey,
+        region: inputQuery?.region,
+        fundType: inputQuery?.fundType,
+        amountManwon: inputQuery?.amountManwon,
+        industryGroup: inputQuery?.industryGroup,
+      },
+    });
+    if (mapped) {
+      result = mapped.result;
+      providerText = mapped.providerText;
+      unknownBand = mapped.unknownBand;
+    }
+    // mapped가 null이면(확률이 없다) result를 비워 둔다 — 0%로 채우면 "위험이 없다"가 된다.
+  } else {
+    result = (rawResult as CaseResult | null) ?? null;
+  }
+
   return {
     lookupId: d.lookup_id as string,
     status: d.status as ApplicationStatus,
-    result: (d.result as CaseResult | null) ?? null,
+    result,
+    providerText,
+    unknownBand,
     errorMessage: (d.error_message as string | null) ?? null,
-    inputQuery: d.input_query as ScoringRequest,
+    inputQuery,
     createdAt: d.created_at as string,
     decision: (d.decision as StaffDecision | null) ?? null,
   };
@@ -189,6 +244,35 @@ export async function getMockQueueStart(): Promise<number> {
     .eq("status", "pending");
   if (error || count == null) return 1;
   return Math.max(1, count);
+}
+
+/**
+ * 모델 서버 결과를 **즉시** 물어본다 — Supabase Edge Function `model-poll` 단건 모드.
+ *
+ * 서버가 콜백을 보내지 않으므로 누군가 `/result`를 물어봐야 결과를 알 수 있다.
+ * 배경 수집은 pg_cron이 1분마다 하지만(창을 닫아도 유실 없음), 화면을 보고 있는 동안은
+ * 그 주기가 모형 시간에 더해져 느껴진다. 그래서 화면이 직접 한 번씩 재촉한다.
+ *
+ * 폴링 로직 자체는 Edge Function에 있다 — 토큰이 브라우저로 내려오지 않고, cron과 같은
+ * 코드를 쓰므로 두 경로의 처리가 갈라지지 않는다.
+ *
+ * 실패는 조용히 무시한다: 결과는 pg_cron이 어차피 가져오고, 화면은 DB 폴링으로 알게 된다.
+ */
+export interface ModelPollStatus {
+  status: string;
+  queuePosition: number | null;
+}
+
+export async function pokeModelPoll(lookupId: string): Promise<ModelPollStatus | null> {
+  const { data, error } = await supabase.functions.invoke("model-poll", {
+    body: { lookupId },
+  });
+  if (error || !data) return null;
+  const qp = (data as { queuePosition?: unknown }).queuePosition;
+  return {
+    status: String((data as { status?: unknown }).status ?? "unknown"),
+    queuePosition: typeof qp === "number" ? qp : null,
+  };
 }
 
 export interface IntakeGate {

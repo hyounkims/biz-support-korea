@@ -102,16 +102,34 @@ function precedentOf(verdict: Verdict, bands: RiskBandShare[]): string | null {
  *              `precedent`만 비고 나머지는 결과 필드만으로 만들어진다.
  */
 export function composeTrackNotice(
-  result: Pick<CaseResult, "verdict" | "pdPct" | "grade" | "thresholdPct">,
+  result: Pick<CaseResult, "verdict" | "pdPct"> &
+    Partial<Pick<CaseResult, "grade" | "thresholdPct" | "riskPercentile">>,
   bands: RiskBandShare[] | null,
 ): TrackNotice {
   const track = REVIEW_TRACK_STYLE[result.verdict];
   return {
     headline: `${track.newLabel}입니다`,
     body: TRACK_BODY[result.verdict],
-    measure: `예측 위험도 ${result.pdPct.toFixed(2)}% (${result.grade}등급) · 허용 기준선 ${result.thresholdPct.toFixed(1)}%`,
+    measure: measureOf(result),
     precedent: bands ? precedentOf(result.verdict, bands) : null,
   };
+}
+
+/**
+ * 수치 서술 — **있는 것만 말한다.**
+ *
+ * 실제 모델 서버는 등급도 허용 기준선도 주지 않는다(대신 `risk_percentile`). 없는 값을
+ * "undefined등급"으로 흘리거나 0으로 채우면 근거 없는 수치가 화면에 나간다.
+ */
+function measureOf(
+  r: Pick<CaseResult, "pdPct"> &
+    Partial<Pick<CaseResult, "grade" | "thresholdPct" | "riskPercentile">>,
+): string {
+  const parts = [`예측 위험도 ${r.pdPct.toFixed(2)}%`];
+  if (r.grade) parts.push(`${r.grade}등급`);
+  if (r.riskPercentile != null) parts.push(`전체 상위 ${r.riskPercentile.toFixed(1)}%`);
+  if (r.thresholdPct != null) parts.push(`허용 기준선 ${r.thresholdPct.toFixed(1)}%`);
+  return parts.join(" · ");
 }
 
 /** 담당자 화면의 안내문 편집칸 초기값 — 조립 문장을 한 덩어리로 합친다 */

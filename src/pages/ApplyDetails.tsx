@@ -26,6 +26,7 @@ import {
   APPLY_LABEL,
   buildPrefill,
   extrasFromApplyForm,
+  UNUSED_BY_MODEL,
   validateApplyForm,
   type ApplyErrors,
   type ApplyField,
@@ -187,7 +188,7 @@ export default function ApplyDetails() {
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
           모형은 <strong>8개 요인</strong>을 함께 봅니다. 앞에서 받은 조건으로는 절반만
           채워지기 때문에, 정확한 예측을 위해 나머지를 여기서 받습니다.{" "}
-          <strong>전부 필수 항목</strong>입니다.
+          <strong>별표(*) 항목은 필수</strong>이고, 표시가 없는 항목은 비워 두셔도 됩니다.
         </p>
         {approxFields.length > 0 && (
           <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
@@ -390,11 +391,16 @@ export default function ApplyDetails() {
             />
             <div>
               <p className="mb-2 text-sm font-medium text-slate-700">
-                최근 3개년 매출액 <span className="text-rose-500">*</span>
+                최근 3개년 매출액
               </p>
+              {/*
+                작년만 필수다. 재작년·3년 전은 **현재 모델 서버 입력 스키마에 없어**
+                보내지 않는다(정의되지 않은 필드는 422). 확장 대비로 수집만 한다.
+              */}
               <p className="mb-3 text-xs leading-relaxed text-slate-500">
-                3년치가 모두 있어야 <strong>매출 흔들림(변동성)</strong>을 계산할 수 있습니다 —
-                모형이 보는 8개 요인 중 하나입니다.
+                <strong>작년 매출만 필수</strong>입니다. 재작년·3년 전은 매출 흔들림(변동성)
+                계산에 쓰이는 값인데, <strong>현재 모형은 이 두 항목을 사용하지 않습니다</strong>
+                {" "}— 나중에 반영될 수 있어 미리 받아 둡니다.
               </p>
               <div className="grid gap-3 sm:grid-cols-3">
                 {(
@@ -407,6 +413,12 @@ export default function ApplyDetails() {
                   <div key={field} data-field={field}>
                     <p className="mb-1 text-xs text-slate-500">
                       {label}
+                      {!UNUSED_BY_MODEL.includes(field) && (
+                        <span className="ml-0.5 text-rose-500">*</span>
+                      )}
+                      {UNUSED_BY_MODEL.includes(field) && (
+                        <span className="ml-1 text-slate-400">미사용</span>
+                      )}
                       {isApprox(field) && <span className="ml-1 text-amber-600">계산된 값</span>}
                     </p>
                     <input
@@ -421,8 +433,10 @@ export default function ApplyDetails() {
               </div>
               {isApprox("salesY1Won") && (
                 <p className="mt-2 text-xs text-amber-700">
-                  작년 매출은 앞에서 입력하신 연매출로 채웠습니다. 재작년·3년 전은 직접 입력해
-                  주세요 — <strong>같은 값을 세 칸에 넣으면 변동성이 0으로 계산됩니다.</strong>
+                  작년 매출은 앞에서 입력하신 연매출로 채웠습니다 — 정확한 값으로 고쳐 주세요.
+                  재작년·3년 전을 넣으실 때는{" "}
+                  <strong>같은 값을 세 칸에 복사하지 마세요.</strong> 변동성이 0으로 계산되어
+                  실제보다 안정적으로 보입니다.
                 </p>
               )}
             </div>
@@ -431,13 +445,18 @@ export default function ApplyDetails() {
 
         {/* 과거 이력 */}
         <Card title="과거 정책자금 이력">
+          {/* 현재 모델 서버 입력 스키마에 없다 — 수집만 하고 보내지 않는다 */}
+          <p className="mb-3 text-xs leading-relaxed text-slate-500">
+            <strong>현재 모형은 이 항목을 사용하지 않습니다</strong> — 나중에 반영될 수 있어
+            미리 받아 둡니다. 비워 두셔도 심사는 진행됩니다.
+          </p>
           <div data-field="priorFundHistory">
             <select
               value={form.priorFundHistory}
               onChange={(e) => set("priorFundHistory", e.target.value)}
               className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none sm:w-1/2"
             >
-              <option value="">선택해 주세요</option>
+              <option value="">선택 안 함</option>
               <option value="none">받은 적 없음</option>
               <option value="onTime">성실히 상환함</option>
               <option value="delinquent">연체한 적 있음</option>

@@ -14,9 +14,11 @@ import { resolveCase } from "../adapters/resolve";
 import {
   DECISION_LABEL,
   getMockQueueStart,
+  pokeModelPoll,
   STALE_PENDING_MINUTES,
   type StaffDecision,
 } from "../adapters/applications";
+import ModelModeBadge from "../components/ModelModeBadge";
 import { stubStateAdapter } from "../adapters/state";
 import { getDetailMatch } from "../adapters/detailStats";
 import type {
@@ -89,6 +91,12 @@ export default function Result() {
    * 이어진다 — 카운트다운이 정체 감지를 가리지 않게 하려는 구분이다.
    */
   const [queueLeft, setQueueLeft] = useState<number | null>(null);
+  /**
+   * 서버가 알려준 대기 순번. 이 값이 오면 **mock 카운트다운을 덮는다** —
+   * 어댑터 주석에 남겨 둔 계약("서버가 자기 큐 순번을 주기 시작하면 그 값이 우선")이
+   * 이제 실현된다. `getMockQueueStart`는 서버가 답하지 못할 때의 폴백으로만 남는다.
+   */
+  const [serverQueuePos, setServerQueuePos] = useState<number | null>(null);
   // 어떤 요인이 기본값으로 계산됐는지 판단하는 폴백 근거(설계 §9.3 ⑭).
   // 모델 서버가 `appliedDefaults`를 실어 주면 그쪽이 정본이 된다.
   const [inputQuery, setInputQuery] = useState<ScoringRequest | null>(null);
@@ -140,6 +148,29 @@ export default function Result() {
     const t = setTimeout(() => setQueueLeft((n) => (n == null ? null : n - 1)), 1000);
     return () => clearTimeout(t);
   }, [queueLeft]);
+
+  /*
+    결과가 아직 없으면 5초마다 모델 서버에 직접 물어보라고 Edge Function을 재촉한다.
+    3초 DB 폴링보다 느슨하게 두는 이유: 모델 서버 큐를 흔들지 않으려는 것이고,
+    배경 수집(pg_cron)이 이미 돌고 있어 여기서 놓쳐도 결과를 잃지 않는다.
+  */
+  useEffect(() => {
+    if (!lookupId || !pending || pollStopped) return;
+    let cancelled = false;
+    const tick = async () => {
+      const s = await pokeModelPoll(lookupId);
+      if (cancelled || !s) return;
+      // running은 순번이 없다 → 0으로 두어 대기 패널이 "모델 분석 중" 단계로 넘어가게 한다.
+      if (s.queuePosition != null) setServerQueuePos(s.queuePosition);
+      else if (s.status === "running") setServerQueuePos(0);
+    };
+    void tick();
+    const id = setInterval(tick, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+  }, [lookupId, pending, pollStopped, retryTick]);
 
   useEffect(() => {
     // 라우트가 /result/:lookupId 하나뿐이라 실제로는 항상 존재한다(방어적 가드).
@@ -259,11 +290,24 @@ export default function Result() {
     pendingSince != null
       ? Math.floor((Date.now() - new Date(pendingSince).getTime()) / 60_000)
       : null;
+  /**
+   * 화면에 보여줄 대기 순번 — **서버 값이 우선**이다.
+   * mock 카운트다운은 서버가 순번을 주지 못할 때만 쓰인다.
+   */
+  const displayQueue = serverQueuePos ?? queueLeft;
   const tabs = tabsFor(isPastCase);
   // 과거 건으로 진입했는데 통계 탭이 골라져 있으면(직전 화면의 상태) 첫 탭으로 되돌린다
   const activeTab = tabs.some((t) => t.key === tab) ? tab : "model";
+  // 등급·기준선은 과거 사례에만 있다. 없으면 그 조각을 빼고 만든다(notice.ts와 같은 규칙).
   const measureLine = result
-    ? `예측 위험도 ${result.pdPct.toFixed(2)}% (${result.grade}등급) · 허용 기준선 ${result.thresholdPct.toFixed(1)}%`
+    ? [
+        `예측 위험도 ${result.pdPct.toFixed(2)}%`,
+        result.grade ? `${result.grade}등급` : null,
+        result.riskPercentile != null ? `전체 상위 ${result.riskPercentile.toFixed(1)}%` : null,
+        result.thresholdPct != null ? `허용 기준선 ${result.thresholdPct.toFixed(1)}%` : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
     : "";
 
   return (
@@ -327,6 +371,12 @@ export default function Result() {
 
       {/* ── 탭 ① 모델링 예측 ── */}
       <div hidden={activeTab !== "model"}>
+      {/* mock 모드면 그 사실을 예측 위에 밝힌다 — 지어낸 값을 실제처럼 보여주지 않는다 */}
+      {!isPastCase && (
+        <div className="mb-4">
+          <ModelModeBadge />
+        </div>
+      )}
       {result && v ? (
         <>
           {isPastCase ? (
@@ -429,25 +479,47 @@ export default function Result() {
             </section>
           )}
 
-          <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
-            <h2 className="mb-3 text-sm font-semibold text-slate-800">위험등급</h2>
-            <RiskSpectrum
-              grade={result.grade}
-              pdPct={result.pdPct}
-              thresholdPct={result.thresholdPct}
-            />
-          </section>
+          {/*
+            등급 스펙트럼은 `grade`·`thresholdPct`가 있을 때만 그린다 — 둘 다 과거 사례
+            (`client_results`)에만 있는 값이고, 실제 모델 서버는 주지 않는다.
+            없는 값을 파생해 그리면 근거 없는 등급이 된다(설계 §9.3 ⑬과 같은 부류).
+          */}
+          {result.grade && result.thresholdPct != null && (
+            <>
+              <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+                <h2 className="mb-3 text-sm font-semibold text-slate-800">위험등급</h2>
+                <RiskSpectrum
+                  grade={result.grade}
+                  pdPct={result.pdPct}
+                  thresholdPct={result.thresholdPct}
+                />
+              </section>
 
-          <section className="mt-4 grid grid-cols-2 gap-3">
-            <Stat label="예측 위험도" value={`${result.pdPct.toFixed(2)}%`} />
-            <Stat
-              label="허용 기준선 대비"
-              value={`${result.pdPct - result.thresholdPct >= 0 ? "+" : ""}${(
-                result.pdPct - result.thresholdPct
-              ).toFixed(2)}%p`}
-              tone={result.pdPct - result.thresholdPct > 0 ? "bad" : "good"}
-            />
-          </section>
+              <section className="mt-4 grid grid-cols-2 gap-3">
+                <Stat label="예측 위험도" value={`${result.pdPct.toFixed(2)}%`} />
+                <Stat
+                  label="허용 기준선 대비"
+                  value={`${result.pdPct - result.thresholdPct >= 0 ? "+" : ""}${(
+                    result.pdPct - result.thresholdPct
+                  ).toFixed(2)}%p`}
+                  tone={result.pdPct - result.thresholdPct > 0 ? "bad" : "good"}
+                />
+              </section>
+            </>
+          )}
+
+          {/* 등급이 없는 결과(모델 서버)는 위험도와 백분위로 위치를 말한다 */}
+          {!result.grade && (
+            <section className="mt-4 grid grid-cols-2 gap-3">
+              <Stat label="예측 위험도" value={`${result.pdPct.toFixed(2)}%`} />
+              {result.riskPercentile != null && (
+                <Stat
+                  label="전체에서의 위치"
+                  value={`상위 ${result.riskPercentile.toFixed(1)}%`}
+                />
+              )}
+            </section>
+          )}
 
           {result.industryGroup && (
             <IndustryComparisonSection
@@ -496,10 +568,10 @@ export default function Result() {
         </>
       ) : scoreError || notFound ? (
         <ScoringStatusBanner error={scoreError} notFound={notFound} />
-      ) : queueLeft != null && queueLeft > 0 ? (
+      ) : displayQueue != null && displayQueue > 0 ? (
         /* 큐 대기 중 — 목업 디자인의 대기 패널 */
         <ScoringWaitPanel
-          queueLeft={queueLeft}
+          queueLeft={displayQueue}
           elapsedMin={elapsedMin}
           pollStopped={pollStopped}
           onRetry={() => setRetryTick((t) => t + 1)}

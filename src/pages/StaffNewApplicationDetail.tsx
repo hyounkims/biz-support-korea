@@ -27,6 +27,7 @@ import { formatManwon, formatYears } from "../lib/format";
 import ReasonBars from "../components/ReasonBars";
 import RiskSpectrum from "../components/RiskSpectrum";
 import TrackBadge from "../components/TrackBadge";
+import ModelModeBadge from "../components/ModelModeBadge";
 import BaselineComparison from "../components/BaselineComparison";
 import { surnameOnly } from "../lib/mask";
 import { matchQueryOf } from "../domain/query";
@@ -130,7 +131,9 @@ export default function StaffNewApplicationDetail() {
   const createdAt = row.createdAt;
   const v = c ? REVIEW_TRACK_STYLE[c.verdict] : null;
   // 결과 영역 안에서만 쓰이는 값 — 결과가 없으면 렌더되지 않으므로 0으로 둔다.
-  const diffPp = c ? c.pdPct - c.thresholdPct : 0;
+  // 기준선은 과거 사례에만 있다 — 모델 서버 결과에는 없으므로 그 카드를 숨긴다.
+  const hasThreshold = c?.thresholdPct != null;
+  const diffPp = c && c.thresholdPct != null ? c.pdPct - c.thresholdPct : 0;
   const overLine = diffPp > 0;
   // 편집 전 안내문. 매 렌더 재계산이라 통계가 늦게 와도 값이 반영된다.
   const composedNotice = c ? trackNoticeText(composeTrackNotice(c, bands)) : "";
@@ -182,10 +185,27 @@ export default function StaffNewApplicationDetail() {
         </span>
       </header>
 
+      <div className="mb-3">
+        <ModelModeBadge variant="staff" />
+      </div>
+
       <p className="mb-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
         이 건은 체험 화면에서 사용자가 직접 접수한 신규 신청입니다. 접수일시는{" "}
         {createdAt ? new Date(createdAt).toLocaleString("ko-KR") : "-"} 입니다.
       </p>
+
+      {/*
+        서버가 준 위험 구간을 심사 트랙으로 확정하지 못한 경우.
+        임의로 신속/정밀에 배정하지 않고 경계 구간(일반심사)에 두었다는 사실을 밝힌다 —
+        틀린 트랙을 배정하는 것보다 "확정하지 못했다"가 정직하다.
+      */}
+      {row.unknownBand && (
+        <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+          <strong>모형이 준 위험 구간을 심사 트랙으로 확정하지 못했습니다</strong> (서버 값:{" "}
+          <span className="font-mono">{row.unknownBand}</span>). 임의 배정을 피해 일반심사로
+          두었습니다 — 이 건은 트랙에 의존하지 말고 직접 판단해 주세요.
+        </p>
+      )}
 
       {/*
         신청자 입력 조건 — 심사 상태와 무관하게 항상 보여준다.
@@ -260,13 +280,29 @@ export default function StaffNewApplicationDetail() {
             <span className={`text-3xl font-bold tabular-nums ${v.text}`}>
               {c.pdPct.toFixed(2)}%
             </span>
-            <span className="rounded bg-slate-100 px-2 py-0.5 text-sm font-semibold text-slate-600">
-              {c.grade}등급
-            </span>
+            {/* 등급은 과거 사례에만 있다 — 모델 서버는 대신 백분위를 준다 */}
+            {c.grade ? (
+              <span className="rounded bg-slate-100 px-2 py-0.5 text-sm font-semibold text-slate-600">
+                {c.grade}등급
+              </span>
+            ) : (
+              c.riskPercentile != null && (
+                <span className="rounded bg-slate-100 px-2 py-0.5 text-sm font-semibold text-slate-600">
+                  전체 상위 {c.riskPercentile.toFixed(1)}%
+                </span>
+              )
+            )}
           </div>
-          <div className="mt-4">
-            <RiskSpectrum grade={c.grade} pdPct={c.pdPct} thresholdPct={c.thresholdPct} />
-          </div>
+          {/*
+            등급 스펙트럼은 등급·기준선이 둘 다 있을 때만 그린다. 없는 값을 파생해 그리면
+            근거 없는 등급이 된다 — 등급 경계는 `client_results`의 PD 분위수로 정해진 것이라
+            다른 모형의 출력에 갖다 붙일 수 없다.
+          */}
+          {c.grade && c.thresholdPct != null && (
+            <div className="mt-4">
+              <RiskSpectrum grade={c.grade} pdPct={c.pdPct} thresholdPct={c.thresholdPct} />
+            </div>
+          )}
           {/*
             **기준선을 트랙 배정의 원인으로 쓰지 않는다.** 허용 기준선(17.7%)은 트랙 경계가
             아니라 두 컷의 평균이라(serving_table2.py:129-132), 일반심사 4,479건 중
@@ -275,12 +311,16 @@ export default function StaffNewApplicationDetail() {
             (설계 §9.3 ⑬). 두 사실을 나란히 놓고 인과로 잇지 않는다.
           */}
           <p className="mt-3 text-xs leading-relaxed text-slate-500">
-            허용 기준선({c.thresholdPct.toFixed(1)}%) 대비{" "}
-            <strong className={overLine ? "text-rose-600" : "text-emerald-600"}>
-              {Math.abs(diffPp).toFixed(2)}%p {overLine ? "초과" : "이내"}
-            </strong>
-            입니다. 배정된 트랙은 <strong>{v.track}</strong>이며 최종 결정은 담당자 확인
-            후입니다.
+            {hasThreshold && c.thresholdPct != null && (
+              <>
+                허용 기준선({c.thresholdPct.toFixed(1)}%) 대비{" "}
+                <strong className={overLine ? "text-rose-600" : "text-emerald-600"}>
+                  {Math.abs(diffPp).toFixed(2)}%p {overLine ? "초과" : "이내"}
+                </strong>
+                입니다.{" "}
+              </>
+            )}
+            배정된 트랙은 <strong>{v.track}</strong>이며 최종 결정은 담당자 확인 후입니다.
           </p>
         </section>
 
@@ -335,17 +375,43 @@ export default function StaffNewApplicationDetail() {
         <p className="mt-1 text-xs text-slate-400">
           수정 내용은 이 화면에서만 반영되며 저장되지 않습니다.
         </p>
-        <details className="mt-3">
-          <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-600">
-            모형이 생성한 원문 보기 (참고)
-          </summary>
-          <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-500">
-            {c.noticeText}
-          </p>
-          <p className="mt-1 text-xs text-slate-400">
-            원문은 승인·거절을 단정하는 표현을 쓰기 때문에 신청자 화면에는 내보내지 않습니다.
-          </p>
-        </details>
+        {/*
+          모형이 만든 자연어 원문. **신청자 화면에는 내보내지 않는다**(설계 §9.3 ⑫) —
+          승인·거절을 단정하는 표현이 들어 있어 트랙 라벨 교정이 무력해진다.
+          옛 형식은 `noticeText` 한 덩어리였고, 실제 서버는 message·explanation·disclaimer로
+          나뉘어 온다(`providerText`). 둘 다 있으면 있는 것만 보여준다.
+        */}
+        {(c.noticeText || row.providerText) && (
+          <details className="mt-3">
+            <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-600">
+              모형이 생성한 원문 보기 (참고)
+            </summary>
+            <div className="mt-2 space-y-2 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-500">
+              {c.noticeText && <p>{c.noticeText}</p>}
+              {row.providerText?.message && (
+                <p>
+                  <span className="font-medium text-slate-400">message </span>
+                  {row.providerText.message}
+                </p>
+              )}
+              {row.providerText?.explanation && (
+                <p>
+                  <span className="font-medium text-slate-400">explanation </span>
+                  {row.providerText.explanation}
+                </p>
+              )}
+              {row.providerText?.disclaimer && (
+                <p>
+                  <span className="font-medium text-slate-400">disclaimer </span>
+                  {row.providerText.disclaimer}
+                </p>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-slate-400">
+              원문은 승인·거절을 단정하는 표현을 쓸 수 있어 신청자 화면에는 내보내지 않습니다.
+            </p>
+          </details>
+        )}
       </section>
       </>
       )}

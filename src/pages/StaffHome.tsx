@@ -21,6 +21,7 @@ import type { Verdict } from "../domain/types";
 import { amountBandLabel } from "../domain/bands";
 import { PAST_TRACK_QUALIFIER, REVIEW_TRACK_STYLE } from "../domain/constants";
 import TrackBadge from "../components/TrackBadge";
+import ModelModeBadge from "../components/ModelModeBadge";
 
 type StageFilter = "all" | ReviewStage;
 /** 트랙 필터 — 트랙을 도입한 목적이 "인력을 정밀심사에 집중"이라 골라 볼 수 있어야 한다 */
@@ -169,6 +170,11 @@ export default function StaffHome() {
           {new Date().toLocaleDateString("ko-KR")} · 심사지원부
         </p>
       </header>
+
+      {/* 모형 서버 상태 — 지연·mock 원인을 운영자가 바로 봐야 한다 */}
+      <div className="mb-4">
+        <ModelModeBadge variant="staff" />
+      </div>
 
       {/* ① 처리 현황 — 이 리스트(접수분) 실시간 */}
       <section>

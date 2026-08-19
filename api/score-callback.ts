@@ -1,4 +1,12 @@
 /**
+ * ⚠ **현재 모델 서버는 이 엔드포인트를 쓰지 않는다** (2026-08-19).
+ *
+ * 실제 서버(proxy.tipa-gpu.nhncloud.com)는 콜백을 보내지 않고 `POST /result` 폴링 방식이다 —
+ * 결과 수집은 Supabase Edge Function `model-poll`이 맡는다. 지우지 않고 남겨 두는 이유:
+ * 콜백을 보내는 서버로 교체될 수 있고, 그때 이 계약이 그대로 유효하다.
+ *
+ * 아래는 콜백 계약 문서다.
+ *
  * 모델 계산 완료 콜백 수신 — FastAPI가 계산을 끝내면 이 엔드포인트로 결과를 보내온다.
  * new_applications의 해당 행을 done/error로 갱신한다.
  *

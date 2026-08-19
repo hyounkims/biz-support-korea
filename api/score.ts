@@ -1,46 +1,67 @@
 /**
- * 스코어링 제출 프록시 — L1.5 비동기 계약.
- * 모델 계산이 1분 이상 걸릴 수 있어 결과를 기다리지 않는다. FastAPI에 "제출"만 전달하고
- * 콜백 URL을 동봉한다 — 계산이 끝나면 FastAPI가 /api/score-callback 으로 결과를 보내온다.
+ * 스코어링 제출 프록시 — 모델 서버 `POST /model`.
  *
- * 요청 (브라우저 → 이 함수): { lookupId, ...ScoringRequest } (JSON)
- * 이 함수 → FastAPI: { lookupId, callbackUrl, ...ScoringRequest }
- * FastAPI 응답: 제출 수락 여부만 즉시 반환 (계산 결과 아님)
+ * ## 계약 (proxy.tipa-gpu.nhncloud.com)
  *
- * 이 함수는 body를 그대로 전달한다(pass-through) — ScoringRequest 필드가 늘어나도
- * 여기는 손댈 필요가 없다. 단, **아래 변경을 모델 서버 담당자와 확인해야 한다**:
+ *   요청  POST /model   Authorization: Bearer {TOKEN}
+ *         { user_id, task_id, input: {한글 10개 + id}, options }
+ *   응답  202 {task_id, user_id, input_id, status:"queued"}  |  409 이미 존재
  *
- *   1) 추가된 수치 필드 3개: bizAgeYears(년, 소수점) / salesManwon / amountManwon.
- *      요청 스키마가 strict validation이면 미지의 필드로 **422가 나 전 건 실패**한다.
- *   2) salesBand / amountBand의 **값 목록이 바뀌었다**(필드명은 동일).
- *      mock 스케일 경계가 실데이터에서 한 구간에 50~59%씩 쏠려 재조정했다(설계 §9.2 ③).
- *        salesBand:  lt5k/k5_15/k15_30/ge30  →  lt15k/k15_30/k30_70/ge70
- *        amountBand: lt2k/k2_4/ge4k          →  lt2k/k2_4/k4_6/ge6k
- *   3) industryKey: 5자리 표준산업분류 코드지만, 표본이 적은 업종은
- *      "food:__other__" 같은 **합성 rollup 키**가 온다(대응 코드가 없음).
- *      전체의 **16.0%**가 여기 해당하므로 무시할 규모가 아니다 — rollup일 때
- *      null + industryGroup 폴백을 합의해야 한다(설계 §5.4-(1)).
- *   4) **선택 입력 필드 5개**(2026-08-15). 신청자가 비울 수 있으므로 전부 optional이다:
- *        creditBand / creditScore(number|null) / salesY1~Y3Manwon / priorFundHistory
- *      - `creditScore: null`은 "모른다"는 뜻이다. **씬파일러 판정(CB 결측)은 서버가 한다** —
- *        웹은 그 인과를 만들지 않는다(설계 §9.3 ⑬).
- *      - `priorFundHistory`는 **자기 신고**다. 모형의 `기존정책자금이력`은 같은 기업의 과거
- *        대출 결과에서 유도한 값이라(serving_table2.py:21-33) 성격이 다르다 — 같은 변수로
- *        쓸지 별도 취급할지 합의가 필요하다.
- *   5) **미입력 필드를 무엇으로 채웠는지 응답에 실어 달라.** 화면이 "이 요인은 기본값으로
- *      계산됐다"고 밝히는 근거가 된다(설계 §9.3 ⑭). 없으면 웹이 제출 입력에서 파생하는데,
- *      서버가 보낸 필드를 무시하는 순간 그 파생은 거짓이 된다.
- *      제안 형태: `result.appliedDefaults: string[]`  (예: ["신용점수", "매출변동성"])
- *   6) **8개 요인 기여도를 결과에 실어 달라.** 지금 `reasons`(Top3 텍스트)만 오는데,
- *      담당자가 상쇄 관계("연체 이력이 있지만 성실상환도 있어 상쇄 중")를 판단하려면
- *      잘린 목록으로 부족하다. 과거 사례는 `client_results`에 `기여도_{요인}_pp`가 다 있어
- *      화면이 8개를 그리는데, 신규 건은 Top3로 폴백된다 — 같은 화면이 대상에 따라 얕아진다.
- *      제안 형태: `result.contributions: { 신용점수: -0.71, … }`  (8개, 단위 %p)
+ * **결과는 콜백으로 오지 않는다.** `POST /result`를 폴링해야 한다 —
+ * 그 일은 Supabase Edge Function `model-poll`이 맡는다(브라우저·pg_cron 두 경로).
+ * 이 함수는 "접수"만 한다.
+ *
+ * ## ⚠ `ScoringRequest`를 스프레드하지 않는다
+ *
+ * 서버는 **정의되지 않은 입력 필드가 하나라도 있으면 422**를 낸다. 우리 `ScoringRequest`에는
+ * 통계 비교용 필드(밴드·업종그룹 등)가 20개 넘게 들어 있어 그대로 보내면 전 건 실패한다.
+ * 그래서 **허용 목록으로 정확히 10개만 조립한다**(`src/domain/modelRequest.ts`의
+ * `INPUT_FIELDS`). 필드를 늘릴 때는 서버 스키마를 먼저 확인할 것.
+ *
+ * ## 실패를 조용히 삼키지 않는다
+ *
+ * 예전에는 클라이언트가 fire-and-forget으로 호출해 422·401·타임아웃이 **아무 기록도 남기지
+ * 않았다.** 그래서 정체된 행이 아무 단서를 주지 않았다. 이제 응답을 보고 행에 기록한다:
+ *
+ *   202 · 409  → pending 유지 (409는 "이미 큐에 있다" = 재제출의 정상 경로)
+ *   401 · 422  → status='error' + 사유. **우리 요청이 잘못됐으니 기다려도 결과가 없다**
+ *   5xx · 타임아웃 → pending 유지 + error_message만. Redis/Celery가 살아날 수 있다
+ *
+ * "status를 덮지 않는다"는 원칙의 예외를 4xx로 한정하는 이유: 그 원칙은 늦게 도착할 결과를
+ * 보존하려는 것인데, 4xx는 접수 자체가 안 됐으므로 보존할 것이 없다.
  *
  * 필요 환경변수 (Vercel):
- *   MODEL_API_URL — FastAPI 베이스 URL
- *   MODEL_API_KEY — 공유 비밀키 (제출 시 Authorization 헤더, 콜백 수신 시 검증에도 동일하게 사용)
+ *   MODEL_API_URL   — 모델 서버 베이스 URL (예: http://proxy.tipa-gpu.nhncloud.com:30069)
+ *   MODEL_API_KEY   — Bearer 토큰
+ *   MODEL_USER_ID   — /model과 /result가 **같은 값**을 써야 한다(다르면 /result가 404)
+ *   VITE_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY — 실패 기록용
  */
+import { createClient } from "@supabase/supabase-js";
+/*
+  입력 조립은 `src/domain/modelRequest.ts`에 있다. 여기 두지 않는 이유:
+  `api/*.ts`는 어느 tsconfig의 include에도 없어 **npm run build가 타입검사하지 않는다.**
+  이 매핑이 어긋나면 전 건 422인데 배포 후에야 알게 된다 — src에 두면 타입검사와
+  단위 검증(scripts/check-model-contract.mts)이 둘 다 걸린다.
+*/
+import { buildModelInput } from "../src/domain/modelRequest";
+
+function serviceClient() {
+  const url = process.env.VITE_SUPABASE_URL;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!url || !key) return null;
+  return createClient(url, key);
+}
+
+/** 행에 실패를 기록한다. `hard`면 status를 error로 덮는다(=결과가 오지 않는다) */
+async function record(lookupId: string, message: string, hard: boolean) {
+  const supabase = serviceClient();
+  if (!supabase) return;
+  await supabase
+    .from("new_applications")
+    .update(hard ? { status: "error", error_message: message } : { error_message: message })
+    .eq("lookup_id", lookupId);
+}
+
 export default async function handler(req: any, res: any) {
   if (req.method !== "POST") {
     res.status(405).json({ error: "POST만 허용됩니다." });
@@ -48,8 +69,13 @@ export default async function handler(req: any, res: any) {
   }
 
   const baseUrl = process.env.MODEL_API_URL;
-  if (!baseUrl) {
-    res.status(503).json({ error: "모델링 서버가 아직 연결되지 않았습니다." });
+  const token = process.env.MODEL_API_KEY;
+  const userId = process.env.MODEL_USER_ID;
+  if (!baseUrl || !token || !userId) {
+    res.status(503).json({
+      error: "모델 서버 설정이 없습니다.",
+      detail: "MODEL_API_URL / MODEL_API_KEY / MODEL_USER_ID 환경변수를 확인해 주세요.",
+    });
     return;
   }
 
@@ -59,27 +85,62 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
-  // 배포 host 기준으로 콜백 주소 구성 — 프로덕션/프리뷰 배포마다 자동으로 맞는 주소가 됨
-  const callbackUrl = `https://${req.headers.host}/api/score-callback`;
+  /*
+    제출 전 자체 검증 — 필수 10개가 없으면 서버를 두드리지 않는다.
+    `/apply` 이전에 접수된 건들(추가 정보 없음)이 여기 걸린다. 서버에 보내면 확실히 422이고,
+    그때는 사용자에게 "스키마 오류"로 보인다. 우리가 먼저 판단해 정확한 안내를 남긴다.
+  */
+  const built = buildModelInput(lookupId, scoringReq);
+  if (built.missing) {
+    const msg = `추가 정보 없이 접수된 건입니다. 다시 신청해 주세요. (없는 항목: ${built.missing.join(", ")})`;
+    await record(lookupId, msg, true);
+    res.status(422).json({ error: msg, missing: built.missing });
+    return;
+  }
 
   try {
-    const upstream = await fetch(`${baseUrl}/score`, {
+    const upstream = await fetch(`${baseUrl}/model`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        ...(process.env.MODEL_API_KEY
-          ? { Authorization: `Bearer ${process.env.MODEL_API_KEY}` }
-          : {}),
+        Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ lookupId, callbackUrl, ...scoringReq }),
+      body: JSON.stringify({
+        user_id: userId,
+        // task_id로 조회번호를 그대로 쓴다 — /result가 이 값으로 조회하므로 따로 저장할
+        // 컬럼이 필요 없다. 같은 건을 재제출하면 409가 오는데 그건 "이미 큐에 있다"는 뜻이다.
+        task_id: lookupId,
+        input: built.input,
+        options: { skip_counterfactual: false },
+      }),
     });
 
-    const data = await upstream.json().catch(() => ({}));
-    res.status(upstream.status).json(data);
+    const bodyText = await upstream.text();
+
+    // 202 정상 / 409 이미 접수됨 — 둘 다 폴링으로 이어진다.
+    if (upstream.ok || upstream.status === 202 || upstream.status === 409) {
+      res.status(202).json({ ok: true, upstreamStatus: upstream.status });
+      return;
+    }
+
+    // 4xx = 우리 요청이 잘못됐다. 기다려도 결과가 오지 않으므로 error로 확정한다.
+    if (upstream.status >= 400 && upstream.status < 500) {
+      const msg =
+        upstream.status === 401
+          ? "모형 서버 인증에 실패했습니다(토큰 확인 필요)."
+          : `모형 서버가 요청을 거부했습니다 (${upstream.status}): ${bodyText.slice(0, 500)}`;
+      await record(lookupId, msg, true);
+      res.status(upstream.status).json({ error: msg });
+      return;
+    }
+
+    // 5xx = 서버 쪽 일시 장애. pending을 유지해 늦게 오는 결과를 잃지 않는다.
+    const msg = `모형 서버 오류 (${upstream.status}): ${bodyText.slice(0, 300)}`;
+    await record(lookupId, msg, false);
+    res.status(503).json({ error: msg });
   } catch (err) {
-    res.status(503).json({
-      error: "모델링 서버 호출에 실패했습니다.",
-      detail: err instanceof Error ? err.message : String(err),
-    });
+    const msg = `모형 서버 호출 실패: ${err instanceof Error ? err.message : String(err)}`;
+    await record(lookupId, msg, false);
+    res.status(503).json({ error: msg });
   }
 }
