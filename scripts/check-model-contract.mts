@@ -228,12 +228,49 @@ check(!n.measure.includes("허용 기준선"), "없는 기준선을 말하지 �
   타입검사로는 안 걸리므로(api/*.ts는 어느 tsconfig에도 없다) 여기서 텍스트로 막는다.
 */
 const { readdirSync, readFileSync } = await import("node:fs");
-for (const f of readdirSync("api").filter((n) => n.endsWith(".ts"))) {
+
+/**
+ * `from "..."` 중 상대 경로만. `valueOnly`면 `import type`은 뺀다(컴파일 시 지워진다).
+ *
+ * **줄 단위로 보면 안 된다.** 처음엔 앞 3줄을 함께 봤는데 여러 줄 import를 잡으려던 것이
+ * **직전 import 문장의 `type` 키워드까지** 끌어와 값 import를 type으로 오인했다(음성
+ * 테스트에서 걸렸다). `[^;]` 로 문장 경계를 잡아 `type`을 그 문장 것만 본다.
+ */
+function relImports(src: string, valueOnly: boolean) {
+  const out: string[] = [];
+  for (const mm of src.matchAll(/\bimport\s+(type\s+)?[^;]*?\bfrom\s+"(\.[^"]*)"/gs)) {
+    if (valueOnly && mm[1]) continue;
+    out.push(mm[2]);
+  }
+  return out;
+}
+
+const apiFiles = readdirSync("api").filter((n) => n.endsWith(".ts"));
+/** api/에서 들어가는 src/ 파일들 — 한 홉만 따라간다 */
+const reached = new Set<string>();
+
+for (const f of apiFiles) {
   const src = readFileSync(`api/${f}`, "utf8");
-  const bad = [...src.matchAll(/\bfrom\s+"(\.[^"]*)"/g)]
-    .map((mm) => mm[1])
-    .filter((p) => !p.endsWith(".js"));
+  const bad = relImports(src, false).filter((p) => !p.endsWith(".js"));
   check(bad.length === 0, `api/${f} 상대 import에 .js 확장자${bad.length ? " 누락: " + bad.join(", ") : ""}`);
+  for (const p of relImports(src, false)) {
+    if (p.startsWith("../src/")) reached.add(p.replace(/^\.\.\//, "").replace(/\.js$/, ".ts"));
+  }
+}
+
+/*
+  위 검사는 `api/*.ts`만 본다 — 실제로 깨진 import 사슬은 api → src였다.
+  `src/`의 파일은 Vite가 확장자 없는 경로를 쓰므로 그 자체는 정상인데, **api에서 도달하는
+  src 파일이 값(value)을 확장자 없이 import하면 그 순간 다시 런타임에 죽는다.**
+  타입 전용 import는 지워지므로 대상이 아니다(그래서 지금 `./types`는 통과한다).
+*/
+check(reached.size > 0, `api에서 도달하는 src 파일을 찾았다 (${[...reached].join(", ")})`);
+for (const f of reached) {
+  const bad = relImports(readFileSync(f, "utf8"), true).filter((p) => !p.endsWith(".js"));
+  check(
+    bad.length === 0,
+    `${f} 값 import에 .js 확장자${bad.length ? " 누락: " + bad.join(", ") + " (api에서 도달하므로 런타임에 죽는다)" : ""}`,
+  );
 }
 
 /* ─────────────── /model 봉투에 user_id를 넣지 않는가 ─────────────── */
