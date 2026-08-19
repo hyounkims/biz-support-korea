@@ -53,6 +53,11 @@ export interface ApplicationRow {
   createdAt: string;
   /** null이면 담당자가 아직 결정하지 않았다 */
   decision: StaffDecision | null;
+  /**
+   * 모델 서버가 준 실제 대기 순번(모르면 null) — `model-poll` 배치 루프가 5초 간격으로
+   * 적어 둔 값을 읽기만 한다. 브라우저는 모델 서버에 직접 묻지 않는다.
+   */
+  serverQueuePosition: number | null;
 }
 
 /**
@@ -119,6 +124,7 @@ function toRow(d: Record<string, unknown>): ApplicationRow {
     inputQuery,
     createdAt: d.created_at as string,
     decision: (d.decision as StaffDecision | null) ?? null,
+    serverQueuePosition: (d.server_queue_position as number | null) ?? null,
   };
 }
 
@@ -225,55 +231,6 @@ export async function getQueuePosition(createdAt: string): Promise<number | null
   return Math.max(1, count);
 }
 
-/**
- * 카운트다운 시작값 — **테스트용 mock**이다.
- *
- * 지금 모델 서버는 자기 큐 순번을 내려주지 않는다. 서버가 주기 시작하면 그 값이 우선하고
- * 이 함수는 쓰이지 않는다(`getQueuePosition` 주석의 계약과 같다).
- *
- * `getIntakeGate`의 `waiting`과 **다른 값을 센다** — 여기는 정체 건도 포함한다:
- *   - 게이트는 정체를 빼야 한다. 안 그러면 응답 없는 pending이 접수를 영구히 막는다.
- *   - 카운트다운은 포함해야 한다. 사용자가 "현재 대기심사중인 전체를 포함해서"라고
- *     지정했고, 정체를 빼면 시작값이 1이 되어 테스트에서 아무것도 보이지 않는다.
- * 두 값이 다른 것은 의도다. 같은 함수로 합치면 한쪽이 반드시 틀린다.
- */
-export async function getMockQueueStart(): Promise<number> {
-  const { count, error } = await supabase
-    .from("new_applications")
-    .select("lookup_id", { count: "exact", head: true })
-    .eq("status", "pending");
-  if (error || count == null) return 1;
-  return Math.max(1, count);
-}
-
-/**
- * 모델 서버 결과를 **즉시** 물어본다 — Supabase Edge Function `model-poll` 단건 모드.
- *
- * 서버가 콜백을 보내지 않으므로 누군가 `/result`를 물어봐야 결과를 알 수 있다.
- * 배경 수집은 pg_cron이 1분마다 하지만(창을 닫아도 유실 없음), 화면을 보고 있는 동안은
- * 그 주기가 모형 시간에 더해져 느껴진다. 그래서 화면이 직접 한 번씩 재촉한다.
- *
- * 폴링 로직 자체는 Edge Function에 있다 — 토큰이 브라우저로 내려오지 않고, cron과 같은
- * 코드를 쓰므로 두 경로의 처리가 갈라지지 않는다.
- *
- * 실패는 조용히 무시한다: 결과는 pg_cron이 어차피 가져오고, 화면은 DB 폴링으로 알게 된다.
- */
-export interface ModelPollStatus {
-  status: string;
-  queuePosition: number | null;
-}
-
-export async function pokeModelPoll(lookupId: string): Promise<ModelPollStatus | null> {
-  const { data, error } = await supabase.functions.invoke("model-poll", {
-    body: { lookupId },
-  });
-  if (error || !data) return null;
-  const qp = (data as { queuePosition?: unknown }).queuePosition;
-  return {
-    status: String((data as { status?: unknown }).status ?? "unknown"),
-    queuePosition: typeof qp === "number" ? qp : null,
-  };
-}
 
 export interface IntakeGate {
   /** 지금 심사 신청을 받을 수 있는가 */

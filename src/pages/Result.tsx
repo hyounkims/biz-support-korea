@@ -13,8 +13,6 @@ import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { resolveCase } from "../adapters/resolve";
 import {
   DECISION_LABEL,
-  getMockQueueStart,
-  pokeModelPoll,
   STALE_PENDING_MINUTES,
   type StaffDecision,
 } from "../adapters/applications";
@@ -83,18 +81,9 @@ export default function Result() {
   const [stats, setStats] = useState<Stats | null>(null);
   const [tab, setTab] = useState<TabKey>("model");
   /**
-   * 남은 대기 순번 — **테스트용 mock 카운트다운**이다.
-   *
-   * 모델 서버가 자기 큐 순번을 주기 시작하면 `resolveCase`의 `queuePosition`이 정본이 되고
-   * 이 값은 쓰이지 않는다(`getMockQueueStart` 주석의 계약).
-   * 0에 도달하면 "큐를 통과했다"는 뜻이고, 그 뒤로도 결과가 없으면 모형 계산 → 정체로
-   * 이어진다 — 카운트다운이 정체 감지를 가리지 않게 하려는 구분이다.
-   */
-  const [queueLeft, setQueueLeft] = useState<number | null>(null);
-  /**
-   * 서버가 알려준 대기 순번. 이 값이 오면 **mock 카운트다운을 덮는다** —
-   * 어댑터 주석에 남겨 둔 계약("서버가 자기 큐 순번을 주기 시작하면 그 값이 우선")이
-   * 이제 실현된다. `getMockQueueStart`는 서버가 답하지 못할 때의 폴백으로만 남는다.
+   * 서버가 알려준 실제 대기 순번(`model-poll`이 5초 간격으로 DB에 적어 둔 값).
+   * 없으면(null) 큐 단계를 표시하지 않고 **바로 "모델 분석 중"으로 진행한다** — 로컬에서
+   * 지어낸 카운트다운으로 진행을 흉내 내지 않는다(예전에는 여기서 mock 값을 썼다).
    */
   const [serverQueuePos, setServerQueuePos] = useState<number | null>(null);
   // 어떤 요인이 기본값으로 계산됐는지 판단하는 폴백 근거(설계 §9.3 ⑭).
@@ -119,58 +108,6 @@ export default function Result() {
       })
       .catch(() => setBands(null));
   }, []);
-
-  /*
-    카운트다운 — 접수 직후(`applied`)이고 아직 결과가 없을 때만 돌린다.
-    조회번호로 재방문한 경우에는 돌리지 않는다: 이미 시간이 지났으므로 "대기 N번째"가
-    사실이 아니고, 그때는 경과 시간과 정체 표시가 맞는 정보다.
-  */
-  useEffect(() => {
-    if (!navState.applied || result) return;
-    let cancelled = false;
-    /*
-      **`queuePosition`을 시작값으로 쓰지 않는다.** 그 값은 서버가 준 순번이 아니라
-      우리 DB를 `STALE_PENDING_MINUTES` 창으로 제한해 센 값이라(정체 건 제외) 1~2가 나온다.
-      카운트다운은 "현재 대기 중인 전체"를 세야 하므로 정의가 다르다 — 정체 25건 포함 시
-      25에서 시작한다. 모델 서버가 **자기 큐 순번**을 주기 시작하면 그때 그 필드를 우선한다.
-    */
-    getMockQueueStart().then((start) => {
-      if (!cancelled) setQueueLeft(start);
-    });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [navState.applied, result]);
-
-  useEffect(() => {
-    if (queueLeft == null || queueLeft <= 0) return;
-    const t = setTimeout(() => setQueueLeft((n) => (n == null ? null : n - 1)), 1000);
-    return () => clearTimeout(t);
-  }, [queueLeft]);
-
-  /*
-    결과가 아직 없으면 5초마다 모델 서버에 직접 물어보라고 Edge Function을 재촉한다.
-    3초 DB 폴링보다 느슨하게 두는 이유: 모델 서버 큐를 흔들지 않으려는 것이고,
-    배경 수집(pg_cron)이 이미 돌고 있어 여기서 놓쳐도 결과를 잃지 않는다.
-  */
-  useEffect(() => {
-    if (!lookupId || !pending || pollStopped) return;
-    let cancelled = false;
-    const tick = async () => {
-      const s = await pokeModelPoll(lookupId);
-      if (cancelled || !s) return;
-      // running은 순번이 없다 → 0으로 두어 대기 패널이 "모델 분석 중" 단계로 넘어가게 한다.
-      if (s.queuePosition != null) setServerQueuePos(s.queuePosition);
-      else if (s.status === "running") setServerQueuePos(0);
-    };
-    void tick();
-    const id = setInterval(tick, 5000);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, [lookupId, pending, pollStopped, retryTick]);
 
   useEffect(() => {
     // 라우트가 /result/:lookupId 하나뿐이라 실제로는 항상 존재한다(방어적 가드).
@@ -204,11 +141,16 @@ export default function Result() {
       } else if (outcome.kind === "pending") {
         setPending(true);
         /*
-          `outcome.queuePosition`은 쓰지 않는다 — 우리 DB를 STALE 창으로 제한해 센 값이라
-          카운트다운("현재 대기 전체")과 정의가 다르다. 어댑터의 계약은 남겨 두고
-          (모델 서버가 자기 큐 순번을 주기 시작하면 그 값으로 교체), 화면 대기 표시는
-          `getMockQueueStart` 기반 카운트다운이 맡는다.
+          `outcome.queuePosition`은 화면 대기 표시에 쓰지 않는다 — 우리 DB를 STALE 창으로
+          제한해 센 값이라 "현재 대기 중인 전체"와 정의가 다르다(담당자 화면 등 다른 용도로만
+          쓰인다).
+
+          화면에 보여주는 건 `outcome.serverQueuePosition`뿐이다 — 모델 서버가 준 **실제**
+          순번이고, `model-poll` 배치 루프가 5초 간격으로 DB에 적어 둔 값을 이 3초 DB 폴링이
+          그대로 읽은 것뿐이다(브라우저는 모델 서버에 직접 묻지 않는다, 설계 §5.2).
+          없으면(null) 큐 단계를 건너뛰고 바로 "모델 분석 중"으로 보여준다.
         */
+        setServerQueuePos(outcome.serverQueuePosition);
         setPendingSince(outcome.createdAt);
         setInputQuery(outcome.inputQuery ?? null);
         if (!navState.match) void restoreMatch(outcome.inputQuery);
@@ -290,11 +232,8 @@ export default function Result() {
     pendingSince != null
       ? Math.floor((Date.now() - new Date(pendingSince).getTime()) / 60_000)
       : null;
-  /**
-   * 화면에 보여줄 대기 순번 — **서버 값이 우선**이다.
-   * mock 카운트다운은 서버가 순번을 주지 못할 때만 쓰인다.
-   */
-  const displayQueue = serverQueuePos ?? queueLeft;
+  /** 화면에 보여줄 대기 순번 — 서버가 준 실제 값뿐이다. 없으면 큐 단계를 표시하지 않는다 */
+  const displayQueue = serverQueuePos;
   const tabs = tabsFor(isPastCase);
   // 과거 건으로 진입했는데 통계 탭이 골라져 있으면(직전 화면의 상태) 첫 탭으로 되돌린다
   const activeTab = tabs.some((t) => t.key === tab) ? tab : "model";
@@ -569,18 +508,18 @@ export default function Result() {
       ) : scoreError || notFound ? (
         <ScoringStatusBanner error={scoreError} notFound={notFound} />
       ) : displayQueue != null && displayQueue > 0 ? (
-        /* 큐 대기 중 — 목업 디자인의 대기 패널 */
+        /* 서버가 실제 대기 순번을 줬을 때만 이 단계를 보여준다 */
         <ScoringWaitPanel
-          queueLeft={displayQueue}
+          queuePosition={displayQueue}
           elapsedMin={elapsedMin}
           pollStopped={pollStopped}
           onRetry={() => setRetryTick((t) => t + 1)}
           onSeeStats={() => setTab("stats")}
         />
       ) : pending && !pollStopped ? (
-        /* 큐를 통과했고 모형이 계산 중 — 같은 패널의 2단계 */
+        /* 대기 순번이 없으면(대부분의 경우) 곧장 이 단계로 — 접수하면 바로 심사를 받는다 */
         <ScoringWaitPanel
-          queueLeft={0}
+          queuePosition={0}
           elapsedMin={elapsedMin}
           pollStopped={false}
           onRetry={() => setRetryTick((t) => t + 1)}

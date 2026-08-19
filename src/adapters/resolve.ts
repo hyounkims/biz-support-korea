@@ -49,6 +49,13 @@ export type ResolveOutcome =
       kind: "pending";
       inputQuery: ScoringRequest;
       queuePosition: number | null;
+      /**
+       * 모델 서버가 준 실제 대기 순번(모르면 null). `queuePosition`(우리 DB의 pending
+       * 카운트)과는 정의가 다르다 — 이 값이 오면 화면은 이걸 우선한다(설계 §5.2).
+       * `model-poll` 배치 루프가 5초 간격으로 적어 두며, 브라우저는 이 3초 DB 폴링으로만
+       * 읽는다(모델 서버에 직접 묻지 않는다).
+       */
+      serverQueuePosition: number | null;
       createdAt: string;
     }
   | { kind: "error"; message: string; inputQuery?: ScoringRequest }
@@ -85,6 +92,7 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
       kind: "pending",
       inputQuery: row.inputQuery,
       queuePosition: await getQueuePosition(row.createdAt),
+      serverQueuePosition: row.serverQueuePosition,
       createdAt: row.createdAt,
     };
   }

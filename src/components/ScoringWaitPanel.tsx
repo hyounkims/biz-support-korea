@@ -32,18 +32,24 @@ import { MINUTES_PER_CASE, STALE_PENDING_MINUTES } from "../adapters/application
  */
 const SLOW_WAIT_MINUTES = 5;
 
-/** 대기 → 계산 → 정리. `queueLeft`가 0이 되면 2단계로 넘어간다 */
+/**
+ * 대기 → 계산 → 정리.
+ *
+ * `queuePosition`은 서버가 준 실제 순번이다(로컬에서 지어낸 카운트다운이 아니다) —
+ * 대부분의 제출은 이 값이 없거나 0이라 곧장 "computing"으로 시작한다. 큐가 실제로
+ * 밀렸을 때만(서버가 순번 > 0을 줄 때) "queued" 단계가 잠깐 보인다.
+ */
 type WaitPhase = "queued" | "computing" | "stalled";
 
 export default function ScoringWaitPanel({
-  queueLeft,
+  queuePosition,
   elapsedMin,
   pollStopped,
   onRetry,
   onSeeStats,
 }: {
-  /** 남은 대기 순번. null이면 순번을 못 구했다(표시하지 않는다) */
-  queueLeft: number | null;
+  /** 서버가 준 실제 대기 순번. null이면 순번 정보가 없다(큐 단계를 표시하지 않는다) */
+  queuePosition: number | null;
   elapsedMin: number | null;
   /** 정체로 자동 새로고침을 멈춘 상태 */
   pollStopped: boolean;
@@ -53,7 +59,7 @@ export default function ScoringWaitPanel({
 }) {
   const phase: WaitPhase = pollStopped
     ? "stalled"
-    : queueLeft != null && queueLeft > 0
+    : queuePosition != null && queuePosition > 0
       ? "queued"
       : "computing";
 
@@ -74,7 +80,7 @@ export default function ScoringWaitPanel({
       <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-slate-400">
         {phase === "queued" ? (
           <>
-            앞에 <strong className="text-slate-200">{queueLeft}건</strong>이 대기하고 있어요.
+            앞에 <strong className="text-slate-200">{queuePosition}건</strong>이 대기하고 있어요.
             약 {MINUTES_PER_CASE}분에 1건씩 처리되고, 차례가 되면 자동으로 시작됩니다.
           </>
         ) : phase === "computing" ? (
