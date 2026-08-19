@@ -26,7 +26,7 @@ import {
   APPLY_LABEL,
   buildPrefill,
   extrasFromApplyForm,
-  UNUSED_BY_MODEL,
+  OPTIONAL_FIELDS,
   validateApplyForm,
   type ApplyErrors,
   type ApplyField,
@@ -40,6 +40,7 @@ import type {
   OwnershipType,
 } from "../domain/types";
 import { REGIONS } from "../domain/constants";
+import { SIGUNGU_BY_PROVINCE, combineRegion, hasDistricts } from "../domain/sigunguRegions";
 import { eunNeun } from "../lib/josa";
 import ConfirmScoringModal from "../components/ConfirmScoringModal";
 import { useProgressStep } from "../components/AppShell";
@@ -73,6 +74,15 @@ export default function ApplyDetails() {
   const match = navState.match ?? null;
 
   const [form, setForm] = useState<ApplyForm>(EMPTY_FORM);
+  /*
+    사업장소재지를 광역 + 시·군·구 두 단계로 받는다. `form.region`은 여전히 서버에 보낼
+    최종 문자열("서울특별시 강남구")을 들고 있고, 이 둘은 그걸 조립하기 위한 화면 상태다.
+    `ApplyForm`에 필드를 추가하지 않은 이유: `region` 하나로 검증(`validateApplyForm`의
+    "비어 있으면 오류") · 프리필 · 제출이 이미 다 맞물려 있어, 조립 전 단계를 그 타입에
+    끼워 넣으면 다른 화면(Landing 등)까지 흔든다.
+  */
+  const [regionProvince, setRegionProvince] = useState("");
+  const [regionDistrict, setRegionDistrict] = useState("");
   const [approxFields, setApproxFields] = useState<ApplyField[]>([]);
   const [needsIndustryCode, setNeedsIndustryCode] = useState(false);
   const [errors, setErrors] = useState<ApplyErrors>({});
@@ -106,7 +116,15 @@ export default function ApplyDetails() {
         { region: navState.region, ...(navState.extras ?? {}) },
         data.meta.rollupSuffix,
       );
-      setForm(pre.form);
+      /*
+        여기 오는 시점의 region은 앞 단계(Landing)의 광역 17개 중 하나뿐이고 시·군·구는
+        아직 없다 — "미완성"으로 두고 폼에서 마저 고르게 한다. 세종은 예외: 시·군·구가
+        없는 광역이라 그 자체로 완성이다.
+      */
+      const province = REGIONS.includes(pre.form.region) ? pre.form.region : "";
+      setRegionProvince(province);
+      setRegionDistrict("");
+      setForm({ ...pre.form, region: hasDistricts(province) ? "" : province });
       setApproxFields(pre.approxFields);
       setNeedsIndustryCode(pre.needsIndustryCode);
     });
@@ -310,18 +328,54 @@ export default function ApplyDetails() {
               />
               <div data-field="region">
                 <Label field="region" />
-                <select
-                  value={form.region}
-                  onChange={(e) => set("region", e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
-                >
-                  <option value="">선택해 주세요</option>
-                  {REGIONS.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
+                {/*
+                  ⚠ 시·군·구까지 골라야 한다. 모델 서버는 소재지를 정규화하지 않아서
+                  광역만 보내면(예: "서울특별시") 약 50초 뒤 추론이 실패한다 — 그래서 광역
+                  선택만으로 끝나는 Landing 화면과 달리 여기서는 시·군·구가 필수다
+                  (`src/domain/sigunguRegions.ts` 참조).
+                */}
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={regionProvince}
+                    onChange={(e) => {
+                      const province = e.target.value;
+                      setRegionProvince(province);
+                      setRegionDistrict("");
+                      set("region", hasDistricts(province) ? "" : province);
+                    }}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
+                  >
+                    <option value="">광역 선택</option>
+                    {REGIONS.map((r) => (
+                      <option key={r} value={r}>
+                        {r}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={regionDistrict}
+                    disabled={!regionProvince || !hasDistricts(regionProvince)}
+                    onChange={(e) => {
+                      const district = e.target.value;
+                      setRegionDistrict(district);
+                      set("region", combineRegion(regionProvince, district));
+                    }}
+                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
+                  >
+                    <option value="">
+                      {regionProvince
+                        ? hasDistricts(regionProvince)
+                          ? "시·군·구 선택"
+                          : "(선택 불필요)"
+                        : "광역을 먼저 선택"}
                     </option>
-                  ))}
-                </select>
+                    {(SIGUNGU_BY_PROVINCE[regionProvince] ?? []).map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 {errors.region && <ErrorText>{errors.region}</ErrorText>}
               </div>
             </div>
@@ -393,14 +447,10 @@ export default function ApplyDetails() {
               <p className="mb-2 text-sm font-medium text-slate-700">
                 최근 3개년 매출액
               </p>
-              {/*
-                작년만 필수다. 재작년·3년 전은 **현재 모델 서버 입력 스키마에 없어**
-                보내지 않는다(정의되지 않은 필드는 422). 확장 대비로 수집만 한다.
-              */}
+              {/* 작년만 필수다. 재작년·3년 전은 선택 입력이고, 입력하면 그대로 서버에 실려 간다 */}
               <p className="mb-3 text-xs leading-relaxed text-slate-500">
                 <strong>작년 매출만 필수</strong>입니다. 재작년·3년 전은 매출 흔들림(변동성)
-                계산에 쓰이는 값인데, <strong>현재 모형은 이 두 항목을 사용하지 않습니다</strong>
-                {" "}— 나중에 반영될 수 있어 미리 받아 둡니다.
+                분석에 쓰이는 <strong>선택 입력</strong>입니다 — 비워 두셔도 심사는 진행됩니다.
               </p>
               <div className="grid gap-3 sm:grid-cols-3">
                 {(
@@ -413,11 +463,11 @@ export default function ApplyDetails() {
                   <div key={field} data-field={field}>
                     <p className="mb-1 text-xs text-slate-500">
                       {label}
-                      {!UNUSED_BY_MODEL.includes(field) && (
+                      {!OPTIONAL_FIELDS.includes(field) && (
                         <span className="ml-0.5 text-rose-500">*</span>
                       )}
-                      {UNUSED_BY_MODEL.includes(field) && (
-                        <span className="ml-1 text-slate-400">미사용</span>
+                      {OPTIONAL_FIELDS.includes(field) && (
+                        <span className="ml-1 text-slate-400">선택</span>
                       )}
                       {isApprox(field) && <span className="ml-1 text-amber-600">계산된 값</span>}
                     </p>

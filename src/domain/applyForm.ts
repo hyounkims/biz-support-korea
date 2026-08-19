@@ -68,15 +68,14 @@ export const APPLY_LABEL: Record<ApplyField, string> = {
 };
 
 /**
- * **현재 모델 서버가 받지 않는 항목.**
+ * 이 폼에서 **선택 입력**인 항목 — 비워도 제출할 수 있다.
  *
- * 서버 입력 스키마는 10개로 고정돼 있고 **정의되지 않은 필드를 보내면 422**다. 아래 셋은
- * 그 목록에 없다 — 확장 대비로 계속 수집하되 필수에서 내린다. 쓰지 않는 값을 필수로 두면
- * 진입 장벽만 남는다(원래 "전체 필수"는 서버가 쓸 것이라는 전제에서 정한 것이다).
- *
- * 서버가 받기 시작하면 이 목록에서 빼고 `api/score.ts`의 `INPUT_FIELDS`에 추가한다.
+ * `salesY2Won`·`salesY3Won`은 서버가 이제 **받는다**(`modelRequest.ts`의 `INPUT_FIELDS`).
+ * 다만 값이 있어야 하는 필수 목록(`REQUIRED_FIELDS`)에는 없다 — 없으면 `null`로 보낸다.
+ * `priorFundHistory`는 서버 입력 스키마에 아예 없어 **보내지 않는다** — 확장 대비로
+ * 계속 수집만 한다. 이유가 서로 다르지만 "비워도 통과"라는 검증 동작은 같아 한 목록으로 둔다.
  */
-export const UNUSED_BY_MODEL: ApplyField[] = [
+export const OPTIONAL_FIELDS: ApplyField[] = [
   "salesY2Won",
   "salesY3Won",
   "priorFundHistory",
@@ -219,9 +218,9 @@ export function validateApplyForm(
   const e: ApplyErrors = {};
 
   for (const [field, key] of Object.entries(RANGE_OF) as [ApplyField, FieldRangeKey][]) {
-    // 서버가 쓰지 않는 항목은 비워도 된다. 다만 **입력했다면 범위는 검증한다** —
+    // 선택 입력은 비워도 된다. 다만 **입력했다면 범위는 검증한다** —
     // 저장은 되므로 명백한 오입력을 그대로 두면 나중에 쓸 때 오염된 값이 된다.
-    const optional = UNUSED_BY_MODEL.includes(field);
+    const optional = OPTIONAL_FIELDS.includes(field);
     if (optional && form[field].trim() === "") continue;
     const msg = checkNumber(form[field], APPLY_LABEL[field], ranges[key]);
     if (msg) e[field] = msg;

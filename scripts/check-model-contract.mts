@@ -42,7 +42,7 @@ const SERVER_INPUT_KEYS = [
   "상시근로자수",
 ];
 
-const { buildModelInput, INPUT_FIELDS, REQUIRED_FIELDS, REGION_FORMAT } =
+const { buildModelInput, INPUT_FIELDS, REQUIRED_FIELDS } =
   await server.ssrLoadModule("/src/domain/modelRequest.ts");
 
 check(
@@ -62,13 +62,36 @@ check(
   "Y-2·Y-3 매출은 값 필수가 아니다 (폼에서 선택 입력 — 필수로 묶으면 전 건 반려)",
 );
 /*
-  ⚠ 이건 "정상"이라는 뜻이 아니다. 폼이 보내는 광역 표기(`wide`)는 실서버에서 **전 건
-  INFERENCE_FAILED**를 만든다(§5.3-b, modelRequest.ts의 증거 표). 상수를 바꾼다고 고쳐지지도
-  않는다 — 폼에 시·군·구 선택을 붙여야 한다. 여기서는 "아직 안 고쳐졌다"를 드러내 둔다.
+  사업장소재지는 광역만 보내면(예: "서울특별시") 실서버에서 전 건 INFERENCE_FAILED다
+  (`modelRequest.ts`의 REGION_FORMAT 주석 참조. 2026-08-19 UI에 시·군·구 선택을 붙여 해결).
+  `constants.ts`의 REGIONS 17개와 `sigunguRegions.ts`의 접두사가 어긋나면 화면 드롭다운이
+  일부 광역에서 시·군·구를 못 찾는다 — 여기서 잡는다.
 */
+const { REGIONS } = await server.ssrLoadModule("/src/domain/constants.ts");
+const { SIGUNGU_BY_PROVINCE, hasDistricts, combineRegion } = await server.ssrLoadModule(
+  "/src/domain/sigunguRegions.ts",
+);
+
 check(
-  REGION_FORMAT === "wide",
-  `소재지 형식 상수 = ${REGION_FORMAT} — ⚠ 미해결: 이 형식은 실서버에서 전 건 추론 실패한다`,
+  REGIONS.every((r: string) => r in SIGUNGU_BY_PROVINCE),
+  "REGIONS 17개가 전부 sigunguRegions의 키다 (하나라도 빠지면 그 광역에서 시·군·구를 못 고른다)",
+);
+const districtTotal = Object.values(SIGUNGU_BY_PROVINCE as Record<string, string[]>).reduce(
+  (sum, arr) => sum + arr.length,
+  0,
+);
+check(districtTotal > 0, `시·군·구 총 ${districtTotal}개 (0이면 추출이 비었다)`);
+check(
+  !hasDistricts("세종특별자치시") && hasDistricts("서울특별시"),
+  "세종만 시·군·구 선택이 없다 (도로명이라 제외 — sigunguRegions.ts 주석 참조)",
+);
+check(
+  combineRegion("서울특별시", "강남구") === "서울특별시 강남구",
+  "combineRegion이 정식표기로 조립한다",
+);
+check(
+  combineRegion("세종특별자치시", "") === "세종특별자치시",
+  "시·군·구가 없는 광역은 그대로 반환한다",
 );
 
 /** /apply를 통과한 온전한 요청 + 통계 비교용 여분 필드를 잔뜩 섞은 것 */
