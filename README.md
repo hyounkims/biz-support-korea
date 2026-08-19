@@ -100,6 +100,22 @@ VITE_SUPABASE_ANON_KEY=...
 Vercel에는 추가로 `MODEL_API_URL`, `MODEL_API_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
 (`VITE_` 접두사 없음 = 브라우저에 노출되지 않음).
 
+**모델 서버 주소는 코드가 아니라 환경변수에 있다.** 2026-08-19에 `:30069` → `:30167`로
+이전했으므로 아래를 실행해야 반영된다 — 코드만 고쳐서는 바뀌지 않는다:
+
+```bash
+# Vercel (제출·상태 프록시)
+vercel env add MODEL_API_URL production   # http://proxy.tipa-gpu.nhncloud.com:30167
+vercel env add MODEL_API_KEY production   # Bearer 토큰
+
+# Supabase (결과 폴링 Edge Function)
+supabase secrets set MODEL_API_URL=http://proxy.tipa-gpu.nhncloud.com:30167
+supabase secrets set MODEL_API_KEY=<토큰>
+supabase functions deploy model-poll
+```
+
+두 곳의 값이 **같아야 한다**. `MODEL_USER_ID`는 폐기했다 — 서버가 봉투에서 거부한다.
+
 > `MODEL_API_URL`이 없으면 신규 신청은 계속 "심사 중"으로 남는다 — **정상 동작**이다.
 > 통계 비교 섹션은 모델 서버·Supabase 없이도 항상 보여야 한다(설계 §7.1).
 
@@ -158,9 +174,19 @@ python -m pip install pandas numpy
   보여주면서 4개만 보내면 설명이 개인의 것이 아니게 된다 — 폼을 늘리든 무엇이 기본값으로
   계산됐는지 밝히든, 둘 중 하나는 해야 한다 (설계 §9.3 ⑭)
 - **모델 서버에 보내는 필드는 허용 목록으로 조립한다.** `ScoringRequest`를 스프레드하면
-  **정의되지 않은 필드 하나로 전 건 422**가 된다 — `src/domain/modelRequest.ts`의
-  `INPUT_FIELDS` 10개만 만든다. `api/*.ts`는 타입검사되지 않으므로 매핑을 그쪽에 두지 않는다
-  (설계 §5.3-a)
+  **정의되지 않은 필드 하나로 전 건 422**가 되고, 반대로 정의된 12개 중 **하나라도 키가
+  빠져도 422**다. 값이 없으면 키를 빼는 게 아니라 `null`을 보낸다 —
+  `src/domain/modelRequest.ts`의 `INPUT_FIELDS`(보낼 키 12개)와 `REQUIRED_FIELDS`
+  (값이 있어야 하는 키 10개)를 나눠 둔 이유다. `api/*.ts`는 타입검사되지 않으므로 매핑을
+  그쪽에 두지 않는다 (설계 §5.3-a)
+- **조회 봉투에도 `user_id`를 넣지 않는다.** `/model`·`/results` 둘 다
+  `additionalProperties: false`다 — 제출 쪽에서 한 번 겪은 실수가 조회 쪽에도 그대로 있다.
+  만료는 404가 아니라 **200 본문의 `status:"not_found"`**로 오므로 HTTP 상태만 보면
+  그 행이 영원히 pending으로 남는다 (설계 §5.3-a)
+- **⚠ 사업장소재지는 학습 어휘 안의 값이어야 한다.** 지금 폼이 보내는 광역 17개
+  ("서울특별시")는 접수는 되지만 **약 50초 뒤 `INFERENCE_FAILED`로 끝난다.** 실재하는
+  시·군·구여도 어휘에 없으면 실패한다(`제주 서귀포시`). 폼에 시·군·구 선택을 붙이기 전까지
+  **성공 건이 나오지 않는다** (설계 §5.3-b)
 - **외부 응답은 원본을 함께 저장한다.** `{schema, raw}` — 형태를 모르는 부분이 있으면
   변환만 남기면 실제 값이 왔을 때 확인할 수 없다 (설계 §9.3 ⑰)
 - **탭별 데이터 의존성을 지킨다.** 결과 화면 3탭 중 **통계 비교 탭은 모델 서버·Supabase

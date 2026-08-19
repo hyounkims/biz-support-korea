@@ -1,6 +1,6 @@
 -- 모델 서버 결과 수집을 1분마다 돌린다 (Edge Function `model-poll` 배치 모드).
 --
--- 왜 필요한가: 모델 서버는 콜백을 보내지 않고 `POST /result` 폴링 방식이다. 브라우저만
+-- 왜 필요한가: 모델 서버는 콜백을 보내지 않고 `POST /results` 폴링 방식이다. 브라우저만
 -- 폴링하면 창을 닫는 동안 아무도 묻지 않아 서버 TTL이 지나면 결과를 잃는다. Vercel Cron은
 -- Hobby 플랜에서 분 단위로 돌 수 없어(현재 vercel.json이 주 1회) Supabase에서 돌린다.
 --
@@ -8,7 +8,9 @@
 --
 -- 적용 전 준비 (Supabase 대시보드 / CLI):
 --   1) supabase functions deploy model-poll
---   2) supabase secrets set MODEL_API_URL=... MODEL_API_KEY=... MODEL_USER_ID=...
+--   2) supabase secrets set MODEL_API_URL=http://proxy.tipa-gpu.nhncloud.com:30167 MODEL_API_KEY=...
+--      (MODEL_USER_ID는 더 이상 필요 없다 — 서버가 봉투의 user_id를 거부한다.
+--       이미 설정돼 있어도 해롭지 않으나, 읽는 코드는 없다.)
 --   3) Database > Extensions 에서 pg_cron, pg_net 활성화
 --   4) Vault에 두 값 저장:
 --        select vault.create_secret('https://<project-ref>.supabase.co', 'project_url');

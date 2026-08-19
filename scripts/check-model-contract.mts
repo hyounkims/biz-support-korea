@@ -18,8 +18,14 @@ function check(cond: boolean, msg: string) {
 
 /* ─────────────── 요청 조립 ─────────────── */
 
-// 서버 문서에 실린 입력 필드 그대로. 우리 허용 목록과 이 배열을 대조한다 —
-// 한쪽만 바뀌면 여기서 잡힌다.
+/*
+  서버 `InferenceInput`의 `required` 목록 그대로(+`id`). `GET /openapi.json`에서 뽑았다.
+  우리 허용 목록과 이 배열을 대조한다 — 한쪽만 바뀌면 여기서 잡힌다.
+
+  ⚠ 이 12개는 전부 `required`라 **키가 빠지면 422**다. 그런데 상당수가 `anyOf[…, null]`이라
+  **값은 null이어도 된다.** 그래서 "보낼 키"(INPUT_FIELDS)와 "값이 있어야 하는 키"
+  (REQUIRED_FIELDS)를 따로 검사한다.
+*/
 const SERVER_INPUT_KEYS = [
   "id",
   "CB신용평점",
@@ -28,24 +34,42 @@ const SERVER_INPUT_KEYS = [
   "정책자금명",
   "총납입대상원금",
   "매출액(실행연도Y-1년)",
+  "매출액(실행연도Y-2년)",
+  "매출액(실행연도Y-3년)",
   "개업일자",
   "사업장소재지",
   "사업장소유구분",
   "상시근로자수",
 ];
 
-const { buildModelInput, INPUT_FIELDS, REGION_FORMAT } = await server.ssrLoadModule(
-  "/src/domain/modelRequest.ts",
-);
+const { buildModelInput, INPUT_FIELDS, REQUIRED_FIELDS, REGION_FORMAT } =
+  await server.ssrLoadModule("/src/domain/modelRequest.ts");
 
 check(
-  INPUT_FIELDS.length === 10 &&
+  INPUT_FIELDS.length === 12 &&
     SERVER_INPUT_KEYS.filter((k: string) => k !== "id").every((k: string) =>
       INPUT_FIELDS.includes(k),
     ),
-  `허용 목록이 서버 문서와 일치 (${INPUT_FIELDS.length}개)`,
+  `허용 목록이 서버 스키마와 일치 (${INPUT_FIELDS.length}개)`,
 );
-check(REGION_FORMAT === "wide", `소재지 형식 상수 = ${REGION_FORMAT}`);
+check(
+  REQUIRED_FIELDS.every((k: string) => INPUT_FIELDS.includes(k)),
+  "값 필수 목록이 전송 목록의 부분집합",
+);
+check(
+  !REQUIRED_FIELDS.includes("매출액(실행연도Y-2년)") &&
+    !REQUIRED_FIELDS.includes("매출액(실행연도Y-3년)"),
+  "Y-2·Y-3 매출은 값 필수가 아니다 (폼에서 선택 입력 — 필수로 묶으면 전 건 반려)",
+);
+/*
+  ⚠ 이건 "정상"이라는 뜻이 아니다. 폼이 보내는 광역 표기(`wide`)는 실서버에서 **전 건
+  INFERENCE_FAILED**를 만든다(§5.3-b, modelRequest.ts의 증거 표). 상수를 바꾼다고 고쳐지지도
+  않는다 — 폼에 시·군·구 선택을 붙여야 한다. 여기서는 "아직 안 고쳐졌다"를 드러내 둔다.
+*/
+check(
+  REGION_FORMAT === "wide",
+  `소재지 형식 상수 = ${REGION_FORMAT} — ⚠ 미해결: 이 형식은 실서버에서 전 건 추론 실패한다`,
+);
 
 /** /apply를 통과한 온전한 요청 + 통계 비교용 여분 필드를 잔뜩 섞은 것 */
 const fullReq = {
@@ -80,13 +104,55 @@ const built = buildModelInput("ABC123", fullReq);
 check(built.missing === undefined, "온전한 요청은 조립된다");
 const keys = Object.keys(built.input);
 check(
-  keys.length === 11,
-  `input 키가 정확히 11개(id + 10) — 실제 ${keys.length}개: ${keys.join(", ")}`,
+  keys.length === 13,
+  `input 키가 정확히 13개(id + 12) — 실제 ${keys.length}개: ${keys.join(", ")}`,
 );
 const leaked = keys.filter((k) => k !== "id" && !INPUT_FIELDS.includes(k));
 check(leaked.length === 0, `여분 필드 누출 없음${leaked.length ? ": " + leaked.join(", ") : ""}`);
+const dropped = INPUT_FIELDS.filter((k: string) => !(k in built.input));
+check(
+  dropped.length === 0,
+  `정의된 키가 빠지지 않음${dropped.length ? ": " + dropped.join(", ") + " (빠지면 422)" : ""}`,
+);
 check(built.input["상시근로자수"] === 0, "상시근로자수 0이 그대로 실린다 (미입력 취급 금지)");
 check(built.input["매출액(실행연도Y-1년)"] === 140_000_000, "만원 → 원 변환 (14,000 → 1.4억)");
+check(
+  built.input["매출액(실행연도Y-2년)"] === 130_000_000 &&
+    built.input["매출액(실행연도Y-3년)"] === 120_000_000,
+  "Y-2·Y-3 매출도 실린다",
+);
+
+/*
+  Y-2·Y-3이 없는 요청 — 폼에서 선택 입력이라 흔하다.
+  **키는 남고 값만 null**이어야 한다. 키를 빼면 422, 반려하면 전 건 실패다.
+*/
+const noY23 = buildModelInput("NOY23", {
+  ...fullReq,
+  salesY2Manwon: undefined,
+  salesY3Manwon: undefined,
+});
+check(noY23.missing === undefined, "Y-2·Y-3이 없어도 제출한다 (반려하지 않는다)");
+check(
+  "매출액(실행연도Y-2년)" in noY23.input && noY23.input["매출액(실행연도Y-2년)"] === null,
+  "없는 Y-2는 키를 유지하고 null로 보낸다 (키를 빼면 422)",
+);
+check(
+  "매출액(실행연도Y-3년)" in noY23.input && noY23.input["매출액(실행연도Y-3년)"] === null,
+  "없는 Y-3도 마찬가지",
+);
+check(Object.keys(noY23.input).length === 13, "값이 없어도 키 개수는 13개 그대로");
+
+/*
+  `task_id`는 `^[A-Za-z0-9][A-Za-z0-9_-]*$`(최대 128자)여야 한다. 조회번호를 그대로 쓰므로
+  발급 형식이 바뀌면 전 건 422다 — `applications.ts`의 `newLookupId`는 12자 대문자 hex다.
+*/
+const TASK_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
+const sampleLookupId = "A1B2C3D4E5F6";
+check(TASK_ID_RE.test(sampleLookupId), `조회번호 형식이 task_id 패턴을 통과 (${sampleLookupId})`);
+check(
+  typeof built.input.id === "string" && built.input.id.length <= 36,
+  "input.id가 36자 이하 (서버 maxLength)",
+);
 check(built.input["개업일자"] === 202001, "개업일자가 숫자로 간다");
 check(built.input["표준산업분류코드"] === "56111", "업종코드는 문자열 5자리");
 check(built.input.id === "ABC123", "input.id = 조회번호");
@@ -175,6 +241,29 @@ check(
 check(
   unknownBand.unknownBand === "extreme_danger",
   "미확정 사실을 원문과 함께 남긴다",
+);
+
+// 실서버에서 확인된 band. 2026-08-19 응답 그대로.
+const good = mapTipaResult(
+  wrap({
+    ensemble: {
+      probability: 0.38003285519411956,
+      score: 38.00328551941195,
+      risk_percentile: 66.03096253085035,
+      risk_band: "good",
+      risk_label: "양호",
+      service_color: "GREEN",
+      caution_threshold: 0.4593807856862058,
+      risk_threshold: 0.5772374077276665,
+    },
+  }),
+  meta,
+);
+check(good.result.verdict === "자동승인", `risk_band good → ${good.result.verdict}`);
+check(good.unknownBand === null, "good은 확정된 band다");
+check(
+  good.result.thresholdPct === undefined,
+  "caution_threshold가 와도 thresholdPct를 채우지 않는다 (신청자 문구가 바뀐다)",
 );
 
 // 라벨만 있을 때는 라벨로 폴백
@@ -291,6 +380,50 @@ const envelope = scoreSrc.slice(bodyAt, scoreSrc.indexOf("});", bodyAt));
 check(envelope.length > 50, `봉투를 찾았다 (${envelope.length}자)`);
 check(!/^\s*user_id\s*:/m.test(envelope), "/model 봉투에 user_id가 없다 (있으면 전 건 422)");
 check(/task_id\s*:/.test(envelope) && /input\s*:/.test(envelope), "/model 봉투에 task_id·input이 있다");
+
+/* ─────────────── 폴링(model-poll)이 새 계약을 따르는가 ─────────────── */
+
+/*
+  제출 쪽과 **똑같은 한 필드짜리 사고**가 조회 쪽에도 있다. `ResultsRequest`는
+  `additionalProperties: false`라 예전 명세의 `user_id`를 그대로 두면 전 건 422다.
+  그리고 만료는 404가 아니라 **200 본문의 `status:"not_found"`**로 온다 — HTTP 상태만 보면
+  "정상"이라 그 행이 영원히 pending으로 남는다. 둘 다 배포 후에야 드러나므로 텍스트로 막는다.
+  (Edge Function은 Deno라 여기서 실행할 수 없다. 그래서 소스를 읽는다.)
+*/
+const pollSrc = readFileSync("supabase/functions/model-poll/index.ts", "utf8");
+
+check(/\/results`/.test(pollSrc), "폴링이 /results(복수)를 쓴다");
+check(
+  !/\$\{baseUrl\}\/result`/.test(pollSrc),
+  "/result(단수)를 쓰지 않는다 (not_found를 돌려주지 않는다)",
+);
+check(
+  !/\buser_id\s*:/.test(pollSrc),
+  "폴링 봉투에 user_id가 없다 (additionalProperties: false — 있으면 전 건 422)",
+);
+check(/task_ids\s*:/.test(pollSrc), "폴링 봉투에 task_ids가 있다");
+check(
+  /"not_found"/.test(pollSrc),
+  "본문 status의 not_found를 처리한다 (404로만 보면 행이 영원히 pending)",
+);
+/*
+  접수 직후에는 "행은 있는데 서버는 아직 모르는" 창이 있어 정상 건도 not_found로 보인다
+  (insert 먼저 → 제출은 fire-and-forget). 유예 없이 확정하면 **갓 접수된 멀쩡한 건이 죽는다.**
+  브라우저 폴링이 5초 주기라 거의 확실히 그 창에 들어간다.
+*/
+check(
+  /NOT_FOUND_GRACE_MS/.test(pollSrc) && /ageMs\s*<\s*NOT_FOUND_GRACE_MS/.test(pollSrc),
+  "not_found를 유예 없이 확정하지 않는다 (접수 직후 정상 건을 죽인다)",
+);
+check(
+  /select\("lookup_id, created_at"\)/.test(pollSrc),
+  "배치가 created_at을 함께 읽는다 (행 나이 없이는 만료를 판정할 수 없다)",
+);
+// 주석으로 "왜 없앴는지" 설명하는 것은 남겨 둔다 — 실제로 **읽는** 코드만 막는다.
+check(
+  !/env\.get\(\s*"MODEL_USER_ID"/.test(pollSrc),
+  "MODEL_USER_ID를 읽지 않는다 (시작 게이트에 남기면 값이 없을 때 함수 전체가 503)",
+);
 
 await server.close();
 console.log(fail ? `\n=== FAIL ${fail}건 ===` : "\n=== 전부 통과 ===");

@@ -9,17 +9,21 @@
  *
  * 명세서에는 body에 `user_id`가 있었지만 실제 서버는 거부한다(2026-08-19 실서버 확인).
  * 필수는 `task_id`·`input`뿐이고 `options`는 허용된다.
+ * `task_id`는 `^[A-Za-z0-9][A-Za-z0-9_-]*$`(최대 128자)여야 한다 — 조회번호는 12자 대문자
+ * hex라 통과한다(`applications.ts`의 `newLookupId`).
  *
- * **결과는 콜백으로 오지 않는다.** `POST /result`를 폴링해야 한다 —
+ * **결과는 콜백으로 오지 않는다.** `POST /results`를 폴링해야 한다 —
  * 그 일은 Supabase Edge Function `model-poll`이 맡는다(브라우저·pg_cron 두 경로).
  * 이 함수는 "접수"만 한다.
  *
  * ## ⚠ `ScoringRequest`를 스프레드하지 않는다
  *
- * 서버는 **정의되지 않은 입력 필드가 하나라도 있으면 422**를 낸다. 우리 `ScoringRequest`에는
- * 통계 비교용 필드(밴드·업종그룹 등)가 20개 넘게 들어 있어 그대로 보내면 전 건 실패한다.
- * 그래서 **허용 목록으로 정확히 10개만 조립한다**(`src/domain/modelRequest.ts`의
- * `INPUT_FIELDS`). 필드를 늘릴 때는 서버 스키마를 먼저 확인할 것.
+ * 서버는 **정의되지 않은 입력 필드가 하나라도 있으면 422**를 낸다(`additionalProperties:
+ * false`). 우리 `ScoringRequest`에는 통계 비교용 필드(밴드·업종그룹 등)가 20개 넘게 들어 있어
+ * 그대로 보내면 전 건 실패한다. 반대로 **정의된 12개는 하나라도 빠져도 422**다 — 값이 없으면
+ * 키를 빼는 게 아니라 `null`을 보내야 한다. 두 방향 모두
+ * `src/domain/modelRequest.ts`(`INPUT_FIELDS` / `REQUIRED_FIELDS`)가 담당한다.
+ * 필드를 늘릴 때는 서버 스키마(`GET /openapi.json`)를 먼저 확인할 것.
  *
  * ## 실패를 조용히 삼키지 않는다
  *
@@ -34,11 +38,11 @@
  * 보존하려는 것인데, 4xx는 접수 자체가 안 됐으므로 보존할 것이 없다.
  *
  * 필요 환경변수 (Vercel):
- *   MODEL_API_URL   — 모델 서버 베이스 URL (예: http://proxy.tipa-gpu.nhncloud.com:30069)
+ *   MODEL_API_URL   — 모델 서버 베이스 URL (현재: http://proxy.tipa-gpu.nhncloud.com:30167)
  *   MODEL_API_KEY   — Bearer 토큰
  *   VITE_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY — 실패 기록용
  *
- * (MODEL_USER_ID는 이 함수에 필요 없다 — 조회 쪽에서만 쓰인다.)
+ * (`MODEL_USER_ID`는 이제 어디에서도 쓰지 않는다 — 제출·조회 양쪽 봉투가 모두 거부한다.)
  */
 import { createClient } from "@supabase/supabase-js";
 /*
@@ -80,8 +84,7 @@ export default async function handler(req: any, res: any) {
 
   const baseUrl = process.env.MODEL_API_URL;
   const token = process.env.MODEL_API_KEY;
-  // MODEL_USER_ID는 여기서 쓰지 않는다 — `/model`이 body의 user_id를 거부한다(위 참조).
-  // 조회(`/result`)에서만 쓰이므로 model-poll Edge Function이 갖고 있다.
+  // MODEL_USER_ID는 쓰지 않는다 — `/model`도 `/results`도 봉투의 user_id를 거부한다(위 참조).
   if (!baseUrl || !token) {
     res.status(503).json({
       error: "모델 서버 설정이 없습니다.",
@@ -122,11 +125,13 @@ export default async function handler(req: any, res: any) {
           실제 서버는 `POST /model`에서 그것을 거부한다:
             422 {"type":"extra_forbidden","loc":["body","user_id"]}
           빈 body로 찔러 확인한 필수 필드는 **`task_id`·`input` 둘뿐**이고 `options`는 허용된다.
-          호출자 식별은 Bearer 토큰으로 한다. (`POST /result`는 `user_id`를 받아 주지만
-          거기서도 필수는 `task_id`뿐이다 — 명세와 구현이 어긋난 지점이라 기록해 둔다.)
+          호출자 식별은 Bearer 토큰으로 한다. 조회 쪽(`POST /results`)도 마찬가지로
+          `additionalProperties: false`라 `user_id`를 넣으면 거부한다.
         */
-        // task_id로 조회번호를 그대로 쓴다 — /result가 이 값으로 조회하므로 따로 저장할
-        // 컬럼이 필요 없다. 같은 건을 재제출하면 409가 오는데 그건 "이미 큐에 있다"는 뜻이다.
+        // task_id로 조회번호를 그대로 쓴다 — /results가 이 값으로 조회하므로 따로 저장할
+        // 컬럼이 필요 없다. 같은 건을 재제출하면 409 {"detail":"Task ID already exists"}가
+        // 온다 — "이미 큐에 있다"는 뜻이다. (OpenAPI는 202·422만 적어 두었지만 실서버는
+        // 409를 낸다. 2026-08-19 재제출로 확인 — 아래 409 분기를 지우면 안 된다.)
         task_id: lookupId,
         input: built.input,
         options: { skip_counterfactual: false },
