@@ -236,6 +236,25 @@ for (const f of readdirSync("api").filter((n) => n.endsWith(".ts"))) {
   check(bad.length === 0, `api/${f} 상대 import에 .js 확장자${bad.length ? " 누락: " + bad.join(", ") : ""}`);
 }
 
+/* ─────────────── /model 봉투에 user_id를 넣지 않는가 ─────────────── */
+
+/*
+  `input` 안쪽은 위에서 키 개수까지 확인하지만 **그것을 감싼 봉투는 검사 대상이 아니었다.**
+  받은 명세서에 `user_id`가 있어 그대로 넣었더니 실서버가 거부했다:
+    422 {"type":"extra_forbidden","loc":["body","user_id"]}
+  `input`을 아무리 정확히 만들어도 봉투 한 필드로 전 건 실패한다 — 그래서 따로 막는다.
+  (`/result`는 `user_id`를 받아 주므로 model-poll 쪽은 이 검사 대상이 아니다.)
+*/
+const scoreSrc = readFileSync("api/score.ts", "utf8");
+// fetch(`${baseUrl}/model` … 의 JSON.stringify 봉투만 잘라낸다. `indexOf`에 시작 위치를
+// 넘기지 않으면 앞쪽 `res.status(405).json({…});`의 `});`가 먼저 잡혀 범위가 뒤집힌다.
+const fetchAt = scoreSrc.indexOf("await fetch(");
+const bodyAt = scoreSrc.indexOf("JSON.stringify(", fetchAt);
+const envelope = scoreSrc.slice(bodyAt, scoreSrc.indexOf("});", bodyAt));
+check(envelope.length > 50, `봉투를 찾았다 (${envelope.length}자)`);
+check(!/^\s*user_id\s*:/m.test(envelope), "/model 봉투에 user_id가 없다 (있으면 전 건 422)");
+check(/task_id\s*:/.test(envelope) && /input\s*:/.test(envelope), "/model 봉투에 task_id·input이 있다");
+
 await server.close();
 console.log(fail ? `\n=== FAIL ${fail}건 ===` : "\n=== 전부 통과 ===");
 process.exit(fail ? 1 : 0);

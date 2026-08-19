@@ -4,8 +4,11 @@
  * ## 계약 (proxy.tipa-gpu.nhncloud.com)
  *
  *   요청  POST /model   Authorization: Bearer {TOKEN}
- *         { user_id, task_id, input: {한글 10개 + id}, options }
- *   응답  202 {task_id, user_id, input_id, status:"queued"}  |  409 이미 존재
+ *         { task_id, input: {한글 10개 + id}, options }   ← **user_id를 넣으면 422**
+ *   응답  202 {task_id, input_id, status:"queued"}  |  409 이미 존재
+ *
+ * 명세서에는 body에 `user_id`가 있었지만 실제 서버는 거부한다(2026-08-19 실서버 확인).
+ * 필수는 `task_id`·`input`뿐이고 `options`는 허용된다.
  *
  * **결과는 콜백으로 오지 않는다.** `POST /result`를 폴링해야 한다 —
  * 그 일은 Supabase Edge Function `model-poll`이 맡는다(브라우저·pg_cron 두 경로).
@@ -33,8 +36,9 @@
  * 필요 환경변수 (Vercel):
  *   MODEL_API_URL   — 모델 서버 베이스 URL (예: http://proxy.tipa-gpu.nhncloud.com:30069)
  *   MODEL_API_KEY   — Bearer 토큰
- *   MODEL_USER_ID   — /model과 /result가 **같은 값**을 써야 한다(다르면 /result가 404)
  *   VITE_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY — 실패 기록용
+ *
+ * (MODEL_USER_ID는 이 함수에 필요 없다 — 조회 쪽에서만 쓰인다.)
  */
 import { createClient } from "@supabase/supabase-js";
 /*
@@ -76,11 +80,12 @@ export default async function handler(req: any, res: any) {
 
   const baseUrl = process.env.MODEL_API_URL;
   const token = process.env.MODEL_API_KEY;
-  const userId = process.env.MODEL_USER_ID;
-  if (!baseUrl || !token || !userId) {
+  // MODEL_USER_ID는 여기서 쓰지 않는다 — `/model`이 body의 user_id를 거부한다(위 참조).
+  // 조회(`/result`)에서만 쓰이므로 model-poll Edge Function이 갖고 있다.
+  if (!baseUrl || !token) {
     res.status(503).json({
       error: "모델 서버 설정이 없습니다.",
-      detail: "MODEL_API_URL / MODEL_API_KEY / MODEL_USER_ID 환경변수를 확인해 주세요.",
+      detail: "MODEL_API_URL / MODEL_API_KEY 환경변수를 확인해 주세요.",
     });
     return;
   }
@@ -112,7 +117,14 @@ export default async function handler(req: any, res: any) {
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
-        user_id: userId,
+        /*
+          ⚠ **`user_id`를 넣지 않는다.** 받은 API 명세에는 body에 `user_id`가 있었지만
+          실제 서버는 `POST /model`에서 그것을 거부한다:
+            422 {"type":"extra_forbidden","loc":["body","user_id"]}
+          빈 body로 찔러 확인한 필수 필드는 **`task_id`·`input` 둘뿐**이고 `options`는 허용된다.
+          호출자 식별은 Bearer 토큰으로 한다. (`POST /result`는 `user_id`를 받아 주지만
+          거기서도 필수는 `task_id`뿐이다 — 명세와 구현이 어긋난 지점이라 기록해 둔다.)
+        */
         // task_id로 조회번호를 그대로 쓴다 — /result가 이 값으로 조회하므로 따로 저장할
         // 컬럼이 필요 없다. 같은 건을 재제출하면 409가 오는데 그건 "이미 큐에 있다"는 뜻이다.
         task_id: lookupId,
