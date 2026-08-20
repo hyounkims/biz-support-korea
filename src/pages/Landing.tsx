@@ -287,9 +287,12 @@ export default function Landing() {
               return (
                 <div key={verdict}>
                   <div className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                    <h3 className={`text-sm font-bold ${t.text}`}>
-                      {t.pastLabel} <span className="font-normal text-slate-400">(지금 기준)</span>
-                    </h3>
+                    {/*
+                      "(지금 기준)" 태그를 붙이지 않는다 — 바로 위 문단(§9.3 ⑨의 시제 고지:
+                      "지금 기준으로는 어느 심사 트랙에 해당하는지...")이 이미 문장으로
+                      명시하고 있어서 카드 제목 옆 괄호는 같은 뜻의 중복이었다.
+                    */}
+                    <h3 className={`text-sm font-bold ${t.text}`}>{t.pastLabel}</h3>
                     {/* 부실률은 stats.json 실측 — 없으면 표시하지 않는다 */}
                     {band && (
                       <span className="text-xs text-slate-500">

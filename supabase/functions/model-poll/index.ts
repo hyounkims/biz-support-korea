@@ -21,6 +21,20 @@
  * `model_poll_lock` 테이블로 이전 실행이 아직 도는 동안 다음 분의 cron이 겹쳐 들어오는 것을
  * 막는다 — 단일 행을 조건부 UPDATE(compare-and-swap)해 락으로 쓴다.
  *
+ * ## ⚠ `BATCH_WINDOW_HOURS`를 넘긴 pending은 이 함수가 다시는 보지 않는다 — 그래서 확정한다
+ *   (2026-08-20)
+ *
+ * `pollOnce`의 조회 창(`BATCH_WINDOW_HOURS`)보다 오래된 pending은 이 함수의 select에
+ * 아예 걸리지 않는다 — 그 순간부터 **영원히 결과를 알 방법이 없는 행**이 된다. 실제로
+ * 2026-08-20에 26~34시간 된 pending 8건이 이 창 밖에 갇혀 있는 것을 확인했다(같은 급의
+ * 문제가 `applications.ts`의 `getIntakeGate` 주석에도 이미 한 번 기록돼 있다 — "3.4일 된
+ * 행 13개"). `STALE_PENDING_MINUTES`(30분)는 **브라우저가 자동 새로고침을 멈추는**
+ * 기준일 뿐, DB 행 자체의 상태는 바꾸지 않아 문제를 해결하지 못했다.
+ *
+ * `expireOrphanedPending`이 매 호출(1분)마다 `BATCH_WINDOW_HOURS`를 넘긴 pending을
+ * `error`로 확정한다 — "기다려도 결과가 오지 않는다"는 걸 우리가 아는 시점에, 화면에
+ * 정직하게 알린다.
+ *
  * ## 대기 순번(`queue_rank`)도 여기서 계산한다 (2026-08-20)
  *
  * 신청자 화면은 "대기 몇 번째"를 모델 서버가 준 `server_queue_position`으로만 보여줬는데,
@@ -307,6 +321,32 @@ async function releaseLock(supabase: ReturnType<typeof createClient>): Promise<v
 }
 
 /**
+ * `pollOnce`의 조회 창(`BATCH_WINDOW_HOURS`)을 넘긴 pending을 `error`로 확정한다.
+ *
+ * 이 함수가 없으면 그런 행은 **영원히 pending으로 남는다** — `pollOnce`의 select가
+ * `gte(created_at, since)`로 창을 거니 애초에 걸리지 않고, 그 어떤 코드도 다시 건드리지
+ * 않는다. 매 호출(1분)마다 한 번만 돌면 되므로 5초 내부 루프 밖, `Deno.serve` 본문에서
+ * 딱 한 번 부른다.
+ */
+async function expireOrphanedPending(supabase: ReturnType<typeof createClient>): Promise<number> {
+  const cutoff = new Date(Date.now() - BATCH_WINDOW_HOURS * 3600_000).toISOString();
+  const { data, error } = await supabase
+    .from("new_applications")
+    .update({
+      status: "error",
+      error_message:
+        "모형 서버 응답을 오래 기다렸지만 결과를 받지 못했습니다. 다시 신청해 주세요.",
+      server_queue_position: null,
+      queue_rank: null,
+    })
+    .eq("status", "pending")
+    .lt("created_at", cutoff)
+    .select("lookup_id");
+  if (error) return 0;
+  return data?.length ?? 0;
+}
+
+/**
  * 신청자 화면의 "대기 몇 번째"용 로컬 순번을 계산해 저장한다.
  *
  * 새 쿼리를 쓰지 않는다 — `pollOnce`가 이미 가져온 pending 목록(created_at 오름차순)을
@@ -408,8 +448,15 @@ Deno.serve(async () => {
     return Response.json({ skipped: true, reason: "이전 실행이 아직 진행 중" });
   }
 
+  /*
+    락을 잡은 실행마다(=매 분 한 번) 딱 한 번 돈다 — 5초 루프 안에서 반복할 이유가 없다.
+    응답을 보내기 전에 동기로 끝낸다: UPDATE 한 번이라 응답 지연에 영향이 없고, 이 만료
+    처리를 놓치는 호출이 없어야 한다(놓치면 그 행은 다음 1분까지 계속 pending으로 보인다).
+  */
+  const expired = await expireOrphanedPending(supabase);
+
   // 응답은 즉시 보낸다. 실제 폴링 루프는 waitUntil로 응답 이후에도 계속된다 —
   // 그래야 pg_net의 왕복 타임아웃이 루프 전체 시간을 기다릴 필요가 없다.
   EdgeRuntime.waitUntil(runLoop(supabase, baseUrl, token));
-  return Response.json({ started: true, ticks: LOOP_TICKS, tickMs: TICK_MS });
+  return Response.json({ started: true, ticks: LOOP_TICKS, tickMs: TICK_MS, expired });
 });

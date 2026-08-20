@@ -145,10 +145,6 @@ export default function Result() {
       } else if (outcome.kind === "pending") {
         setPending(true);
         /*
-          `outcome.queuePosition`은 화면 대기 표시에 쓰지 않는다 — 우리 DB를 STALE 창으로
-          제한해 센 값이라 "현재 대기 중인 전체"와 정의가 다르다(담당자 화면 등 다른 용도로만
-          쓰인다).
-
           화면에 보여주는 건 `serverQueuePosition ?? queueRank`다. 둘 다 `model-poll` 배치
           루프가 5초 간격으로 DB에 적어 둔 값을 이 3초 DB 폴링이 그대로 읽은 것이고
           (브라우저는 모델 서버에 직접 묻지 않는다, 설계 §5.2), 모델 서버가 준 실제 순번이

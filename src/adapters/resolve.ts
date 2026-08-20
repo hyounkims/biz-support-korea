@@ -11,11 +11,7 @@
  */
 import type { CaseOutcome, CaseResult, ScoringRequest } from "../domain/types";
 import { staticLookupAdapter } from "./lookup";
-import {
-  getApplicationRow,
-  getQueuePosition,
-  type StaffDecision,
-} from "./applications";
+import { getApplicationRow, type StaffDecision } from "./applications";
 import { supabase } from "./supabaseClient";
 
 /**
@@ -41,14 +37,10 @@ export type ResolveOutcome =
       decision?: StaffDecision;
       inputQuery?: ScoringRequest;
     }
-  /**
-   * queuePosition: 심사 대기 순번(구하지 못하면 null).
-   * createdAt: 접수 시각 — 화면이 "예상 N분"이 아니라 **실제 경과 시간**을 보여주기 위해 필요하다.
-   */
+  /** createdAt: 접수 시각 — 화면이 "예상 N분"이 아니라 **실제 경과 시간**을 보여주기 위해 필요하다. */
   | {
       kind: "pending";
       inputQuery: ScoringRequest;
-      queuePosition: number | null;
       /**
        * 모델 서버가 준 실제 대기 순번(모르면 null). `queuePosition`(우리 DB의 pending
        * 카운트)과는 정의가 다르다 — 이 값이 오면 화면은 이걸 우선한다(설계 §5.2).
@@ -99,7 +91,6 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
     return {
       kind: "pending",
       inputQuery: row.inputQuery,
-      queuePosition: await getQueuePosition(row.createdAt),
       serverQueuePosition: row.serverQueuePosition,
       queueRank: row.queueRank,
       createdAt: row.createdAt,

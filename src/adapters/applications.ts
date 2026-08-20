@@ -106,7 +106,19 @@ function toRow(d: Record<string, unknown>): ApplicationRow {
         industryName: inputQuery?.industryName ?? inputQuery?.industryKey,
         region: inputQuery?.region,
         fundType: inputQuery?.fundType,
-        amountManwon: inputQuery?.amountManwon,
+        /*
+          ⚠ `principalWon`(원, `/apply`의 실제 확정 신청액)을 우선한다 — `amountManwon`
+          (만원, Landing의 "희망금액" 선택 입력)이 아니다. 두 필드는 다른 개념이다:
+          `amountManwon`은 실제 심사 신청(`/apply`) 흐름에서는 아예 수집하지 않는 값이라
+          **거의 모든 신청 건에서 undefined**고, `mapTipaResult`가 undefined를 그냥 0으로
+          채워 화면에 "0원"이 뜨는 원인이었다. `principalWon`은 `/apply`가 필수로 받고
+          0 이하를 애초에 막아 두므로(`applyForm.ts`의 `checkNumber`) 실제 신청건에는
+          항상 값이 있다 — 만원 단위로 맞추려 10,000으로 나눈다.
+        */
+        amountManwon:
+          inputQuery?.principalWon != null
+            ? inputQuery.principalWon / 10_000
+            : inputQuery?.amountManwon,
         industryGroup: inputQuery?.industryGroup,
       },
     });

@@ -471,6 +471,39 @@ check(
   "MODEL_USER_ID를 읽지 않는다 (시작 게이트에 남기면 값이 없을 때 함수 전체가 503)",
 );
 
+/*
+  ⚠ BATCH_WINDOW_HOURS를 넘긴 pending은 pollOnce의 select에 걸리지 않아 영원히 방치된다
+  (2026-08-20에 26~34시간 된 행 8개로 실측 확인). expireOrphanedPending이 그걸 error로
+  확정하지 않으면 조용히 재발한다 — 함수 존재와 Deno.serve에서의 호출을 텍스트로 막는다.
+*/
+check(
+  /async function expireOrphanedPending/.test(pollSrc),
+  "expireOrphanedPending 함수가 있다 (조회 창을 넘긴 pending을 error로 확정)",
+);
+check(
+  /await expireOrphanedPending\(supabase\)/.test(pollSrc),
+  "Deno.serve가 매 호출마다 expireOrphanedPending을 부른다",
+);
+check(
+  /expireOrphanedPending[\s\S]*?\.lt\("created_at", cutoff\)/.test(pollSrc),
+  "만료 판정이 BATCH_WINDOW_HOURS 컷오프를 쓴다",
+);
+
+/*
+  ─────────────── "0원" 표시 버그 재발 방지 ───────────────
+
+  `applications.ts`의 `toRow`는 private 함수라 직접 호출할 수 없다 — 대신 소스를 읽어
+  `principalWon`(/apply의 실제 확정 신청액, 거의 모든 건에 있다)을 `amountManwon`(Landing의
+  선택 입력, 대부분 없다) 자리에 우선 채우는지를 텍스트로 확인한다. 이 줄이 없으면
+  `mapTipaResult`의 `?? 0` 폴백이 그대로 살아나 "신청금액 0원"이 실서버 결과 대부분에 뜬다
+  (2026-08-20 확인 — 원인은 DB 오염이 아니라 이 매핑이었다).
+*/
+const appsSrc = readFileSync("src/adapters/applications.ts", "utf8");
+check(
+  /inputQuery\.principalWon\s*\/\s*10_000/.test(appsSrc),
+  "toRow가 principalWon(원)을 만원 단위로 변환해 amountManwon 폴백에 쓴다",
+);
+
 await server.close();
 console.log(fail ? `\n=== FAIL ${fail}건 ===` : "\n=== 전부 통과 ===");
 process.exit(fail ? 1 : 0);
