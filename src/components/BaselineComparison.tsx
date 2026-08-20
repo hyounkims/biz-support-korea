@@ -77,7 +77,7 @@ export default function BaselineComparison({
   return (
     <>
       {/* 비교 섹션 */}
-      <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+      <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
         <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-800">
             {isStaff
@@ -138,7 +138,7 @@ export default function BaselineComparison({
 
       {/* 개선 추천 — 최대 2건. 신청자에게 하는 조언이라 담당자 화면에서는 숨긴다 */}
       {!isStaff && recommendations.length > 0 && (
-        <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+        <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
           <h2 className="mb-1 text-sm font-semibold text-slate-800">
             보완하면 좋을 점 {recommendations.length}가지
           </h2>
@@ -166,7 +166,7 @@ export default function BaselineComparison({
 
       {/* 자금유형 현황 — 정보 제공만. 자격 요건이 있는 자금이 있어 변경을 권하지 않는다 */}
       {fundMix.length > 0 && (
-        <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+        <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
           <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-sm font-semibold text-slate-800">
               내 업종의 자금유형별 신청 현황

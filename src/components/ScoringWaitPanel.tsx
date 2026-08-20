@@ -65,7 +65,7 @@ export default function ScoringWaitPanel({
 
   return (
     <section className="overflow-hidden rounded-xl bg-slate-900 px-6 py-8 text-center text-slate-300">
-      <span className="inline-flex items-center gap-2 rounded-full bg-indigo-500/20 px-3 py-1 text-xs font-semibold text-indigo-300">
+      <span className="inline-flex items-center gap-2 rounded-full bg-brand-500/20 px-3 py-1 text-xs font-semibold text-brand-300">
         <span className="flex gap-0.5" aria-hidden>
           <Dot delay="0ms" />
           <Dot delay="150ms" />
@@ -157,7 +157,7 @@ export default function ScoringWaitPanel({
       {/* 탭으로 옮기면서 떨어진 통계 발견성을 메운다 */}
       <button
         onClick={onSeeStats}
-        className="mt-7 text-sm font-medium text-indigo-300 underline decoration-indigo-500/40 underline-offset-4 hover:text-indigo-200"
+        className="mt-7 text-sm font-medium text-brand-300 underline decoration-brand-500/40 underline-offset-4 hover:text-brand-200"
       >
         기다리는 동안 통계 비교를 먼저 보기 →
       </button>
@@ -172,7 +172,7 @@ export default function ScoringWaitPanel({
 function Dot({ delay }: { delay: string }) {
   return (
     <span
-      className="h-1 w-1 animate-pulse rounded-full bg-indigo-300"
+      className="h-1 w-1 animate-pulse rounded-full bg-brand-300"
       style={{ animationDelay: delay }}
     />
   );
@@ -189,7 +189,7 @@ function Step({
     state === "done"
       ? "bg-emerald-500 text-white"
       : state === "current"
-        ? "bg-indigo-500/20 text-indigo-300 ring-2 ring-indigo-400"
+        ? "bg-brand-500/20 text-brand-300 ring-2 ring-brand-400"
         : state === "stalled"
           ? "bg-orange-500/20 text-orange-300 ring-2 ring-orange-400"
           : "bg-slate-800 text-slate-500";
@@ -227,7 +227,7 @@ function PreviewCard({
   desc: string;
 }) {
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-800/40 p-4">
+    <div className="rounded-2xl border border-slate-800 bg-slate-800/40 p-4">
       <p className="text-lg" aria-hidden>
         {icon}
       </p>

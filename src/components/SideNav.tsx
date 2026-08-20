@@ -39,7 +39,7 @@ export default function SideNav({ step }: { step: number }) {
     <nav className="shrink-0 border-b border-slate-200 bg-white lg:w-56 lg:border-b-0 lg:border-r">
       <div className="flex flex-col gap-4 p-4 lg:sticky lg:top-10 lg:h-[calc(100vh-2.5rem)] lg:overflow-y-auto lg:p-5">
         <div className="hidden lg:block">
-          <p className="text-sm font-bold leading-snug text-slate-900">
+          <p className="text-sm font-bold leading-snug text-brand-700">
             소상공인
             <br />
             금융지원 체험
@@ -67,7 +67,7 @@ export default function SideNav({ step }: { step: number }) {
                   className={({ isActive }) =>
                     `block rounded-md px-3 py-2 text-sm font-medium transition lg:w-full ${
                       isActive
-                        ? "bg-slate-900 text-white"
+                        ? "bg-brand-700 text-white"
                         : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                     }`
                   }
@@ -107,7 +107,7 @@ function ModeLink({ to, active, label }: { to: string; active: boolean; label: s
     <NavLink
       to={to}
       className={`flex-1 rounded-md px-3 py-1.5 text-center font-medium transition ${
-        active ? "bg-slate-900 text-white" : "text-slate-500 hover:text-slate-700"
+        active ? "bg-brand-700 text-white" : "text-slate-500 hover:text-slate-700"
       }`}
     >
       {label}

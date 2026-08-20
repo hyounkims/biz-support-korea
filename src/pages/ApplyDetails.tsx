@@ -44,6 +44,9 @@ import { SIGUNGU_BY_PROVINCE, combineRegion, hasDistricts } from "../domain/sigu
 import { eunNeun } from "../lib/josa";
 import ConfirmScoringModal from "../components/ConfirmScoringModal";
 import { useProgressStep } from "../components/AppShell";
+import UiInput from "../components/ui/Input";
+import UiSelect from "../components/ui/Select";
+import UiButton from "../components/ui/Button";
 
 const EMPTY_FORM: ApplyForm = {
   creditScore: "",
@@ -201,7 +204,7 @@ export default function ApplyDetails() {
         ← 가상 결과로
       </button>
 
-      <header className="rounded-xl border border-slate-200 bg-white p-5">
+      <header className="rounded-2xl border border-slate-200 bg-white p-5">
         <h1 className="text-lg font-bold text-slate-900">심사에 필요한 정보</h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
           모형은 <strong>8개 요인</strong>을 함께 봅니다. 앞에서 받은 조건으로는 절반만
@@ -280,11 +283,10 @@ export default function ApplyDetails() {
                   </div>
                 ) : (
                   <>
-                    <input
+                    <UiInput
                       value={codeKeyword}
                       onChange={(e) => setCodeKeyword(e.target.value)}
                       placeholder="업종명 또는 코드로 검색 (예: 김밥, 56194)"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
                     />
                     {codeResults.length > 0 && (
                       <ul className="mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200">
@@ -336,7 +338,7 @@ export default function ApplyDetails() {
                   (`src/domain/sigunguRegions.ts` 참조).
                 */}
                 <div className="grid grid-cols-2 gap-2">
-                  <select
+                  <UiSelect
                     value={regionProvince}
                     onChange={(e) => {
                       const province = e.target.value;
@@ -344,7 +346,6 @@ export default function ApplyDetails() {
                       setRegionDistrict("");
                       set("region", hasDistricts(province) ? "" : province);
                     }}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
                   >
                     <option value="">광역 선택</option>
                     {REGIONS.map((r) => (
@@ -352,8 +353,8 @@ export default function ApplyDetails() {
                         {r}
                       </option>
                     ))}
-                  </select>
-                  <select
+                  </UiSelect>
+                  <UiSelect
                     value={regionDistrict}
                     disabled={!regionProvince || !hasDistricts(regionProvince)}
                     onChange={(e) => {
@@ -361,7 +362,6 @@ export default function ApplyDetails() {
                       setRegionDistrict(district);
                       set("region", combineRegion(regionProvince, district));
                     }}
-                    className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none disabled:bg-slate-100 disabled:text-slate-400"
                   >
                     <option value="">
                       {regionProvince
@@ -375,7 +375,7 @@ export default function ApplyDetails() {
                         {d}
                       </option>
                     ))}
-                  </select>
+                  </UiSelect>
                 </div>
                 {errors.region && <ErrorText>{errors.region}</ErrorText>}
               </div>
@@ -384,13 +384,12 @@ export default function ApplyDetails() {
             <div className="grid gap-4 sm:grid-cols-2">
               <div data-field="openedYm">
                 <Label field="openedYm" approx={isApprox("openedYm")} />
-                <input
+                <UiInput
                   value={form.openedYm}
                   onChange={(e) => set("openedYm", e.target.value)}
                   inputMode="numeric"
                   maxLength={6}
                   placeholder="202006"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
                 />
                 <p className="mt-1 text-xs text-slate-400">
                   {isApprox("openedYm")
@@ -401,10 +400,9 @@ export default function ApplyDetails() {
               </div>
               <div data-field="ownershipType">
                 <Label field="ownershipType" />
-                <select
+                <UiSelect
                   value={form.ownershipType}
                   onChange={(e) => set("ownershipType", e.target.value)}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
                 >
                   <option value="">선택해 주세요</option>
                   {ownershipTypes.map((o) => (
@@ -412,7 +410,7 @@ export default function ApplyDetails() {
                       {o.value}
                     </option>
                   ))}
-                </select>
+                </UiSelect>
                 {errors.ownershipType && <ErrorText>{errors.ownershipType}</ErrorText>}
               </div>
             </div>
@@ -472,11 +470,11 @@ export default function ApplyDetails() {
                       )}
                       {isApprox(field) && <span className="ml-1 text-amber-600">계산된 값</span>}
                     </p>
-                    <input
+                    <UiInput
                       value={form[field]}
                       onChange={(e) => set(field, e.target.value)}
                       inputMode="numeric"
-                      className="w-full rounded-lg border border-slate-300 px-3 py-2 text-right text-sm focus:border-slate-500 focus:outline-none"
+                      numeric
                     />
                     {errors[field] && <ErrorText>{errors[field]}</ErrorText>}
                   </div>
@@ -502,16 +500,16 @@ export default function ApplyDetails() {
             미리 받아 둡니다. 비워 두셔도 심사는 진행됩니다.
           </p>
           <div data-field="priorFundHistory">
-            <select
+            <UiSelect
               value={form.priorFundHistory}
               onChange={(e) => set("priorFundHistory", e.target.value)}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-slate-500 focus:outline-none sm:w-1/2"
+              className="sm:w-1/2"
             >
               <option value="">선택 안 함</option>
               <option value="none">받은 적 없음</option>
               <option value="onTime">성실히 상환함</option>
               <option value="delinquent">연체한 적 있음</option>
-            </select>
+            </UiSelect>
             <p className="mt-1 text-xs text-slate-400">
               성실상환 이력은 <strong>위험을 낮추는</strong> 요인으로 반영됩니다.
             </p>
@@ -531,13 +529,9 @@ export default function ApplyDetails() {
         </p>
       )}
 
-      <button
-        onClick={handleReview}
-        disabled={!ranges}
-        className="mt-6 w-full rounded-lg bg-slate-900 px-4 py-3 font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50"
-      >
+      <UiButton onClick={handleReview} disabled={!ranges} fullWidth size="lg" className="mt-6">
         입력 확인하고 심사 받기
-      </button>
+      </UiButton>
       <p className="mt-2 text-center text-xs text-slate-400">
         접수한 조건은 서버에 저장됩니다. 이름·연락처 등 개인정보는 받지 않습니다.
       </p>
@@ -555,7 +549,7 @@ export default function ApplyDetails() {
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5">
+    <section className="rounded-2xl border border-slate-200 bg-white p-5">
       <h2 className="mb-4 text-sm font-semibold text-slate-800">{title}</h2>
       {children}
     </section>
@@ -598,11 +592,12 @@ function NumField({
     <div data-field={field}>
       <Label field={field} approx={approx} />
       <div className="flex items-center gap-2">
-        <input
+        <UiInput
           value={value}
           onChange={(e) => onChange(field, e.target.value)}
           inputMode="numeric"
-          className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-right text-sm focus:border-slate-500 focus:outline-none"
+          numeric
+          className="min-w-0 flex-1"
         />
         <span className="shrink-0 text-sm text-slate-500">{unit}</span>
       </div>

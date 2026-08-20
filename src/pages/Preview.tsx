@@ -23,6 +23,7 @@ import {
 import type { ScoringExtras } from "../domain/query";
 import BaselineComparison from "../components/BaselineComparison";
 import { useProgressStep } from "../components/AppShell";
+import UiButton from "../components/ui/Button";
 
 export default function Preview() {
   useProgressStep(2); // 우측 패널: 유사 집단 비교 단계 (아직 심사 전)
@@ -89,7 +90,7 @@ export default function Preview() {
         ← 조건 수정
       </button>
 
-      <header className="rounded-xl border border-indigo-200 bg-indigo-50 p-5">
+      <header className="rounded-2xl border border-indigo-200 bg-indigo-50 p-5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-full bg-indigo-100 px-3 py-1 text-sm font-bold text-indigo-700">
             가상 결과
@@ -105,7 +106,7 @@ export default function Preview() {
       <BaselineComparison match={match} />
 
       {/* 다음 단계 */}
-      <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5">
+      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="text-sm font-semibold text-slate-800">다음 단계</h2>
         <p className="mt-1 text-xs leading-relaxed text-slate-500">
           {HUMAN_REVIEW_NOTICE}
@@ -117,13 +118,14 @@ export default function Preview() {
           >
             조건 바꿔서 다시 보기
           </button>
-          <button
+          <UiButton
             onClick={goToApply}
             disabled={gate ? !gate.open : false}
-            className="rounded-lg bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+            size="lg"
+            className="disabled:cursor-not-allowed"
           >
             실제 심사 받기
-          </button>
+          </UiButton>
         </div>
         {gate && !gate.open ? (
           <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs leading-relaxed text-amber-800">

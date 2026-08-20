@@ -23,7 +23,7 @@ export default function ModelPredictionShell({
   onSeeStats: () => void;
 }) {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-6">
+    <section className="rounded-2xl border border-slate-200 bg-white p-6">
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded-full bg-indigo-100 px-3 py-1 text-sm font-bold text-indigo-700">
           모형 계산 대기

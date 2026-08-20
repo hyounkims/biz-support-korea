@@ -209,7 +209,7 @@ export default function StaffHome() {
       </section>
 
       {/* 검토 리스트 */}
-      <section className="mt-4 overflow-hidden rounded-xl border border-slate-200 bg-white">
+      <section className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
         <div className="border-b border-slate-100 px-5 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-slate-800">
@@ -374,7 +374,7 @@ export default function StaffHome() {
         **판정 분포로 표시하지 않는다.** 42,655건은 전부 승인·실행된 이력이라 판정이 나뉜 적이
         없다. 말할 수 있는 것은 실행 후 실제로 어떻게 됐는가뿐이다 (설계 §9.3 ⑨).
       */}
-      <section className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-5">
+      <section className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-5">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-800">
             비교 기준 — 과거 실행 사례
@@ -518,7 +518,7 @@ function Metric({
             ? "text-orange-700"
             : "text-slate-900";
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4">
+    <div className="rounded-2xl border border-slate-200 bg-white p-4">
       <p className="text-xs text-slate-400">{label}</p>
       <p className={`mt-1 text-2xl font-bold tabular-nums ${color}`}>
         {value.toLocaleString()}

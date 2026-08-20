@@ -279,7 +279,7 @@ export default function Result() {
         제출한 정보까지 가리지 않는다(설계 §9.3 ⑦).
       */}
       {result && (
-        <dl className="mb-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
+        <dl className="mb-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
           <Field label="신청자" value={surnameOnly(result.maskedName)} />
           <Field label="업종" value={result.industryName} />
           <Field label="소재지" value={result.region} />
@@ -296,7 +296,7 @@ export default function Result() {
           ③ 모형 성능   : 정적 JSON. 담당자 화면과 같은 컴포넌트를 써 수치가 갈라지지 않는다
         탭으로 나누면 ②의 발견성이 떨어지므로 대기 패널에서 ②로 보내는 링크를 둔다.
       */}
-      <div role="tablist" className="mb-4 flex gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+      <div role="tablist" className="mb-4 flex gap-1 rounded-2xl border border-slate-200 bg-slate-50 p-1">
         {tabs.map((t) => (
           <button
             key={t.key}
@@ -331,7 +331,7 @@ export default function Result() {
               사실과 다르다. 트랙 라벨은 시제를 밝혀("지금 기준: 정밀심사 구간") 붙이고,
               실행 후 실제 결말을 함께 보여준다(설계 §9.3 ⑨).
             */
-            <section className="rounded-xl border border-slate-200 bg-slate-50 p-5">
+            <section className="rounded-2xl border border-slate-200 bg-slate-50 p-5">
               <div className="flex flex-wrap items-center gap-2">
                 <TrackBadge verdict={result.verdict} mode="past" showHint />
                 {outcome && (
@@ -358,7 +358,7 @@ export default function Result() {
             </section>
           ) : (
             <section
-              className={`rounded-xl border p-5 ${decision ? DECISION_STYLE[decision].banner : v.banner}`}
+              className={`rounded-2xl border p-5 ${decision ? DECISION_STYLE[decision].banner : v.banner}`}
             >
               {/*
                 담당자 결정이 있으면 **그것이 머리에 온다.** 트랙은 "얼마나 자세히 볼지"였고
@@ -431,7 +431,7 @@ export default function Result() {
           */}
           {result.grade && result.thresholdPct != null && (
             <>
-              <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+              <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
                 <h2 className="mb-3 text-sm font-semibold text-slate-800">위험등급</h2>
                 <RiskSpectrum
                   grade={result.grade}
@@ -474,7 +474,7 @@ export default function Result() {
             />
           )}
 
-          <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+          <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
             <h2 className="mb-3 text-sm font-semibold text-slate-800">주요 위험 요인</h2>
             {/*
               입력하지 않아 모집단 기본값이 쓰인 요인을 밝힌다. 이 안내가 없으면 8개를
@@ -551,7 +551,7 @@ export default function Result() {
           {match ? (
             <BaselineComparison match={match} />
           ) : (
-            <p className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
+            <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
               비교할 입력 조건을 찾지 못했습니다. 조건 입력부터 다시 진행해 주세요.
             </p>
           )}
@@ -710,13 +710,13 @@ function ScoringStatusBanner({
 }) {
   if (error) {
     return (
-      <div className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-4 text-sm text-rose-700">
+      <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-4 text-sm text-rose-700">
         심사 중 오류가 발생했습니다: {error}
       </div>
     );
   }
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-600">
+    <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-600">
       {notFound
         ? "심사 결과를 찾을 수 없습니다. 통계 비교 탭은 그대로 확인하실 수 있습니다."
         : "심사 결과 없이 통계 비교만 표시합니다."}
@@ -745,7 +745,7 @@ function Stat({
   const color =
     tone === "bad" ? "text-rose-600" : tone === "good" ? "text-emerald-600" : "text-slate-900";
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4">
+    <div className="rounded-2xl border border-slate-200 bg-white p-4">
       <p className="text-xs text-slate-400">{label}</p>
       <p className={`mt-1 text-2xl font-bold tabular-nums ${color}`}>{value}</p>
     </div>
@@ -762,7 +762,7 @@ function ActionCard({
   children: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-4">
+    <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-4">
       <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
       <p className="text-xs text-slate-500">{desc}</p>
       <div className="mt-auto pt-1">{children}</div>
@@ -802,7 +802,7 @@ function IndustryComparisonSection({
   if (!activeStat) return null;
 
   return (
-    <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+    <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-sm font-semibold text-slate-800">
           위험도 분포에서 내 위치

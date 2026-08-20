@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef } from "react";
 import { MINUTES_PER_CASE, type IntakeGate } from "../adapters/applications";
+import UiButton from "./ui/Button";
 
 export default function ConfirmScoringModal({
   open,
@@ -48,7 +49,7 @@ export default function ConfirmScoringModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="confirm-scoring-title"
-        className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl"
+        className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="confirm-scoring-title" className="text-base font-bold text-slate-900">
@@ -100,23 +101,12 @@ export default function ConfirmScoringModal({
         )}
 
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={submitting}
-            className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
-          >
+          <UiButton type="button" variant="secondary" onClick={onCancel} disabled={submitting}>
             취소
-          </button>
-          <button
-            ref={confirmRef}
-            type="button"
-            onClick={onConfirm}
-            disabled={submitting}
-            className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50"
-          >
+          </UiButton>
+          <UiButton ref={confirmRef} type="button" onClick={onConfirm} disabled={submitting}>
             {submitting ? "접수 중…" : "확인하고 심사 시작"}
-          </button>
+          </UiButton>
         </div>
       </div>
     </div>

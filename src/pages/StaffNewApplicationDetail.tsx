@@ -212,7 +212,7 @@ export default function StaffNewApplicationDetail() {
         모델 결과가 없어도 담당자가 건을 식별하고 판단을 시작할 수 있어야 한다.
       */}
       {input && (
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <h2 className="mb-3 text-sm font-semibold text-slate-800">
             신청자 입력 조건{" "}
             <span className="font-normal text-slate-400">(체험 화면에서 제출된 값)</span>
@@ -261,7 +261,7 @@ export default function StaffNewApplicationDetail() {
       ) : (
       <>
       {/* 신청정보 요약 (모델 결과 기준) */}
-      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
+      <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
         <Field label="신청자" value={surnameOnly(c.maskedName)} />
         <Field label="업종" value={c.industryName} />
         <Field label="소재지" value={c.region} />
@@ -272,7 +272,7 @@ export default function StaffNewApplicationDetail() {
 
       {/* 2열: PD 카드 | 사유 카드 */}
       <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <h2 className="mb-2 text-sm font-semibold text-slate-800">
             예측 위험도 · 등급
           </h2>
@@ -324,7 +324,7 @@ export default function StaffNewApplicationDetail() {
           </p>
         </section>
 
-        <section className="rounded-xl border border-slate-200 bg-white p-5">
+        <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <h2 className="mb-3 text-sm font-semibold text-slate-800">
             변수 기여도 (양방향)
             {c.contributions && (
@@ -361,7 +361,7 @@ export default function StaffNewApplicationDetail() {
         모델 원문("이번 심사에서는 지원이 어렵습니다")을 미리 채우면 담당자가 서류를 보기도
         전에 결론을 밀어 준다. 원문은 참고로 아래에 접어 둔다(설계 §9.3 ⑫).
       */}
-      <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+      <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="mb-2 text-sm font-semibold text-slate-800">
           신청자 안내문{" "}
           <span className="font-normal text-slate-400">(트랙 기준 자동 작성 · 수정 가능)</span>
@@ -417,7 +417,7 @@ export default function StaffNewApplicationDetail() {
       )}
 
       {/* 담당자 결정 */}
-      <section className="mt-4 rounded-xl border border-slate-200 bg-white p-5">
+      <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="text-sm font-semibold text-slate-800">담당자 결정</h2>
         {row.decision ? (
           <p className="mt-2 text-sm text-slate-700">
@@ -491,7 +491,7 @@ function ScoringStatusCard({ row }: { row: ApplicationRow }) {
 
   if (row.status === "error") {
     return (
-      <section className="mt-4 rounded-xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
+      <section className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
         <h2 className="font-semibold">심사 중 오류가 발생했습니다</h2>
         <p className="mt-1 leading-relaxed">
           {row.errorMessage ?? "사유가 기록되지 않았습니다."}
@@ -509,7 +509,7 @@ function ScoringStatusCard({ row }: { row: ApplicationRow }) {
   const stalled = elapsedMin >= SLOW_WAIT_MINUTES;
 
   return (
-    <section className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-5">
+    <section className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-5">
       <div className="flex flex-wrap items-center gap-2">
         <div className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
         <span className="text-sm font-semibold text-slate-700">모델 계산 대기 중</span>

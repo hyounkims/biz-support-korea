@@ -1,5 +1,50 @@
 @import 'tailwindcss';
 
+/*
+ * 브랜드 색상 토큰 — semas.or.kr(소상공인시장진흥공단) 참고 색상을 톤만 가져와 만든 램프다
+ * (똑같이 복제하지 않음). Tailwind 명명 규칙과 같은 50~900 단계로 둬서 기존
+ * `bg-slate-900 hover:bg-slate-700` 같은 클래스를 `bg-brand-900 hover:bg-brand-700`처럼
+ * 숫자는 그대로 두고 계열 이름만 바꾸는 기계적 치환이 가능하게 했다.
+ *
+ * ⚠ 트랙/등급 의미를 가진 색상(emerald=자동승인·amber=담당자검토·rose=자동거절,
+ * GRADE_COLOR의 A~E)은 여기 포함하지 않는다 — `src/domain/constants.ts` 참조. 그 색들은
+ * Tailwind 기본 팔레트를 그대로 쓴다.
+ */
+@theme {
+  --color-brand-50: #f4f5fa;
+  --color-brand-100: #d5d6eb;
+  --color-brand-200: #b5b7dc;
+  --color-brand-300: #9698ce;
+  --color-brand-400: #7678bf;
+  --color-brand-500: #5659b0;
+  --color-brand-600: #373aa1;
+  --color-brand-700: #2c309c;
+  --color-brand-800: #252985;
+  --color-brand-900: #181a56;
+
+  --color-accent-50: #fef8f2;
+  --color-accent-100: #fce0c4;
+  --color-accent-200: #fac896;
+  --color-accent-300: #f9b069;
+  --color-accent-400: #f7983b;
+  --color-accent-500: #f5800d;
+  --color-accent-600: #f47900;
+  --color-accent-700: #cf6700;
+  --color-accent-800: #ab5500;
+  --color-accent-900: #864300;
+
+  --color-support-50: #f2fbfa;
+  --color-support-100: #b9e9e4;
+  --color-support-200: #80d7ce;
+  --color-support-300: #47c5b7;
+  --color-support-400: #0eb3a1;
+  --color-support-500: #01af9c;
+  --color-support-600: #019585;
+  --color-support-700: #018375;
+  --color-support-800: #017265;
+  --color-support-900: #016056;
+}
+
 :root {
   color-scheme: light;
 }

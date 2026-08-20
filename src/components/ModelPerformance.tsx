@@ -357,7 +357,7 @@ function Kpi({
   const color =
     tone === "good" ? "text-emerald-600" : tone === "bad" ? "text-rose-600" : "text-slate-900";
   return (
-    <div className="rounded-xl border border-slate-200 bg-white p-4">
+    <div className="rounded-2xl border border-slate-200 bg-white p-4">
       <p className="text-xs text-slate-400">{label}</p>
       <p className={`mt-1 text-2xl font-bold tabular-nums ${color}`}>{value}</p>
       {sub && <p className="text-xs text-slate-400">{sub}</p>}
@@ -367,7 +367,7 @@ function Kpi({
 
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <section className="rounded-xl border border-slate-200 bg-white p-5">
+    <section className="rounded-2xl border border-slate-200 bg-white p-5">
       <h2 className="mb-3 text-sm font-semibold text-slate-800">{title}</h2>
       {children}
     </section>

@@ -33,6 +33,7 @@ import {
 import { OUTCOME_STYLE, REVIEW_TRACK_STYLE } from "../domain/constants";
 import type { RiskBandShare } from "../domain/stats";
 import { staticStatsAdapter } from "../adapters/stats";
+import UiButton from "../components/ui/Button";
 // TrackBadge를 쓰지 않는다 — 카드가 트랙별로 묶여 있어 그룹 머리가 트랙을 말한다.
 // 카드마다 배지를 또 붙이면 같은 말이 두 번 나온다.
 import {
@@ -308,7 +309,7 @@ export default function Landing() {
                     {group.map((c) => (
                       <div
                         key={c.result.lookupId}
-                        className="flex flex-col items-start gap-3 rounded-xl border border-slate-200 bg-white p-5 text-left transition hover:border-slate-300 hover:shadow-md focus-within:border-slate-400"
+                        className="flex flex-col items-start gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-slate-300 hover:shadow-md focus-within:border-slate-400"
                       >
                         {/* 그룹 머리가 트랙을 말하므로 카드에는 실제 결말과 위험도 수치만 */}
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -352,7 +353,7 @@ export default function Landing() {
       </section>
 
       {/* 경로 B: 조건 입력 폼 */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6">
+      <section className="rounded-2xl border border-slate-200 bg-white p-6">
         <h2 className="mb-1 text-lg font-semibold text-slate-800">내 조건으로 체험하기</h2>
         <p className="mb-5 text-sm text-slate-500">
           조건을 입력하면 <strong>같은 업종·자금유형으로 대출받은 분들의 평균과 비교</strong>한
@@ -454,13 +455,9 @@ export default function Landing() {
           {error && <p className="text-sm text-rose-600">{error}</p>}
 
           <div>
-            <button
-              type="submit"
-              disabled={submitting || !ready}
-              className="w-full rounded-lg bg-slate-900 px-4 py-3 font-semibold text-white transition hover:bg-slate-700 disabled:opacity-50"
-            >
+            <UiButton type="submit" disabled={submitting || !ready} fullWidth size="lg">
               {submitting ? "조회 중…" : "내 조건으로 가상 결과 보기"}
-            </button>
+            </UiButton>
             {/*
               이 버튼은 저장·심사를 하지 않으므로 무보존이 사실이다. 저장 고지는 실제 심사를
               시작하는 지점(/preview의 확인 팝업)에서 한다 — 설계 §1.1-1.
