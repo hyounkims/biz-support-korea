@@ -21,6 +21,15 @@
  * `model_poll_lock` 테이블로 이전 실행이 아직 도는 동안 다음 분의 cron이 겹쳐 들어오는 것을
  * 막는다 — 단일 행을 조건부 UPDATE(compare-and-swap)해 락으로 쓴다.
  *
+ * ## 대기 순번(`queue_rank`)도 여기서 계산한다 (2026-08-20)
+ *
+ * 신청자 화면은 "대기 몇 번째"를 모델 서버가 준 `server_queue_position`으로만 보여줬는데,
+ * 실제 모델 서버는 이 값을 거의/전혀 내려주지 않아 화면엔 숫자가 뜬 적이 없었다. 이 함수가
+ * 어차피 매 tick마다 pending 목록을 순서대로(created_at 오름차순) 가져오므로, 그 순서
+ * 그대로 순번을 매겨 `new_applications.queue_rank`에 적어 둔다(`updateQueueRanks`) —
+ * 새 쿼리·새 폴링 경로를 만들지 않는다. 화면은 `server_queue_position ?? queue_rank`로
+ * 서버 값을 여전히 우선하되, 없을 때(현재 상황) 이 값으로 대체한다.
+ *
  * ## ⚠ `/result`(단수)가 아니라 `/results`(복수)를 쓴다
  *
  * 서버는 둘 다 제공하지만 **`not_found`를 돌려주는 것은 `/results`뿐이다.** OpenAPI에서
@@ -76,6 +85,14 @@ const MIN_TASK_IDS = 1;
 const TICK_MS = 5_000;
 const LOOP_TICKS = 11; // 11 × 5초 = 55초, 다음 분 트리거 전에 여유 있게 끝난다
 const LOCK_HOLD_MS = 58_000;
+
+/**
+ * `src/adapters/applications.ts`의 `STALE_PENDING_MINUTES`와 **같은 값을 유지해야 한다.**
+ * Deno 런타임이 분리돼 있어 import할 수 없어 값을 복제했다 — 한쪽을 고치면 반드시
+ * 다른 쪽도 고칠 것. 이 창을 넘긴 pending은 대기 순번(`queue_rank`) 계산에서 뺀다
+ * (정체 건이 뒷사람 순번을 부풀리지 않게, `getIntakeGate`와 같은 원칙).
+ */
+const STALE_PENDING_MINUTES = 30;
 
 /**
  * `not_found`를 "만료"로 확정하기까지 기다리는 시간.
@@ -206,6 +223,7 @@ async function applyOne(
         error_message:
           "모형 서버에서 작업을 찾을 수 없습니다(만료되었거나 접수되지 않았습니다). 다시 신청해 주세요.",
         server_queue_position: null,
+        queue_rank: null,
       })
       .eq("lookup_id", lookupId);
     return { lookupId, status, queuePosition: null, written: "error" };
@@ -224,6 +242,7 @@ async function applyOne(
         status: "done",
         result: { schema: SCHEMA_TAG, raw: item.result },
         server_queue_position: null,
+        queue_rank: null,
       })
       .eq("lookup_id", lookupId);
     return { lookupId, status, queuePosition: null, written: "done" };
@@ -237,6 +256,7 @@ async function applyOne(
         status: "error",
         error_message: `모형 추론 실패 (${e.code ?? "UNKNOWN"}): ${e.message ?? "사유 없음"}`,
         server_queue_position: null,
+        queue_rank: null,
       })
       .eq("lookup_id", lookupId);
     return { lookupId, status, queuePosition: null, written: "error" };
@@ -286,6 +306,33 @@ async function releaseLock(supabase: ReturnType<typeof createClient>): Promise<v
     .eq("id", 1);
 }
 
+/**
+ * 신청자 화면의 "대기 몇 번째"용 로컬 순번을 계산해 저장한다.
+ *
+ * 새 쿼리를 쓰지 않는다 — `pollOnce`가 이미 가져온 pending 목록(created_at 오름차순)을
+ * 그대로 받는다. `STALE_PENDING_MINUTES`를 넘긴 건은 순번에서 뺀다(정체 건이 뒷사람
+ * 순번을 부풀리지 않게) — 대신 `queue_rank: null`을 명시적으로 써서 화면이 오래된 숫자를
+ * 들고 있지 않게 한다.
+ *
+ * `lookup_id`가 PK이므로(`0002_l2_new_applications.sql`) `{lookup_id, queue_rank}`만 담은
+ * upsert는 다른 컬럼(status·result 등)을 건드리지 않는다.
+ */
+async function updateQueueRanks(
+  supabase: ReturnType<typeof createClient>,
+  targets: PollTarget[],
+): Promise<void> {
+  if (targets.length === 0) return;
+  const staleCutoffMs = Date.now() - STALE_PENDING_MINUTES * 60_000;
+  let rank = 0;
+  const rows = targets.map((t) => {
+    const ageMs = t.createdAt ? Date.parse(t.createdAt) : NaN;
+    const fresh = Number.isFinite(ageMs) && ageMs >= staleCutoffMs;
+    if (fresh) rank += 1;
+    return { lookup_id: t.lookupId, queue_rank: fresh ? rank : null };
+  });
+  await supabase.from("new_applications").upsert(rows, { onConflict: "lookup_id" });
+}
+
 /** 매 tick마다 새로 조회한다 — 그사이 새로 접수된 건도 다음 tick부터 폴링 대상에 들어온다 */
 async function pollOnce(
   supabase: ReturnType<typeof createClient>,
@@ -308,6 +355,7 @@ async function pollOnce(
     lookupId: r.lookup_id as string,
     createdAt: r.created_at as string,
   }));
+  await updateQueueRanks(supabase, targets);
   const results = await pollMany(supabase, baseUrl, token, targets);
   return {
     checked: targets.length,

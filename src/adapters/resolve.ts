@@ -54,8 +54,16 @@ export type ResolveOutcome =
        * 카운트)과는 정의가 다르다 — 이 값이 오면 화면은 이걸 우선한다(설계 §5.2).
        * `model-poll` 배치 루프가 5초 간격으로 적어 두며, 브라우저는 이 3초 DB 폴링으로만
        * 읽는다(모델 서버에 직접 묻지 않는다).
+       *
+       * ⚠ 2026-08-20 현재 실제 모델 서버는 이 값을 거의/전혀 내려주지 않는다 — 화면은
+       * 아래 `queueRank`를 폴백으로 쓴다.
        */
       serverQueuePosition: number | null;
+      /**
+       * 로컬(우리 DB) 대기 순번 — `model-poll`이 같은 5초 루프 안에서 pending 목록 순서로
+       * 계산해 둔 값이다(정체 건은 null). `serverQueuePosition`이 없을 때 화면이 이걸 쓴다.
+       */
+      queueRank: number | null;
       createdAt: string;
     }
   | { kind: "error"; message: string; inputQuery?: ScoringRequest }
@@ -93,6 +101,7 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
       inputQuery: row.inputQuery,
       queuePosition: await getQueuePosition(row.createdAt),
       serverQueuePosition: row.serverQueuePosition,
+      queueRank: row.queueRank,
       createdAt: row.createdAt,
     };
   }

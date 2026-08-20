@@ -82,10 +82,14 @@ export default function Result() {
   const [tab, setTab] = useState<TabKey>("model");
   /**
    * 서버가 알려준 실제 대기 순번(`model-poll`이 5초 간격으로 DB에 적어 둔 값).
-   * 없으면(null) 큐 단계를 표시하지 않고 **바로 "모델 분석 중"으로 진행한다** — 로컬에서
-   * 지어낸 카운트다운으로 진행을 흉내 내지 않는다(예전에는 여기서 mock 값을 썼다).
+   * 없으면(null) `queueRank`(로컬 계산 순번)로 대체한다 — 실제 모델 서버는 이 값을
+   * 거의/전혀 내려주지 않는다(2026-08-20 확인). 둘 다 없으면 큐 단계를 표시하지 않고
+   * **바로 "모델 분석 중"으로 진행한다** — 로컬에서 지어낸 카운트다운으로 진행을 흉내
+   * 내지 않는다(예전에는 여기서 mock 값을 썼다).
    */
   const [serverQueuePos, setServerQueuePos] = useState<number | null>(null);
+  /** `model-poll`이 같은 5초 루프에서 계산해 둔 로컬 대기 순번 — `serverQueuePos`의 폴백 */
+  const [queueRank, setQueueRank] = useState<number | null>(null);
   // 어떤 요인이 기본값으로 계산됐는지 판단하는 폴백 근거(설계 §9.3 ⑭).
   // 모델 서버가 `appliedDefaults`를 실어 주면 그쪽이 정본이 된다.
   const [inputQuery, setInputQuery] = useState<ScoringRequest | null>(null);
@@ -145,12 +149,15 @@ export default function Result() {
           제한해 센 값이라 "현재 대기 중인 전체"와 정의가 다르다(담당자 화면 등 다른 용도로만
           쓰인다).
 
-          화면에 보여주는 건 `outcome.serverQueuePosition`뿐이다 — 모델 서버가 준 **실제**
-          순번이고, `model-poll` 배치 루프가 5초 간격으로 DB에 적어 둔 값을 이 3초 DB 폴링이
-          그대로 읽은 것뿐이다(브라우저는 모델 서버에 직접 묻지 않는다, 설계 §5.2).
-          없으면(null) 큐 단계를 건너뛰고 바로 "모델 분석 중"으로 보여준다.
+          화면에 보여주는 건 `serverQueuePosition ?? queueRank`다. 둘 다 `model-poll` 배치
+          루프가 5초 간격으로 DB에 적어 둔 값을 이 3초 DB 폴링이 그대로 읽은 것이고
+          (브라우저는 모델 서버에 직접 묻지 않는다, 설계 §5.2), 모델 서버가 준 실제 순번이
+          최우선이지만 실제로는 거의/전혀 내려오지 않아(2026-08-20 확인) 우리 쪽에서 계산한
+          `queueRank`가 사실상의 기본값이다. 둘 다 없으면(null) 큐 단계를 건너뛰고 바로
+          "모델 분석 중"으로 보여준다.
         */
         setServerQueuePos(outcome.serverQueuePosition);
+        setQueueRank(outcome.queueRank);
         setPendingSince(outcome.createdAt);
         setInputQuery(outcome.inputQuery ?? null);
         if (!navState.match) void restoreMatch(outcome.inputQuery);
@@ -232,8 +239,11 @@ export default function Result() {
     pendingSince != null
       ? Math.floor((Date.now() - new Date(pendingSince).getTime()) / 60_000)
       : null;
-  /** 화면에 보여줄 대기 순번 — 서버가 준 실제 값뿐이다. 없으면 큐 단계를 표시하지 않는다 */
-  const displayQueue = serverQueuePos;
+  /**
+   * 화면에 보여줄 대기 순번 — 서버가 준 실제 값이 최우선이고, 없으면 우리 쪽 계산값
+   * (`queueRank`)으로 대체한다. 둘 다 없으면 큐 단계를 표시하지 않는다.
+   */
+  const displayQueue = serverQueuePos ?? queueRank;
   const tabs = tabsFor(isPastCase);
   // 과거 건으로 진입했는데 통계 탭이 골라져 있으면(직전 화면의 상태) 첫 탭으로 되돌린다
   const activeTab = tabs.some((t) => t.key === tab) ? tab : "model";

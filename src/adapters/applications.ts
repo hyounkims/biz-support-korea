@@ -58,6 +58,12 @@ export interface ApplicationRow {
    * 적어 둔 값을 읽기만 한다. 브라우저는 모델 서버에 직접 묻지 않는다.
    */
   serverQueuePosition: number | null;
+  /**
+   * 로컬(우리 DB) 대기 순번(모르면 null, 정체 건은 null) — `serverQueuePosition`이 없을 때
+   * (2026-08-20 현재 거의 항상 이 경우다) 화면이 대신 쓰는 값이다. `model-poll`이 같은
+   * 5초 루프 안에서 pending 목록 순서로 계산해 적어 둔다(설계 §5.2).
+   */
+  queueRank: number | null;
 }
 
 /**
@@ -125,6 +131,7 @@ function toRow(d: Record<string, unknown>): ApplicationRow {
     createdAt: d.created_at as string,
     decision: (d.decision as StaffDecision | null) ?? null,
     serverQueuePosition: (d.server_queue_position as number | null) ?? null,
+    queueRank: (d.queue_rank as number | null) ?? null,
   };
 }
 
