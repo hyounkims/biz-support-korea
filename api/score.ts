@@ -100,9 +100,10 @@ export default async function handler(req: any, res: any) {
   }
 
   /*
-    제출 전 자체 검증 — 필수 10개가 없으면 서버를 두드리지 않는다.
+    제출 전 자체 검증 — 필수 8개가 없으면 서버를 두드리지 않는다.
     `/apply` 이전에 접수된 건들(추가 정보 없음)이 여기 걸린다. 서버에 보내면 확실히 422이고,
     그때는 사용자에게 "스키마 오류"로 보인다. 우리가 먼저 판단해 정확한 안내를 남긴다.
+    (신용점수 2종은 2026-08-19부터 필수에서 빠졌다 — `domain/modelRequest.ts` 참조.)
   */
   const built = buildModelInput(lookupId, scoringReq);
   if (built.missing) {

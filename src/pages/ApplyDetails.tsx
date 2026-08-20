@@ -242,7 +242,8 @@ export default function ApplyDetails() {
           </div>
           <p className="mt-3 text-xs leading-relaxed text-slate-500">
             두 점수는 나이스평가정보·한국기업데이터 등 신용조회 서비스나 거래 은행에서 무료로
-            확인하실 수 있습니다.
+            확인하실 수 있습니다. <strong>모르시면 비워 두셔도 됩니다</strong> — 그 경우
+            신용정보 없음(씬파일러)으로 처리되어 다른 정보로 심사가 진행됩니다.
           </p>
         </Card>
 
@@ -562,9 +563,15 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 }
 
 function Label({ field, approx = false }: { field: ApplyField; approx?: boolean }) {
+  const optional = OPTIONAL_FIELDS.includes(field);
   return (
     <label className="mb-1 block text-sm font-medium text-slate-700">
-      {APPLY_LABEL[field]} <span className="text-rose-500">*</span>
+      {APPLY_LABEL[field]}{" "}
+      {optional ? (
+        <span className="text-xs font-normal text-slate-400">선택</span>
+      ) : (
+        <span className="text-rose-500">*</span>
+      )}
       {approx && <span className="ml-1 text-xs font-normal text-amber-600">계산된 값</span>}
     </label>
   );

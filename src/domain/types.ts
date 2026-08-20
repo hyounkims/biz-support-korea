@@ -434,7 +434,8 @@ export interface ScoringRequest {
    * `/apply`에서 전부 받는다. 정의와 근거는 `domain/applyForm.ts` 참조.
    * `ScoringExtras`와 같은 필드를 갖는다 — 그쪽이 폼 → 요청 변환의 출발점이다.
    */
-  sohoScore?: number;
+  /** SOHO신용평점. `creditScore`와 같은 이유로 "모름"이면 **null**(2026-08-19) */
+  sohoScore?: number | null;
   /** 표준산업분류코드 5자리. `industryKey`(rollup 가능)와 달리 **항상 실제 코드**다 */
   industryCode?: string;
   principalWon?: number;

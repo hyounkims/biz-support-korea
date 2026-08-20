@@ -31,7 +31,8 @@ export interface ScoringExtras {
    * 조건 입력만으로는 모형 8요인 중 4개만 채워진다. 실제 심사를 받는 시점에 나머지를
    * 전부 받는다(`domain/applyForm.ts`). 통계 비교에는 쓰이지 않으므로 여기 둔다.
    */
-  sohoScore?: number;
+  /** SOHO신용평점. `creditScore`와 같은 이유로 "모름"이면 **null**(2026-08-19) */
+  sohoScore?: number | null;
   /** 표준산업분류코드 5자리. rollup 업종은 사용자가 검색해 고른 값이다 */
   industryCode?: string;
   /** 총납입대상원금(원). 원천 컬럼이 원 단위라 그 단위로 받는다 */

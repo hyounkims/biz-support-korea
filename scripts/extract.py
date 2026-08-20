@@ -374,19 +374,25 @@ ownership_types = [
     for v, c in df["사업장소유구분"].value_counts().items()
 ]
 
-def field_range(series, *, allow_zero):
+def field_range(series, *, allow_zero, min_floor=None):
     """
     필수 숫자 항목의 유효 범위.
 
     `p1`을 하한 후보로 함께 내보내는 이유: SOHO신용평점에 0값이 17건 섞여 있어(실제 척도는
     300~900) min을 그대로 하한으로 쓰면 명백한 오입력을 통과시킨다.
     `allowZero`는 **그 도메인에서 0이 정상값인지**를 데이터가 아니라 의미로 정한다 —
-    상시근로자수 0명은 전체의 43%인 정상값이고, 신용평점 0은 오류다.
+    상시근로자수 0명은 전체의 43%인 정상값이고, 신용평점은 (2026-08-19 정정) 0점도
+    정상값이다 — 척도가 0부터 시작하는 신용평점 체계이므로, 관측 데이터의 최솟값이
+    0보다 크다고 해서(=이 표본에 낮은 점수 사례가 없었을 뿐) 하한을 그 값으로 올리면 안 된다.
+    `min_floor`로 하한을 데이터와 무관하게 강제한다.
     """
     v = series.dropna()
     nonzero = v[v > 0]
+    lo = float(v.min())
+    if min_floor is not None:
+        lo = min(lo, min_floor)
     return {
-        "min": float(v.min()),
+        "min": lo,
         "max": float(v.max()),
         "p1": float(nonzero.quantile(0.01)),
         "p99": float(nonzero.quantile(0.99)),
@@ -395,8 +401,11 @@ def field_range(series, *, allow_zero):
     }
 
 field_ranges = {
-    "creditScore": field_range(df["CB신용평점"], allow_zero=False),
-    "sohoScore": field_range(df["SOHO신용평점"], allow_zero=False),
+    # 2026-08-19: 신용점수 두 종 모두 0점까지 입력 가능해야 한다 — 척도상 0이 정상 하한이다
+    # (`field_range` 주석 참조). `allow_zero=True`로 0 입력 자체를 막지 않고,
+    # `min_floor=0`으로 이 표본의 관측 최솟값과 무관하게 하한을 0으로 고정한다.
+    "creditScore": field_range(df["CB신용평점"], allow_zero=True, min_floor=0),
+    "sohoScore": field_range(df["SOHO신용평점"], allow_zero=True, min_floor=0),
     # 0명이 18,496건(43%)이다. `parseNumber`의 `v > 0`을 그대로 쓰면 이 값을 미입력으로
     # 삼켜 버린다(설계 §9.3 ⑯).
     "employeeCount": field_range(df["상시근로자수"], allow_zero=True),

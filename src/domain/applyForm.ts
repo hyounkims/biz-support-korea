@@ -74,8 +74,17 @@ export const APPLY_LABEL: Record<ApplyField, string> = {
  * 다만 값이 있어야 하는 필수 목록(`REQUIRED_FIELDS`)에는 없다 — 없으면 `null`로 보낸다.
  * `priorFundHistory`는 서버 입력 스키마에 아예 없어 **보내지 않는다** — 확장 대비로
  * 계속 수집만 한다. 이유가 서로 다르지만 "비워도 통과"라는 검증 동작은 같아 한 목록으로 둔다.
+ *
+ * `creditScore`·`sohoScore`도 같은 이유로 선택 입력이다(2026-08-19) — 신용점수를 모르는
+ * 신청자에게 필수로 요구하면 접수 자체를 막게 된다. 비우면 `null`로 보내고, 모형은 이미
+ * `CB신용평점` 결측을 씬파일러 파생 피처로 처리한다(`serving_table2.py:71`,
+ * `pipeline.ts`의 `input.creditScore == null` 분기). `modelRequest.ts`의
+ * `REQUIRED_FIELDS`에서도 함께 뺐다 — 값이 없어도 키(`CB신용평점`/`SOHO신용평점`)는
+ * 계속 보낸다(서버는 키가 없으면 422, 값이 null이면 결측으로 처리한다).
  */
 export const OPTIONAL_FIELDS: ApplyField[] = [
+  "creditScore",
+  "sohoScore",
   "salesY2Won",
   "salesY3Won",
   "priorFundHistory",
@@ -274,8 +283,10 @@ export function extrasFromApplyForm(form: ApplyForm): ScoringExtras {
   const y3 = optNum(form.salesY3Won);
   return {
     region: form.region,
-    creditScore: num(form.creditScore),
-    sohoScore: num(form.sohoScore),
+    // 비우면 명시적으로 null을 보낸다 — "모름"이라는 뜻이고, 모형은 이미 이 값을
+    // 결측(씬파일러)으로 다루는 경로가 있다(위 OPTIONAL_FIELDS 주석 참조).
+    creditScore: optNum(form.creditScore) ?? null,
+    sohoScore: optNum(form.sohoScore) ?? null,
     industryCode: form.industryCode.trim(),
     principalWon: num(form.principalWon),
     salesY1Manwon: num(form.salesY1Won) / MANWON,

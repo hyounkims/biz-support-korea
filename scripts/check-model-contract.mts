@@ -166,6 +166,25 @@ check(
 check(Object.keys(noY23.input).length === 13, "값이 없어도 키 개수는 13개 그대로");
 
 /*
+  신용점수 2종이 없는 요청(2026-08-19부터 선택 입력) — Y-2·Y-3과 같은 계약이어야 한다:
+  **키는 남고 값만 null.** 반려하면 신용점수를 모르는 신청자를 전부 막는다.
+*/
+const noScores = buildModelInput("NOSCORE", {
+  ...fullReq,
+  creditScore: null,
+  sohoScore: null,
+});
+check(noScores.missing === undefined, "신용점수 2종이 없어도 제출한다 (반려하지 않는다)");
+check(
+  "CB신용평점" in noScores.input && noScores.input["CB신용평점"] === null,
+  "없는 CB신용평점은 키를 유지하고 null로 보낸다 (키를 빼면 422)",
+);
+check(
+  "SOHO신용평점" in noScores.input && noScores.input["SOHO신용평점"] === null,
+  "없는 SOHO신용평점도 마찬가지",
+);
+
+/*
   `task_id`는 `^[A-Za-z0-9][A-Za-z0-9_-]*$`(최대 128자)여야 한다. 조회번호를 그대로 쓰므로
   발급 형식이 바뀌면 전 건 422다 — `applications.ts`의 `newLookupId`는 12자 대문자 hex다.
 */
@@ -180,7 +199,11 @@ check(built.input["개업일자"] === 202001, "개업일자가 숫자로 간다"
 check(built.input["표준산업분류코드"] === "56111", "업종코드는 문자열 5자리");
 check(built.input.id === "ABC123", "input.id = 조회번호");
 
-/** /apply 이전에 접수된 건 — 필수 항목 6개가 없다 */
+/**
+ * /apply 이전에 접수된 건 — 필수 항목 4개가 없다.
+ * CB신용평점·SOHO신용평점은 여기 넣지 않는다: 2026-08-19부터 필수가 아니라서
+ * 없어도 missing에 잡히지 않는다(이 요청에도 없지만 REQUIRED_FIELDS 밖이라 무관).
+ */
 const legacy = buildModelInput("OLD1", {
   industryGroup: "food",
   industryKey: "56111",
@@ -195,10 +218,10 @@ const legacy = buildModelInput("OLD1", {
 });
 check(legacy.input === undefined, "옛 접수건은 조립되지 않는다 (서버를 두드리지 않는다)");
 check(
-  legacy.missing?.length === 6 &&
-    legacy.missing.includes("CB신용평점") &&
+  legacy.missing?.length === 4 &&
+    !legacy.missing.includes("CB신용평점") &&
     legacy.missing.includes("상시근로자수"),
-  `없는 항목을 나열한다: ${legacy.missing?.join(", ")}`,
+  `없는 항목을 나열한다(신용점수 2종은 필수가 아니라 빠진다): ${legacy.missing?.join(", ")}`,
 );
 
 // 0을 미입력으로 오인하지 않는지 한 번 더 — 근로자수만 0

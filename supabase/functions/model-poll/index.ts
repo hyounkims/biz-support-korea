@@ -5,13 +5,21 @@
  *
  * 모델 서버는 콜백을 보내지 않는다. 누군가 결과를 물어봐야 알 수 있는데, 브라우저만 폴링하면
  * **창을 닫는 동안 아무도 묻지 않아** 서버 TTL이 지나면 결과를 잃는다. Vercel Cron은 Hobby
- * 플랜에서 분 단위로 돌 수 없다. 그래서 폴링 로직을 여기 한 곳에 두고 **두 경로로 호출**한다:
+ * 플랜에서 분 단위로 돌 수 없다. 그래서 폴링은 여기 한 곳(cron 전용)에서만 하고, **브라우저는
+ * 업스트림(모델 서버)을 직접 두드리지 않는다** — 브라우저는 `new_applications`를 3초마다
+ * select만 한다(`adapters/applications.ts:getApplicationRow`).
  *
- *   pg_cron (1분)      배치 — 최근 pending 전수. 창을 닫아도 결과를 잃지 않는다
- *   브라우저 (5초)     단건 — 즉시 픽업 + `queue_position` 회신
+ * ## ⚠ pg_cron은 1분 미만 간격을 못 돈다 (2026-08-19 확인)
  *
- * 배치만 있으면 cron 주기(최대 60초)가 모형 시간(~50초)에 더해져 화면의 "약 1분" 안내와
- * 어긋난다. 단건만 있으면 위의 유실 문제가 남는다. **둘 다 필요하다.**
+ * 표준 pg_cron 1.5+는 `cron.schedule('job', '5 seconds', ...)` 문법을 지원하지만, Supabase의
+ * pg_cron 구현에서는 이 초 단위 스케줄이 동작하지 않는다(도입 후 되돌려짐). 그래서 pg_cron
+ * 트리거는 1분 간격을 유지하고(`migrations/0008`), **이 함수가 호출 한 번마다 내부에서 5초
+ * 간격으로 여러 차례 반복**해 실질적인 5초 폴링을 만든다. 요청은 즉시 ack로 응답하고
+ * (`EdgeRuntime.waitUntil`), 실제 반복은 응답 이후 백그라운드에서 계속된다 — 그래야 pg_net이
+ * 응답을 기다리는 동안 루프가 끝나기를 기다릴 필요가 없다.
+ *
+ * `model_poll_lock` 테이블로 이전 실행이 아직 도는 동안 다음 분의 cron이 겹쳐 들어오는 것을
+ * 막는다 — 단일 행을 조건부 UPDATE(compare-and-swap)해 락으로 쓴다.
  *
  * ## ⚠ `/result`(단수)가 아니라 `/results`(복수)를 쓴다
  *
@@ -33,8 +41,10 @@
  * 반드시 본문 `status`를 봐야 한다.
  *
  * ## 요청
- *   { "lookupId": "ABC123..." }  단건 — 결과 상태를 즉시 회신
- *   {} 또는 { "batch": true }    배치 — pg_cron용. 개수만 회신
+ *   {} (pg_cron이 매 분 보낸다) — 락을 잡으면 ~55초 동안 5초 간격 내부 루프를 돌린다
+ *
+ * 브라우저는 더 이상 이 함수를 호출하지 않는다(예전 단건 `{lookupId}` 모드는 제거했다) —
+ * 대기 순번은 이 루프가 DB에 적어 두고 브라우저는 DB만 읽는다.
  *
  * ## 시크릿 (supabase secrets set)
  *   MODEL_API_URL   모델 서버 베이스 URL (예: http://proxy.tipa-gpu.nhncloud.com:30167)
@@ -42,6 +52,9 @@
  *   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 는 Edge 런타임이 자동 제공한다
  */
 import { createClient } from "jsr:@supabase/supabase-js@2";
+
+/** Supabase Edge Runtime 전역 — 응답을 보낸 뒤에도 백그라운드 작업을 계속하게 한다 */
+declare const EdgeRuntime: { waitUntil: (promise: Promise<unknown>) => void };
 
 /** 결과를 저장할 때 쓰는 스키마 태그 — 웹의 `modelResult.ts`와 값이 같아야 한다 */
 const SCHEMA_TAG = "tipa-v1";
@@ -57,6 +70,14 @@ const BATCH_LIMIT = 20;
 const MIN_TASK_IDS = 1;
 
 /**
+ * 내부 루프 설정 — pg_cron이 1분마다 부르는 사이를 5초 간격으로 채운다.
+ * `LOOP_TICKS × TICK_MS`가 다음 cron 트리거(60초)보다 짧아야 겹침이 없다.
+ */
+const TICK_MS = 5_000;
+const LOOP_TICKS = 11; // 11 × 5초 = 55초, 다음 분 트리거 전에 여유 있게 끝난다
+const LOCK_HOLD_MS = 58_000;
+
+/**
  * `not_found`를 "만료"로 확정하기까지 기다리는 시간.
  *
  * ## ⚠ 이게 없으면 갓 접수된 건을 죽인다
@@ -65,7 +86,7 @@ const MIN_TASK_IDS = 1;
  * 그래서 "행은 있는데 서버는 아직 모르는" 창이 존재한다 — `/api/score`가 Vercel에서
  * 콜드 스타트하면 몇 초가 걸린다. 그 사이에 폴링이 돌면 서버는 정직하게 `not_found`를
  * 돌려주는데, 그걸 곧이곧대로 확정하면 **접수될 예정이던 멀쩡한 건이 "다시 신청해 주세요"로
- * 죽는다.** 브라우저 폴링은 5초 주기라 거의 확실히 이 창에 들어간다.
+ * 죽는다.** 이 함수의 내부 루프는 5초 간격이라 거의 확실히 이 창에 들어간다.
  *
  * 2분이면 콜드 스타트와 추론 시간(~50초)을 모두 덮는다. 그전까지는 pending을 유지한다 —
  * 늦게 도착할 결과를 잃지 않는다는 이 파일의 다른 분기들과 같은 원칙이다.
@@ -169,9 +190,9 @@ async function applyOne(
     404를 보던 예전 코드는 이 분기를 못 타서 행이 영원히 pending으로 남았다.
 
     다만 **바로 확정하지 않는다**: 접수 직후에는 "행은 있는데 서버는 아직 모르는" 창이
-    있어 정상 건도 not_found로 보인다(NOT_FOUND_GRACE_MS 주석 참조). 행 나이를 아는
-    배치만, 그것도 유예를 넘긴 뒤에 확정한다. 단건(브라우저)은 나이를 모르므로 확정하지
-    않고 상태만 돌려준다 — 1분 뒤 배치가 판정한다.
+    있어 정상 건도 not_found로 보인다(NOT_FOUND_GRACE_MS 주석 참조). 행 나이(`createdAt`)를
+    아는 경우에만, 그것도 유예를 넘긴 뒤에 확정한다 — 매 루프 tick마다 DB에서 다시 읽어 오므로
+    나이를 모르는 경우는 없다.
   */
   if (status === "not_found") {
     const ageMs = target.createdAt ? Date.now() - Date.parse(target.createdAt) : NaN;
@@ -184,6 +205,7 @@ async function applyOne(
         status: "error",
         error_message:
           "모형 서버에서 작업을 찾을 수 없습니다(만료되었거나 접수되지 않았습니다). 다시 신청해 주세요.",
+        server_queue_position: null,
       })
       .eq("lookup_id", lookupId);
     return { lookupId, status, queuePosition: null, written: "error" };
@@ -198,7 +220,11 @@ async function applyOne(
     */
     await supabase
       .from("new_applications")
-      .update({ status: "done", result: { schema: SCHEMA_TAG, raw: item.result } })
+      .update({
+        status: "done",
+        result: { schema: SCHEMA_TAG, raw: item.result },
+        server_queue_position: null,
+      })
       .eq("lookup_id", lookupId);
     return { lookupId, status, queuePosition: null, written: "done" };
   }
@@ -210,22 +236,112 @@ async function applyOne(
       .update({
         status: "error",
         error_message: `모형 추론 실패 (${e.code ?? "UNKNOWN"}): ${e.message ?? "사유 없음"}`,
+        server_queue_position: null,
       })
       .eq("lookup_id", lookupId);
     return { lookupId, status, queuePosition: null, written: "error" };
   }
 
-  // queued · running — 아직 결과가 없다. DB는 건드리지 않고 순번만 돌려준다.
+  /*
+    queued · running — 아직 결과가 없다. `status`는 건드리지 않지만 순번은 DB에 적어 둔다.
+    **브라우저는 더 이상 이 값을 물으러 오지 않으므로**, 여기서 쓰지 않으면 화면이 순번을
+    영영 알 방법이 없다 — 브라우저의 3초 DB 폴링(`getApplicationRow`)이 이 컬럼을 읽는다.
+  */
   const qp = item.queue_position;
+  const queuePosition = typeof qp === "number" ? qp : null;
+  await supabase
+    .from("new_applications")
+    .update({ server_queue_position: queuePosition })
+    .eq("lookup_id", lookupId);
+  return { lookupId, status, queuePosition, written: null };
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * `model_poll_lock` 행을 조건부 UPDATE로 잡는다(compare-and-swap).
+ * `locked_until`이 과거이면(=아무도 안 잡고 있거나 예전 실행이 만료됨) 성공하고,
+ * 그렇지 않으면 이미 다른 실행이 돌고 있다는 뜻이라 이번 호출은 조용히 넘어간다.
+ */
+async function acquireLock(supabase: ReturnType<typeof createClient>): Promise<boolean> {
+  const now = new Date().toISOString();
+  const until = new Date(Date.now() + LOCK_HOLD_MS).toISOString();
+  const { data, error } = await supabase
+    .from("model_poll_lock")
+    .update({ locked_until: until })
+    .eq("id", 1)
+    .lt("locked_until", now)
+    .select("id");
+  if (error) return false;
+  return (data?.length ?? 0) > 0;
+}
+
+/** 정상 종료 시 락을 즉시 되돌려준다 — 처리할 pending이 적어 루프가 일찍 끝나도 다음 분까지 기다리지 않는다 */
+async function releaseLock(supabase: ReturnType<typeof createClient>): Promise<void> {
+  await supabase
+    .from("model_poll_lock")
+    .update({ locked_until: new Date(0).toISOString() })
+    .eq("id", 1);
+}
+
+/** 매 tick마다 새로 조회한다 — 그사이 새로 접수된 건도 다음 tick부터 폴링 대상에 들어온다 */
+async function pollOnce(
+  supabase: ReturnType<typeof createClient>,
+  baseUrl: string,
+  token: string,
+): Promise<{ checked: number; done: number; errored: number; pending: number }> {
+  const since = new Date(Date.now() - BATCH_WINDOW_HOURS * 3600_000).toISOString();
+  const { data, error } = await supabase
+    .from("new_applications")
+    .select("lookup_id, created_at")
+    .eq("status", "pending")
+    .gte("created_at", since)
+    .order("created_at", { ascending: true })
+    .limit(BATCH_LIMIT);
+  if (error || !data || data.length === 0) {
+    return { checked: 0, done: 0, errored: 0, pending: 0 };
+  }
+
+  const targets: PollTarget[] = data.map((r) => ({
+    lookupId: r.lookup_id as string,
+    createdAt: r.created_at as string,
+  }));
+  const results = await pollMany(supabase, baseUrl, token, targets);
   return {
-    lookupId,
-    status,
-    queuePosition: typeof qp === "number" ? qp : null,
-    written: null,
+    checked: targets.length,
+    done: results.filter((r) => r.written === "done").length,
+    errored: results.filter((r) => r.written === "error").length,
+    pending: results.filter((r) => r.written === null).length,
   };
 }
 
-Deno.serve(async (req) => {
+/**
+ * ~55초 동안 5초 간격으로 `pollOnce`를 반복한다. pg_cron 트리거(1분)와 트리거 사이를
+ * 채우는 것이 목적이다. 응답을 이미 보낸 뒤 `EdgeRuntime.waitUntil`로 실행되므로
+ * 여기서 던지는 예외는 아무도 보지 않는다 — 그래서 tick 단위로 잡아 다음 tick을 살린다.
+ */
+async function runLoop(
+  supabase: ReturnType<typeof createClient>,
+  baseUrl: string,
+  token: string,
+): Promise<void> {
+  try {
+    for (let tick = 0; tick < LOOP_TICKS; tick++) {
+      try {
+        await pollOnce(supabase, baseUrl, token);
+      } catch {
+        // 이번 tick만 건너뛴다 — 다음 tick이 다시 시도한다.
+      }
+      if (tick < LOOP_TICKS - 1) await sleep(TICK_MS);
+    }
+  } finally {
+    await releaseLock(supabase);
+  }
+}
+
+Deno.serve(async () => {
   const baseUrl = Deno.env.get("MODEL_API_URL");
   const token = Deno.env.get("MODEL_API_KEY");
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
@@ -237,55 +353,15 @@ Deno.serve(async (req) => {
   }
 
   const supabase = createClient(supabaseUrl, serviceKey);
-  const body = await req.json().catch(() => ({}));
-  const lookupId = typeof body?.lookupId === "string" ? body.lookupId : null;
 
-  try {
-    /*
-      ── 단건 (브라우저) ── 원소 하나짜리 배치로 처리한다. 상태 분기가 한 벌뿐이다.
-      `createdAt`을 넘기지 않는다 → not_found를 확정하지 않는다. 갓 접수된 건이 이 경로로
-      가장 먼저(5초 뒤) 들어오므로, 여기서 확정하면 정상 건을 죽인다.
-    */
-    if (lookupId) {
-      const [out] = await pollMany(supabase, baseUrl, token, [{ lookupId }]);
-      return Response.json(
-        out ?? { lookupId, status: "no_response", queuePosition: null, written: null },
-      );
-    }
-
-    // ── 배치 (pg_cron) ──
-    const since = new Date(Date.now() - BATCH_WINDOW_HOURS * 3600_000).toISOString();
-    // `created_at`을 함께 읽는다 — not_found 확정에 행 나이가 필요하다(위 참조).
-    const { data, error } = await supabase
-      .from("new_applications")
-      .select("lookup_id, created_at")
-      .eq("status", "pending")
-      .gte("created_at", since)
-      .order("created_at", { ascending: true })
-      .limit(BATCH_LIMIT);
-    if (error) return Response.json({ error: error.message }, { status: 500 });
-
-    const targets: PollTarget[] = (data ?? []).map((r) => ({
-      lookupId: r.lookup_id as string,
-      createdAt: r.created_at as string,
-    }));
-    // 빈 배열을 보내면 422다(`minItems: 1`). 볼 게 없으면 서버를 두드리지 않는다.
-    if (targets.length === 0) {
-      return Response.json({ checked: 0, done: 0, errored: 0, pending: 0 });
-    }
-
-    const results = await pollMany(supabase, baseUrl, token, targets);
-
-    return Response.json({
-      checked: targets.length,
-      done: results.filter((r) => r.written === "done").length,
-      errored: results.filter((r) => r.written === "error").length,
-      pending: results.filter((r) => r.written === null).length,
-    });
-  } catch (err) {
-    return Response.json(
-      { error: err instanceof Error ? err.message : String(err) },
-      { status: 500 },
-    );
+  const locked = await acquireLock(supabase);
+  if (!locked) {
+    // 이전 실행이 아직 도는 중 — 정상이다. 새 실행을 겹쳐 만들지 않고 그냥 끝낸다.
+    return Response.json({ skipped: true, reason: "이전 실행이 아직 진행 중" });
   }
+
+  // 응답은 즉시 보낸다. 실제 폴링 루프는 waitUntil로 응답 이후에도 계속된다 —
+  // 그래야 pg_net의 왕복 타임아웃이 루프 전체 시간을 기다릴 필요가 없다.
+  EdgeRuntime.waitUntil(runLoop(supabase, baseUrl, token));
+  return Response.json({ started: true, ticks: LOOP_TICKS, tickMs: TICK_MS });
 });
