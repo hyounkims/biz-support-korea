@@ -208,6 +208,19 @@ export default function StaffNewApplicationDetail() {
       )}
 
       {/*
+        소재지 폴백 재제출 — 신청자 화면에는 "범위를 전체로 넓혔다"고만 안내하지만,
+        담당자는 실제로 어떤 소재지로 재조회했는지 알아야 결과를 해석할 수 있다.
+      */}
+      {row.regionFallbackApplied && (
+        <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
+          <strong>사업장소재지({input?.region ?? "-"})로 모형 추론이 실패</strong>해
+          {row.fallbackRegion ?? "대체 소재지"}로 한 번 재조회했습니다. 아래 예측 결과는 신청자가
+          입력한 원래 소재지가 아니라 이 대체 소재지 기준입니다 — 소재지 관련 판단은 신청자
+          원본 입력({input?.region ?? "-"})을 참고해 주세요.
+        </p>
+      )}
+
+      {/*
         신청자 입력 조건 — 심사 상태와 무관하게 항상 보여준다.
         모델 결과가 없어도 담당자가 건을 식별하고 판단을 시작할 수 있어야 한다.
       */}

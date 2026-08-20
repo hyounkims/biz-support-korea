@@ -72,6 +72,8 @@
  * ## 시크릿 (supabase secrets set)
  *   MODEL_API_URL   모델 서버 베이스 URL (예: http://proxy.tipa-gpu.nhncloud.com:30167)
  *   MODEL_API_KEY   Bearer 토큰
+ *   APP_BASE_URL    이 앱의 Vercel 배포 URL(예: https://biz-support-korea.vercel.app).
+ *                   소재지 폴백 재제출 때만 쓴다 — 없으면 폴백 없이 기존 error 경로로 간다.
  *   SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 는 Edge 런타임이 자동 제공한다
  */
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -129,7 +131,28 @@ interface PollTarget {
   lookupId: string;
   /** 행 생성 시각(ISO). 없으면 `not_found`를 확정하지 않는다 */
   createdAt?: string;
+  /** 모델 서버에 실제로 제출한 task_id. 소재지 폴백 재제출 전에는 lookupId와 같다 */
+  modelTaskId: string;
+  /** 소재지 폴백을 이미 썼는가 — true면 다시 failed가 와도 재시도하지 않는다 */
+  regionFallbackApplied: boolean;
+  /** 폴백 재제출 시각. not_found 유예를 이 시각 기준으로 다시 잰다(0011 참조) */
+  retriedAt?: string;
+  /** 폴백 재제출 시 원래 신청 조건에 소재지만 바꿔 다시 보내야 해서 필요하다 */
+  inputQuery?: Record<string, unknown>;
 }
+
+/**
+ * 사업장소재지 폴백 값 — `src/domain/sigunguRegions.ts`의 TODO(어휘에 있어도 실패하는
+ * 조합이 있다)에 대한 임시 완화책. 17개 광역 샘플 중 성공한 지역이면서 표본 수가 가장
+ * 많은 곳(서울특별시 강남구)을 고정 폴백으로 쓴다 — "가장 위험도가 낮은 지역"이 아니라
+ * "추론이 확실히 성공하는 지역"을 기준으로 골랐다(신청자별 점수를 유리하게 조작하지
+ * 않기 위해). 신청자 화면에는 이 값을 밝히지 않고 "소재지 범위를 전체로 넓혔다"고만
+ * 안내한다 — 담당자 화면(`fallback_region` 컬럼)에서는 실제 값을 보여준다.
+ */
+const FALLBACK_REGION = "서울특별시 강남구";
+
+/** 재제출 task_id 접미사. 서버가 같은 task_id 재제출을 409로 거부해서 구분값이 필요하다 */
+const FALLBACK_TASK_SUFFIX = "-r2";
 
 interface PollOutcome {
   lookupId: string;
@@ -160,19 +183,21 @@ async function pollMany(
   baseUrl: string,
   token: string,
   targets: PollTarget[],
+  appBaseUrl: string | undefined,
 ): Promise<PollOutcome[]> {
   if (targets.length < MIN_TASK_IDS) return [];
-  const lookupIds = targets.map((t) => t.lookupId);
+  // 서버 조회는 modelTaskId로 한다 — 폴백 재제출 후에는 lookupId와 다르다(위 참조).
+  const taskIds = targets.map((t) => t.modelTaskId);
 
   const res = await fetch(`${baseUrl}/results`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
     // ⚠ user_id를 넣지 않는다 — additionalProperties: false다(위 참조).
-    body: JSON.stringify({ task_ids: lookupIds }),
+    body: JSON.stringify({ task_ids: taskIds }),
   });
 
   if (res.status === 401 || res.status >= 500) {
-    return lookupIds.map((lookupId) => ({
+    return targets.map(({ lookupId }) => ({
       lookupId,
       status: `upstream_${res.status}`,
       queuePosition: null,
@@ -192,7 +217,7 @@ async function pollMany(
   const out: PollOutcome[] = [];
 
   for (const target of targets) {
-    const item = byId.get(target.lookupId);
+    const item = byId.get(target.modelTaskId);
     if (!item) {
       out.push({
         lookupId: target.lookupId,
@@ -202,7 +227,7 @@ async function pollMany(
       });
       continue;
     }
-    out.push(await applyOne(supabase, target, item));
+    out.push(await applyOne(supabase, target, item, appBaseUrl));
   }
   return out;
 }
@@ -212,6 +237,7 @@ async function applyOne(
   supabase: ReturnType<typeof createClient>,
   target: PollTarget,
   item: BatchResultItem,
+  appBaseUrl: string | undefined,
 ): Promise<PollOutcome> {
   const { lookupId } = target;
   const status = String(item.status ?? "unknown");
@@ -224,9 +250,13 @@ async function applyOne(
     있어 정상 건도 not_found로 보인다(NOT_FOUND_GRACE_MS 주석 참조). 행 나이(`createdAt`)를
     아는 경우에만, 그것도 유예를 넘긴 뒤에 확정한다 — 매 루프 tick마다 DB에서 다시 읽어 오므로
     나이를 모르는 경우는 없다.
+
+    ⚠ 소재지 폴백 재제출 후에는 `retriedAt`이 나이의 기준이다 — `createdAt`을 그대로 쓰면
+    재제출 직후 첫 폴링에서 바로(행이 이미 오래됐으므로) 만료로 확정돼 재시도가 죽는다.
   */
   if (status === "not_found") {
-    const ageMs = target.createdAt ? Date.now() - Date.parse(target.createdAt) : NaN;
+    const ageBase = target.retriedAt ?? target.createdAt;
+    const ageMs = ageBase ? Date.now() - Date.parse(ageBase) : NaN;
     if (!Number.isFinite(ageMs) || ageMs < NOT_FOUND_GRACE_MS) {
       return { lookupId, status: "not_found_grace", queuePosition: null, written: null };
     }
@@ -263,6 +293,14 @@ async function applyOne(
   }
 
   if (status === "failed") {
+    // 소재지 폴백을 아직 안 썼으면 한 번만 시도한다 — sigunguRegions.ts의 TODO(어휘에
+    // 있어도 실패하는 조합) 완화책. 재시도 제출 자체가 안 되면(네트워크·설정 오류 등)
+    // 기존 error 확정 경로로 그대로 떨어진다.
+    if (!target.regionFallbackApplied && appBaseUrl && target.inputQuery) {
+      const retried = await submitRegionFallback(supabase, appBaseUrl, target);
+      if (retried) return { lookupId, status, queuePosition: null, written: null };
+    }
+
     const e = item.error ?? {};
     await supabase
       .from("new_applications")
@@ -288,6 +326,55 @@ async function applyOne(
     .update({ server_queue_position: queuePosition })
     .eq("lookup_id", lookupId);
   return { lookupId, status, queuePosition, written: null };
+}
+
+/**
+ * 소재지를 `FALLBACK_REGION`으로 바꿔 새 task_id로 한 번 재제출한다.
+ *
+ * `input_query.region`은 여기서 건드리지 않는다 — `resolve.ts`가 신청 당시 입력 복원의
+ * 유일한 경로로 쓰는 값이라, 덮으면 결과 화면의 비교 섹션이 신청자가 고르지 않은
+ * 소재지로 보인다. 대체값은 `fallback_region` 컬럼에 따로 남긴다.
+ *
+ * `buildModelInput`을 여기서 다시 조립하지 않고 `/api/score`를 호출한다 — Deno와 Vercel의
+ * 타입검사가 분리돼 있어(`modelRequest.ts` 상단 주석 참조), 입력 조립 로직을 두 곳에
+ * 두면 한쪽만 고치고 잊었을 때 전 건 422가 나도 배포 전에는 알 수 없다.
+ *
+ * 반환값 `false`면(설정 누락·네트워크 실패·`/api/score` 자체 실패) 호출부가 기존
+ * error 확정 경로로 넘어간다 — 재시도가 실패해도 원래 실패 사유를 잃지 않는다.
+ */
+async function submitRegionFallback(
+  supabase: ReturnType<typeof createClient>,
+  appBaseUrl: string,
+  target: PollTarget,
+): Promise<boolean> {
+  const modelTaskId = `${target.lookupId}${FALLBACK_TASK_SUFFIX}`;
+  try {
+    const res = await fetch(`${appBaseUrl}/api/score`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ...target.inputQuery,
+        lookupId: target.lookupId,
+        taskId: modelTaskId,
+        regionOverride: FALLBACK_REGION,
+      }),
+    });
+    if (res.status !== 202) return false;
+  } catch {
+    return false;
+  }
+
+  const { error } = await supabase
+    .from("new_applications")
+    .update({
+      model_task_id: modelTaskId,
+      region_fallback_applied: true,
+      fallback_region: FALLBACK_REGION,
+      retried_at: new Date().toISOString(),
+      error_message: null,
+    })
+    .eq("lookup_id", target.lookupId);
+  return !error;
 }
 
 function sleep(ms: number): Promise<void> {
@@ -378,11 +465,14 @@ async function pollOnce(
   supabase: ReturnType<typeof createClient>,
   baseUrl: string,
   token: string,
+  appBaseUrl: string | undefined,
 ): Promise<{ checked: number; done: number; errored: number; pending: number }> {
   const since = new Date(Date.now() - BATCH_WINDOW_HOURS * 3600_000).toISOString();
   const { data, error } = await supabase
     .from("new_applications")
-    .select("lookup_id, created_at")
+    .select(
+      "lookup_id, created_at, model_task_id, region_fallback_applied, retried_at, input_query",
+    )
     .eq("status", "pending")
     .gte("created_at", since)
     .order("created_at", { ascending: true })
@@ -394,9 +484,13 @@ async function pollOnce(
   const targets: PollTarget[] = data.map((r) => ({
     lookupId: r.lookup_id as string,
     createdAt: r.created_at as string,
+    modelTaskId: (r.model_task_id as string | null) ?? (r.lookup_id as string),
+    regionFallbackApplied: Boolean(r.region_fallback_applied),
+    retriedAt: (r.retried_at as string | null) ?? undefined,
+    inputQuery: (r.input_query as Record<string, unknown> | null) ?? undefined,
   }));
   await updateQueueRanks(supabase, targets);
-  const results = await pollMany(supabase, baseUrl, token, targets);
+  const results = await pollMany(supabase, baseUrl, token, targets, appBaseUrl);
   return {
     checked: targets.length,
     done: results.filter((r) => r.written === "done").length,
@@ -414,11 +508,12 @@ async function runLoop(
   supabase: ReturnType<typeof createClient>,
   baseUrl: string,
   token: string,
+  appBaseUrl: string | undefined,
 ): Promise<void> {
   try {
     for (let tick = 0; tick < LOOP_TICKS; tick++) {
       try {
-        await pollOnce(supabase, baseUrl, token);
+        await pollOnce(supabase, baseUrl, token, appBaseUrl);
       } catch {
         // 이번 tick만 건너뛴다 — 다음 tick이 다시 시도한다.
       }
@@ -434,6 +529,10 @@ Deno.serve(async () => {
   const token = Deno.env.get("MODEL_API_KEY");
   const supabaseUrl = Deno.env.get("SUPABASE_URL");
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  // 소재지 폴백 재제출 때만 쓴다(`/api/score` 호출용) — 없으면 폴백을 그냥 건너뛰고
+  // 기존 error 확정 경로로 간다. 시작 게이트에는 넣지 않는다: 이 값이 없다고 해서
+  // 폴링 자체(결과 수집)를 막을 이유가 없다.
+  const appBaseUrl = Deno.env.get("APP_BASE_URL");
 
   // MODEL_USER_ID는 더 이상 보지 않는다 — 서버가 봉투에서 거부한다(위 참조).
   if (!baseUrl || !token || !supabaseUrl || !serviceKey) {
@@ -457,6 +556,6 @@ Deno.serve(async () => {
 
   // 응답은 즉시 보낸다. 실제 폴링 루프는 waitUntil로 응답 이후에도 계속된다 —
   // 그래야 pg_net의 왕복 타임아웃이 루프 전체 시간을 기다릴 필요가 없다.
-  EdgeRuntime.waitUntil(runLoop(supabase, baseUrl, token));
+  EdgeRuntime.waitUntil(runLoop(supabase, baseUrl, token, appBaseUrl));
   return Response.json({ started: true, ticks: LOOP_TICKS, tickMs: TICK_MS, expired });
 });

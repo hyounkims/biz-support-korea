@@ -64,6 +64,14 @@ export interface ApplicationRow {
    * 5초 루프 안에서 pending 목록 순서로 계산해 적어 둔다(설계 §5.2).
    */
   queueRank: number | null;
+  /**
+   * 소재지로 인한 추론 실패에 `model-poll`이 폴백 재제출을 썼는가(0011 마이그레이션).
+   * 신청자 화면에는 "소재지 범위를 전체로 넓혔다"고만 안내하고 `fallbackRegion` 실값은
+   * 담당자 화면에서만 보여준다.
+   */
+  regionFallbackApplied: boolean;
+  /** 실제로 재조회에 쓴 대체 소재지 — 신청자에게는 노출하지 않는다 */
+  fallbackRegion: string | null;
 }
 
 /**
@@ -144,6 +152,8 @@ function toRow(d: Record<string, unknown>): ApplicationRow {
     decision: (d.decision as StaffDecision | null) ?? null,
     serverQueuePosition: (d.server_queue_position as number | null) ?? null,
     queueRank: (d.queue_rank as number | null) ?? null,
+    regionFallbackApplied: Boolean(d.region_fallback_applied),
+    fallbackRegion: (d.fallback_region as string | null) ?? null,
   };
 }
 

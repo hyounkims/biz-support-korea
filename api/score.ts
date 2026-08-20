@@ -93,11 +93,14 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
-  const { lookupId, ...scoringReq } = req.body ?? {};
+  // taskId·regionOverride는 model-poll의 소재지 폴백 재제출 전용 — 일반 접수(`applications.ts`
+  // `tryRemoteSubmit`)는 이 둘을 보내지 않으므로 항상 undefined다.
+  const { lookupId, taskId, regionOverride, ...scoringReq } = req.body ?? {};
   if (!lookupId) {
     res.status(422).json({ error: "lookupId가 필요합니다." });
     return;
   }
+  if (regionOverride) scoringReq.region = regionOverride;
 
   /*
     제출 전 자체 검증 — 필수 8개가 없으면 서버를 두드리지 않는다.
@@ -105,7 +108,10 @@ export default async function handler(req: any, res: any) {
     그때는 사용자에게 "스키마 오류"로 보인다. 우리가 먼저 판단해 정확한 안내를 남긴다.
     (신용점수 2종은 2026-08-19부터 필수에서 빠졌다 — `domain/modelRequest.ts` 참조.)
   */
-  const built = buildModelInput(lookupId, scoringReq);
+  // 폴백 재제출은 taskId가 lookupId와 다르다 — input.id도 같이 바꿔 서버로 나가는
+  // task_id·input.id가 항상 짝을 맞추게 한다(원래 설계와 같은 불변식).
+  const effectiveTaskId = taskId || lookupId;
+  const built = buildModelInput(effectiveTaskId, scoringReq);
   if (built.missing) {
     const msg = `추가 정보 없이 접수된 건입니다. 다시 신청해 주세요. (없는 항목: ${built.missing.join(", ")})`;
     await record(lookupId, msg, true);
@@ -133,7 +139,7 @@ export default async function handler(req: any, res: any) {
         // 컬럼이 필요 없다. 같은 건을 재제출하면 409 {"detail":"Task ID already exists"}가
         // 온다 — "이미 큐에 있다"는 뜻이다. (OpenAPI는 202·422만 적어 두었지만 실서버는
         // 409를 낸다. 2026-08-19 재제출로 확인 — 아래 409 분기를 지우면 안 된다.)
-        task_id: lookupId,
+        task_id: effectiveTaskId,
         input: built.input,
         options: { skip_counterfactual: false },
       }),

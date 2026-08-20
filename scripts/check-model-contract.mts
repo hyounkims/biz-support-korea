@@ -462,7 +462,7 @@ check(
   "not_found를 유예 없이 확정하지 않는다 (접수 직후 정상 건을 죽인다)",
 );
 check(
-  /select\("lookup_id, created_at"\)/.test(pollSrc),
+  /select\(\s*"[^"]*\bcreated_at\b[^"]*"/.test(pollSrc),
   "배치가 created_at을 함께 읽는다 (행 나이 없이는 만료를 판정할 수 없다)",
 );
 // 주석으로 "왜 없앴는지" 설명하는 것은 남겨 둔다 — 실제로 **읽는** 코드만 막는다.

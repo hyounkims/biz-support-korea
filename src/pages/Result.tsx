@@ -74,6 +74,9 @@ export default function Result() {
   const [origin, setOrigin] = useState<ResultOrigin>("application");
   const [outcome, setOutcome] = useState<CaseOutcome | null>(null);
   const [scoreError, setScoreError] = useState<string | null>(null);
+  // model-poll이 소재지 폴백 재제출을 썼는가 — 실제 대체 소재지는 밝히지 않고
+  // "범위를 전체로 넓혔다"고만 안내한다(담당자 화면에는 실값이 보인다).
+  const [regionFallbackApplied, setRegionFallbackApplied] = useState(false);
   const [appealMsg, setAppealMsg] = useState<string | null>(null);
   // 안내문의 "과거 이 구간의 실제 결말"에 쓴다. 못 읽으면 그 문장만 빠진다(수치를 만들지 않는다).
   const [bands, setBands] = useState<RiskBandShare[] | null>(null);
@@ -141,9 +144,11 @@ export default function Result() {
         setDecision(outcome.decision ?? null);
         setInputQuery(outcome.inputQuery ?? null);
         setPending(false);
+        setRegionFallbackApplied(Boolean(outcome.regionFallbackApplied));
         if (!navState.match) void restoreMatch(outcome.inputQuery);
       } else if (outcome.kind === "pending") {
         setPending(true);
+        setRegionFallbackApplied(Boolean(outcome.regionFallbackApplied));
         /*
           화면에 보여주는 건 `serverQueuePosition ?? queueRank`다. 둘 다 `model-poll` 배치
           루프가 5초 간격으로 DB에 적어 둔 값을 이 3초 DB 폴링이 그대로 읽은 것이고
@@ -173,6 +178,7 @@ export default function Result() {
       } else if (outcome.kind === "error") {
         setScoreError(outcome.message);
         setPending(false);
+        setRegionFallbackApplied(Boolean(outcome.regionFallbackApplied));
         if (!navState.match) void restoreMatch(outcome.inputQuery);
       } else {
         setNotFound(true);
@@ -270,6 +276,12 @@ export default function Result() {
           신규 신청이 접수되었습니다. 조회번호{" "}
           <strong className="font-mono">{lookupId}</strong>로 언제든 이 결과를 다시 확인할 수
           있습니다. (체험판 심사입니다)
+        </div>
+      )}
+
+      {regionFallbackApplied && (
+        <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
+          입력하신 사업장소재지로는 예측이 어려워 소재지 범위를 전체로 넓혀 다시 조회했습니다.
         </div>
       )}
 

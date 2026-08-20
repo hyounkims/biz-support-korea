@@ -36,11 +36,14 @@ export type ResolveOutcome =
        */
       decision?: StaffDecision;
       inputQuery?: ScoringRequest;
+      /** 소재지 폴백 재제출을 썼는가 — 신청자 화면은 이 값만 보고 "범위를 넓혔다"고 안내한다 */
+      regionFallbackApplied?: boolean;
     }
   /** createdAt: 접수 시각 — 화면이 "예상 N분"이 아니라 **실제 경과 시간**을 보여주기 위해 필요하다. */
   | {
       kind: "pending";
       inputQuery: ScoringRequest;
+      regionFallbackApplied?: boolean;
       /**
        * 모델 서버가 준 실제 대기 순번(모르면 null). `queuePosition`(우리 DB의 pending
        * 카운트)과는 정의가 다르다 — 이 값이 오면 화면은 이걸 우선한다(설계 §5.2).
@@ -58,7 +61,12 @@ export type ResolveOutcome =
       queueRank: number | null;
       createdAt: string;
     }
-  | { kind: "error"; message: string; inputQuery?: ScoringRequest }
+  | {
+      kind: "error";
+      message: string;
+      inputQuery?: ScoringRequest;
+      regionFallbackApplied?: boolean;
+    }
   | { kind: "not_found" };
 
 export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
@@ -94,6 +102,7 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
       serverQueuePosition: row.serverQueuePosition,
       queueRank: row.queueRank,
       createdAt: row.createdAt,
+      regionFallbackApplied: row.regionFallbackApplied,
     };
   }
   if (row.status === "error") {
@@ -101,6 +110,7 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
       kind: "error",
       message: row.errorMessage ?? "심사 중 오류가 발생했습니다.",
       inputQuery: row.inputQuery,
+      regionFallbackApplied: row.regionFallbackApplied,
     };
   }
   if (!row.result) {
@@ -108,6 +118,7 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
       kind: "error",
       message: "결과 데이터가 비어 있습니다.",
       inputQuery: row.inputQuery,
+      regionFallbackApplied: row.regionFallbackApplied,
     };
   }
   // 모델 서버 응답엔 industryGroup이 없을 수 있어, 신청 당시 입력 조건에서 보충한다
@@ -115,6 +126,7 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
   return {
     kind: "ready",
     origin: "application",
+    regionFallbackApplied: row.regionFallbackApplied,
     result: {
       ...row.result,
       industryGroup: row.result.industryGroup ?? row.inputQuery.industryGroup,
