@@ -418,12 +418,11 @@ for (const f of reached) {
   (`/result`는 `user_id`를 받아 주므로 model-poll 쪽은 이 검사 대상이 아니다.)
 */
 const scoreSrc = readFileSync("api/score.ts", "utf8");
-// fetch(`${baseUrl}/model` … 의 JSON.stringify 봉투만 잘라낸다. `indexOf`에 시작 위치를
-// 넘기지 않으면 앞쪽 `res.status(405).json({…});`의 `});`가 먼저 잡혀 범위가 뒤집힌다.
-const fetchAt = scoreSrc.indexOf("await fetch(");
-const bodyAt = scoreSrc.indexOf("JSON.stringify(", fetchAt);
-const envelope = scoreSrc.slice(bodyAt, scoreSrc.indexOf("});", bodyAt));
-check(envelope.length > 50, `봉투를 찾았다 (${envelope.length}자)`);
+// 봉투는 이제 `const envelope = {...}`로 fetch보다 먼저 조립된다(2026-08-20, 실패 로깅에
+// requestBody로 재사용하려고 뽑아냈다) — 그 선언 블록만 잘라낸다.
+const envAt = scoreSrc.indexOf("const envelope = {");
+const envelope = scoreSrc.slice(envAt, scoreSrc.indexOf("};", envAt));
+check(envAt !== -1 && envelope.length > 50, `봉투를 찾았다 (${envelope.length}자)`);
 check(!/^\s*user_id\s*:/m.test(envelope), "/model 봉투에 user_id가 없다 (있으면 전 건 422)");
 check(/task_id\s*:/.test(envelope) && /input\s*:/.test(envelope), "/model 봉투에 task_id·input이 있다");
 
@@ -503,6 +502,30 @@ check(
   /inputQuery\.principalWon\s*\/\s*10_000/.test(appsSrc),
   "toRow가 principalWon(원)을 만원 단위로 변환해 amountManwon 폴백에 쓴다",
 );
+
+/*
+  ─────────────── 모델 서버 호출 실패 로그(model_api_error_log) ───────────────
+
+  new_applications.error_message는 최신 값 하나만 남아 이력 추적이 안 됐다 — 성공은
+  기록하지 않고 실패만 append-only로 남기는 이 테이블(0012 마이그레이션)이 세 지점(제출
+  4xx·5xx·네트워크 실패, 조회 401·5xx·네트워크 실패)에서 전부 불리는지 텍스트로 확인한다.
+  하나라도 빠지면 그 실패 유형만 다시 조용해진다 — 실제로 model-poll의 /results 네트워크
+  실패는 try/catch가 없어 완전히 조용했던 적이 있다(2026-08-20, 모델 서버 다운 시 확인).
+*/
+check(/async function logModelApiError/.test(scoreSrc), "api/score.ts에 logModelApiError가 있다");
+const scoreLogCalls = (scoreSrc.match(/await logModelApiError\(/g) ?? []).length;
+check(scoreLogCalls === 3, `api/score.ts가 실패 3곳(4xx·5xx·네트워크) 모두에서 로그를 남긴다 (실제 ${scoreLogCalls}곳)`);
+
+check(
+  /async function logModelApiError/.test(pollSrc),
+  "model-poll에 logModelApiError가 있다",
+);
+check(
+  /try\s*\{\s*res = await fetch\(`\$\{baseUrl\}\/results`/.test(pollSrc),
+  "/results 호출이 try/catch 안에 있다 (없으면 네트워크 실패가 통째로 조용해진다)",
+);
+const pollLogCalls = (pollSrc.match(/await logModelApiError\(supabase,/g) ?? []).length;
+check(pollLogCalls === 2, `model-poll이 실패 2곳(401·5xx / 네트워크)에서 로그를 남긴다 (실제 ${pollLogCalls}곳)`);
 
 await server.close();
 console.log(fail ? `\n=== FAIL ${fail}건 ===` : "\n=== 전부 통과 ===");

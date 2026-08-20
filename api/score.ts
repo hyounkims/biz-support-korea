@@ -37,6 +37,11 @@
  * "status를 덮지 않는다"는 원칙의 예외를 4xx로 한정하는 이유: 그 원칙은 늦게 도착할 결과를
  * 보존하려는 것인데, 4xx는 접수 자체가 안 됐으므로 보존할 것이 없다.
  *
+ * `new_applications.error_message`는 행마다 최신 값 하나만 남는다 — 4xx·5xx·네트워크
+ * 실패 전부 `model_api_error_log`에도 별도로 쌓는다(`logModelApiError`). 언제 무슨 요청을
+ * 보냈고 서버가 정확히 뭐라 답했는지 이력으로 남기기 위해서다(2026-08-20 신설,
+ * `0012_model_api_error_log.sql`). 성공은 기록하지 않는다.
+ *
  * 필요 환경변수 (Vercel):
  *   MODEL_API_URL   — 모델 서버 베이스 URL (현재: http://proxy.tipa-gpu.nhncloud.com:30167)
  *   MODEL_API_KEY   — Bearer 토큰
@@ -74,6 +79,36 @@ async function record(lookupId: string, message: string, hard: boolean) {
     .from("new_applications")
     .update(hard ? { status: "error", error_message: message } : { error_message: message })
     .eq("lookup_id", lookupId);
+}
+
+/**
+ * 모델 서버 호출이 실패했을 때만 남기는 이력(`0012_model_api_error_log.sql`).
+ *
+ * `record()`와 다른 점: `record()`는 `new_applications` 행에 **최신 값 하나만** 덮어써서
+ * 재시도가 여러 번이면 이전 실패가 사라진다. 이 로그는 append-only라 "언제부터 안
+ * 됐는지"를 사후에 볼 수 있다 — 2026-08-20에 모델 서버가 통째로 죽었을 때 그걸 알 방법이
+ * 없었다. 성공 호출은 기록하지 않는다(전량 기록은 이 규모에서 실익이 없다).
+ */
+async function logModelApiError(entry: {
+  lookupId: string;
+  taskId: string;
+  requestBody: unknown;
+  httpStatus: number | null;
+  responseBody: string | null;
+  errorMessage: string;
+}) {
+  const supabase = serviceClient();
+  if (!supabase) return;
+  await supabase.from("model_api_error_log").insert({
+    source: "api/score",
+    endpoint: "/model",
+    task_ids: [entry.taskId],
+    lookup_id: entry.lookupId,
+    request_body: entry.requestBody,
+    http_status: entry.httpStatus,
+    response_body: entry.responseBody?.slice(0, 2000) ?? null,
+    error_message: entry.errorMessage,
+  });
 }
 
 export default async function handler(req: any, res: any) {
@@ -119,6 +154,24 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
+  const envelope = {
+    /*
+      ⚠ **`user_id`를 넣지 않는다.** 받은 API 명세에는 body에 `user_id`가 있었지만
+      실제 서버는 `POST /model`에서 그것을 거부한다:
+        422 {"type":"extra_forbidden","loc":["body","user_id"]}
+      빈 body로 찔러 확인한 필수 필드는 **`task_id`·`input` 둘뿐**이고 `options`는 허용된다.
+      호출자 식별은 Bearer 토큰으로 한다. 조회 쪽(`POST /results`)도 마찬가지로
+      `additionalProperties: false`라 `user_id`를 넣으면 거부한다.
+    */
+    // task_id로 조회번호를 그대로 쓴다 — /results가 이 값으로 조회하므로 따로 저장할
+    // 컬럼이 필요 없다. 같은 건을 재제출하면 409 {"detail":"Task ID already exists"}가
+    // 온다 — "이미 큐에 있다"는 뜻이다. (OpenAPI는 202·422만 적어 두었지만 실서버는
+    // 409를 낸다. 2026-08-19 재제출로 확인 — 아래 409 분기를 지우면 안 된다.)
+    task_id: effectiveTaskId,
+    input: built.input,
+    options: { skip_counterfactual: false },
+  };
+
   try {
     const upstream = await fetch(`${baseUrl}/model`, {
       method: "POST",
@@ -126,23 +179,7 @@ export default async function handler(req: any, res: any) {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({
-        /*
-          ⚠ **`user_id`를 넣지 않는다.** 받은 API 명세에는 body에 `user_id`가 있었지만
-          실제 서버는 `POST /model`에서 그것을 거부한다:
-            422 {"type":"extra_forbidden","loc":["body","user_id"]}
-          빈 body로 찔러 확인한 필수 필드는 **`task_id`·`input` 둘뿐**이고 `options`는 허용된다.
-          호출자 식별은 Bearer 토큰으로 한다. 조회 쪽(`POST /results`)도 마찬가지로
-          `additionalProperties: false`라 `user_id`를 넣으면 거부한다.
-        */
-        // task_id로 조회번호를 그대로 쓴다 — /results가 이 값으로 조회하므로 따로 저장할
-        // 컬럼이 필요 없다. 같은 건을 재제출하면 409 {"detail":"Task ID already exists"}가
-        // 온다 — "이미 큐에 있다"는 뜻이다. (OpenAPI는 202·422만 적어 두었지만 실서버는
-        // 409를 낸다. 2026-08-19 재제출로 확인 — 아래 409 분기를 지우면 안 된다.)
-        task_id: effectiveTaskId,
-        input: built.input,
-        options: { skip_counterfactual: false },
-      }),
+      body: JSON.stringify(envelope),
     });
 
     const bodyText = await upstream.text();
@@ -160,6 +197,14 @@ export default async function handler(req: any, res: any) {
           ? "모형 서버 인증에 실패했습니다(토큰 확인 필요)."
           : `모형 서버가 요청을 거부했습니다 (${upstream.status}): ${bodyText.slice(0, 500)}`;
       await record(lookupId, msg, true);
+      await logModelApiError({
+        lookupId,
+        taskId: effectiveTaskId,
+        requestBody: envelope,
+        httpStatus: upstream.status,
+        responseBody: bodyText,
+        errorMessage: msg,
+      });
       res.status(upstream.status).json({ error: msg });
       return;
     }
@@ -167,10 +212,28 @@ export default async function handler(req: any, res: any) {
     // 5xx = 서버 쪽 일시 장애. pending을 유지해 늦게 오는 결과를 잃지 않는다.
     const msg = `모형 서버 오류 (${upstream.status}): ${bodyText.slice(0, 300)}`;
     await record(lookupId, msg, false);
+    await logModelApiError({
+      lookupId,
+      taskId: effectiveTaskId,
+      requestBody: envelope,
+      httpStatus: upstream.status,
+      responseBody: bodyText,
+      errorMessage: msg,
+    });
     res.status(503).json({ error: msg });
   } catch (err) {
+    // 네트워크 자체가 실패한 경우 — 응답이 없으므로 httpStatus·responseBody는 null이다.
+    // 2026-08-20에 모델 서버가 통째로 죽었을 때(TCP는 연결되나 응답 없음) 이 경로로 잡힌다.
     const msg = `모형 서버 호출 실패: ${err instanceof Error ? err.message : String(err)}`;
     await record(lookupId, msg, false);
+    await logModelApiError({
+      lookupId,
+      taskId: effectiveTaskId,
+      requestBody: envelope,
+      httpStatus: null,
+      responseBody: null,
+      errorMessage: msg,
+    });
     res.status(503).json({ error: msg });
   }
 }

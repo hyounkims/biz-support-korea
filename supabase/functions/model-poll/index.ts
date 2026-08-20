@@ -173,10 +173,43 @@ interface BatchResultItem {
 }
 
 /**
+ * `/results` 호출이 실패했을 때만 남기는 이력(`0012_model_api_error_log.sql`,
+ * `api/score.ts`의 같은 이름 함수와 대응). 성공 호출은 기록하지 않는다.
+ */
+async function logModelApiError(
+  supabase: ReturnType<typeof createClient>,
+  entry: {
+    taskIds: string[];
+    lookupId: string | null;
+    requestBody: unknown;
+    httpStatus: number | null;
+    responseBody: string | null;
+    errorMessage: string;
+  },
+): Promise<void> {
+  await supabase.from("model_api_error_log").insert({
+    source: "model-poll",
+    endpoint: "/results",
+    task_ids: entry.taskIds,
+    lookup_id: entry.lookupId,
+    request_body: entry.requestBody,
+    http_status: entry.httpStatus,
+    response_body: entry.responseBody?.slice(0, 2000) ?? null,
+    error_message: entry.errorMessage,
+  });
+}
+
+/**
  * `POST /results` 한 번으로 여러 건을 조회하고, 확정된 것만 DB에 쓴다.
  *
- * 401·5xx일 때는 **아무것도 쓰지 않는다** — 일시적일 수 있고, 덮으면 늦게 오는 결과를 잃는다.
- * 그때는 전 건을 `upstream_*` 상태로 돌려 호출부가 그대로 pending을 유지하게 한다.
+ * 401·5xx·네트워크 실패일 때는 **DB 행을 아무것도 바꾸지 않는다** — 일시적일 수 있고,
+ * 덮으면 늦게 오는 결과를 잃는다. 그때는 전 건을 `upstream_*`/`network_error` 상태로
+ * 돌려 호출부가 그대로 pending을 유지하게 한다.
+ *
+ * 다만 **호출 자체는 `model_api_error_log`에 남긴다**(`logModelApiError`) — 이전에는
+ * 이 실패가 완전히 조용했다. 2026-08-20에 모델 서버가 통째로 죽었을 때(TCP는 연결되나
+ * 응답 없음) `fetch`가 예외를 던지는데, 그걸 try/catch 없이 두면 이 함수 밖(`runLoop`의
+ * tick 단위 catch)에서 조용히 삼켜져 흔적이 하나도 안 남았다.
  */
 async function pollMany(
   supabase: ReturnType<typeof createClient>,
@@ -188,15 +221,45 @@ async function pollMany(
   if (targets.length < MIN_TASK_IDS) return [];
   // 서버 조회는 modelTaskId로 한다 — 폴백 재제출 후에는 lookupId와 다르다(위 참조).
   const taskIds = targets.map((t) => t.modelTaskId);
+  const lookupIds = targets.map((t) => t.lookupId);
+  const requestBody = { task_ids: taskIds };
 
-  const res = await fetch(`${baseUrl}/results`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-    // ⚠ user_id를 넣지 않는다 — additionalProperties: false다(위 참조).
-    body: JSON.stringify({ task_ids: taskIds }),
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${baseUrl}/results`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      // ⚠ user_id를 넣지 않는다 — additionalProperties: false다(위 참조).
+      body: JSON.stringify(requestBody),
+    });
+  } catch (err) {
+    const msg = `모델 서버 호출 실패: ${err instanceof Error ? err.message : String(err)}`;
+    await logModelApiError(supabase, {
+      taskIds,
+      lookupId: null,
+      requestBody,
+      httpStatus: null,
+      responseBody: null,
+      errorMessage: msg,
+    });
+    return lookupIds.map((lookupId) => ({
+      lookupId,
+      status: "network_error",
+      queuePosition: null,
+      written: null,
+    }));
+  }
 
   if (res.status === 401 || res.status >= 500) {
+    const bodyText = await res.text().catch(() => "");
+    await logModelApiError(supabase, {
+      taskIds,
+      lookupId: null,
+      requestBody,
+      httpStatus: res.status,
+      responseBody: bodyText,
+      errorMessage: `모델 서버가 /results를 거부·오류 (${res.status}): ${bodyText.slice(0, 300)}`,
+    });
     return targets.map(({ lookupId }) => ({
       lookupId,
       status: `upstream_${res.status}`,
