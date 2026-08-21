@@ -124,7 +124,7 @@ export default function Preview() {
             size="lg"
             className="disabled:cursor-not-allowed"
           >
-            실제 심사 받기
+            심층 가상 심사 받기
           </UiButton>
         </div>
         {gate && !gate.open ? (
