@@ -8,7 +8,7 @@
  * 데이터 출처 2단 폴백 — ① nav state(첫 렌더) → ② new_applications.input_query(새로고침).
  * localStorage는 쓰지 않는다(설계 §11).
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { resolveCase } from "../adapters/resolve";
 import {
@@ -27,7 +27,7 @@ import type {
   ScoringRequest,
 } from "../domain/types";
 import type { ResultOrigin } from "../adapters/resolve";
-import { matchQueryOf } from "../domain/query";
+import { matchQueryOf, type ScoringExtras } from "../domain/query";
 import {
   DECISION_STYLE,
   HUMAN_REVIEW_NOTICE,
@@ -50,6 +50,9 @@ import ScoringWaitPanel from "../components/ScoringWaitPanel";
 import ModelPredictionShell from "../components/ModelPredictionShell";
 import ModelPerformance from "../components/ModelPerformance";
 import { surnameOnly } from "../lib/mask";
+import { scrollToAnchor } from "../lib/scroll";
+import { extrasFromScoringRequest } from "../domain/applyForm";
+import UiButton from "../components/ui/Button";
 import { eunNeun } from "../lib/josa";
 import { getIndustryStat, getIndustryFundStat } from "../adapters/industryStats";
 import { comparePosition } from "../lib/comparePosition";
@@ -58,6 +61,11 @@ import { useProgressStep } from "../components/AppShell";
 interface NavState {
   match?: DetailMatchResult;
   applied?: boolean;
+  /**
+   * 방금 제출한 13개 입력(`/apply`에서 실어 보낸다) — "다시 심사받기"의 첫 렌더용 지름길.
+   * 정본은 서버의 `input_query`다(새로고침하면 이 값은 사라진다, 설계 §11).
+   */
+  extras?: ScoringExtras;
 }
 
 export default function Result() {
@@ -108,6 +116,46 @@ export default function Result() {
   const [pollStopped, setPollStopped] = useState(false);
   /** [다시 확인]을 누르면 올라가 폴링 effect를 처음부터 다시 돌린다 */
   const [retryTick, setRetryTick] = useState(0);
+  /**
+   * 탭 바 앵커 — 탭을 옮길 때 문서 맨 위가 아니라 여기로 올린다. 맨 위로 올리면 접수 안내와
+   * 신청 정보 요약을 매번 다시 지나쳐야 해서 정작 누른 탭이 화면 아래에 남는다.
+   */
+  const tabBarRef = useRef<HTMLDivElement>(null);
+  /** 직전 폴에서 대기 중이었는가 — 결과 도착 순간을 판별한다(위 switchToModelTab 주석 참조) */
+  const wasPendingRef = useRef(false);
+  /** 현재 탭을 폴링 클로저에서도 최신값으로 읽기 위한 거울 */
+  const tabRef = useRef<TabKey>(tab);
+  tabRef.current = tab;
+  /**
+   * 대기 중에 다른 탭을 보고 있다가 결과가 도착하면 모델링 탭으로 되돌린다.
+   *
+   * 왜 필요한가: 대기 패널이 "기다리는 동안 통계 비교를 먼저 보기"로 사용자를 탭 ②로
+   * 보내는데, **돌아올 길이 없었다**(`setTab("model")` 호출이 저장소 어디에도 없었다).
+   * 결과가 와도 활성 탭은 그대로라, 기다리던 결과를 코앞에 두고 못 보는 상태가 됐다.
+   *
+   * 읽던 화면을 빼앗지 않도록 **대기 중이었다가 도착한 순간에만** 발동한다 — 이미 결과를
+   * 본 뒤 사용자가 직접 통계 탭으로 간 경우에는 건드리지 않는다.
+   */
+  function switchToModelTab() {
+    /*
+      **이미 모델 탭이면 아무것도 하지 않는다.** 초기 탭이 "model"이라 탭을 한 번도 옮기지
+      않은 사용자가 다수인데, 그들에게까지 스크롤을 옮기면 결과가 도착하는 순간 읽던 화면이
+      멋대로 튄다. 전환이 실제로 일어날 때만 위치를 다시 잡는다.
+
+      `tab` state가 아니라 ref로 읽는 이유: 이 함수는 폴링 effect(deps `[lookupId, retryTick]`)
+      안에서 불리므로 클로저의 `tab`은 effect가 돌던 시점 값으로 굳어 있다.
+    */
+    if (tabRef.current === "model") return;
+    setTab("model");
+    // 탭 패널은 `hidden` 토글이라 세 탭이 스크롤을 공유한다 — 전환만 하면 엉뚱한 위치가 보인다.
+    requestAnimationFrame(() => scrollToAnchor(tabBarRef.current));
+  }
+
+  /** 탭을 옮길 때는 항상 탭 바로 위치를 다시 잡는다(패널 높이가 달라 스크롤이 어긋난다) */
+  function goToTab(next: TabKey) {
+    setTab(next);
+    requestAnimationFrame(() => scrollToAnchor(tabBarRef.current));
+  }
 
   useEffect(() => {
     staticStatsAdapter
@@ -141,16 +189,29 @@ export default function Result() {
       setLoading(false);
 
       if (outcome.kind === "ready") {
+        /*
+          **직전까지 대기 중이었다면** 기다리던 결과가 방금 도착한 것이다 — 다른 탭을 보고
+          있었더라도 모델링 탭으로 되돌린다. 처음부터 결과가 있던 경우(과거 사례·새로고침)에는
+          화면을 건드리지 않는다.
+          `pending` state가 아니라 ref로 판단하는 이유: setState 업데이터는 순수해야 해서
+          그 안에서 탭 전환 같은 부수효과를 낼 수 없다(StrictMode에서 두 번 불린다).
+        */
+        if (wasPendingRef.current) {
+          wasPendingRef.current = false;
+          switchToModelTab();
+        }
+        setPending(false);
         setResult(outcome.result);
         setOrigin(outcome.origin);
         setOutcome(outcome.outcome ?? null);
         setDecision(outcome.decision ?? null);
         setInputQuery(outcome.inputQuery ?? null);
-        setPending(false);
         setRegionFallbackApplied(Boolean(outcome.regionFallbackApplied));
         if (!navState.match) void restoreMatch(outcome.inputQuery);
       } else if (outcome.kind === "pending") {
         setPending(true);
+        // 다음 폴에서 결과가 오면 "기다리다 도착했다"로 판단할 근거
+        wasPendingRef.current = true;
         setRegionFallbackApplied(Boolean(outcome.regionFallbackApplied));
         /*
           화면에 보여주는 건 `serverQueuePosition ?? queueRank`다. 둘 다 `model-poll` 배치
@@ -179,11 +240,25 @@ export default function Result() {
           timer = setTimeout(poll, 3000);
         }
       } else if (outcome.kind === "error") {
+        /*
+          실패도 "기다리던 심사가 끝난" 순간이다 — 성공했을 때와 똑같이 모델 탭으로 되돌린다.
+          안 그러면 통계 탭을 보던 사용자는 심사가 실패한 사실도, 재시도 버튼도 못 본다
+          (그 버튼들이 전부 모델 탭 안에 있다).
+        */
+        if (wasPendingRef.current) {
+          wasPendingRef.current = false;
+          switchToModelTab();
+        }
         setScoreError(outcome.message);
         setPending(false);
         setRegionFallbackApplied(Boolean(outcome.regionFallbackApplied));
+        setInputQuery(outcome.inputQuery ?? null);
         if (!navState.match) void restoreMatch(outcome.inputQuery);
       } else {
+        if (wasPendingRef.current) {
+          wasPendingRef.current = false;
+          switchToModelTab();
+        }
         setNotFound(true);
         setPending(false);
       }
@@ -239,6 +314,42 @@ export default function Result() {
     "기본값으로 계산됐다"는 거짓말이 과거 건에 붙는다(설계 §9.3 ⑨·⑫와 같은 누출).
   */
   const defaulted = result && !isPastCase ? defaultedFactors(inputQuery) : [];
+  /*
+    재심사 — 지난번 입력을 되살릴 재료.
+
+    `inputQuery`는 서버에 저장된 요청(`new_applications.input_query`)이라 13개 입력을 전부
+    담고 있다. nav state가 아니라 이쪽을 쓰는 이유: nav state는 새로고침 한 번에 사라지는데
+    (설계 §11, localStorage 금지) 조회번호로 다시 들어온 사람도 재심사할 수 있어야 한다.
+    과거 사례(`client_results`)는 남의 이력이라 재심사 대상이 아니다.
+  */
+  const rescoreExtras = isPastCase
+    ? null
+    : inputQuery
+      ? extrasFromScoringRequest(inputQuery)
+      : (navState.extras ?? null);
+  /*
+    **심사가 실패한 건에도 띄운다.** `result`를 조건에 걸면 정작 다시 받아야 할 사람
+    (모형이 INFERENCE_FAILED를 낸 건 등)에게만 버튼이 안 뜬다 — 가장 필요한 경로다.
+    아직 대기 중일 때는 띄우지 않는다(진행 중인 심사를 두고 또 넣게 만들 이유가 없다).
+  */
+  const rescoreDone = Boolean(result) || scoreError != null;
+  const canRescore = Boolean(rescoreDone && !pending && match && rescoreExtras);
+
+  /** 13개 항목만 고쳐 다시 심사 — 업종·금액·신용평점 등 심사에 들어가는 값이 전부 여기 있다 */
+  function goRescoreDetails() {
+    if (!match || !rescoreExtras) return;
+    navigate("/apply", {
+      state: { match, region: rescoreExtras.region, extras: rescoreExtras },
+    });
+  }
+  /** 통계 비교 조건(업력·연매출·희망금액)부터 다시 — 13개 입력은 그대로 이어진다 */
+  function goRescoreConditions() {
+    if (!match || !rescoreExtras) return;
+    navigate("/", {
+      state: { prefill: match.query, region: rescoreExtras.region, extras: rescoreExtras },
+    });
+  }
+
   /** 경과 분 — 대기 패널과 상태 배너가 같은 값을 쓰게 상위에서 계산한다 */
   const elapsedMin =
     pendingSince != null
@@ -317,23 +428,48 @@ export default function Result() {
           ② 통계 비교   : 정적 JSON + 내 입력뿐이라 **항상** 채워져 있다 (설계 §7.1의 핵심 제약)
           ③ 모형 성능   : 정적 JSON. 담당자 화면과 같은 컴포넌트를 써 수치가 갈라지지 않는다
         탭으로 나누면 ②의 발견성이 떨어지므로 대기 패널에서 ②로 보내는 링크를 둔다.
+
+        **대기 중에는 탭마다 상태를 적는다.** 예전에는 탭 바가 평상시와 완전히 같아서
+        (배지도 스피너도 없이 라벨만) "지금 다른 탭을 볼 수 있다"는 게 전혀 드러나지 않았다.
+        ①은 계산 중이고 ②③은 지금 바로 볼 수 있다는 사실 자체가 안내가 된다.
       */}
-      <div role="tablist" className="mb-4 flex gap-1 rounded-2xl border border-slate-200 bg-slate-50 p-1">
-        {tabs.map((t) => (
-          <button
-            key={t.key}
-            role="tab"
-            aria-selected={activeTab === t.key}
-            onClick={() => setTab(t.key)}
-            className={`flex-1 rounded-lg px-3 py-2 text-sm font-medium transition ${
-              activeTab === t.key
-                ? "bg-white text-slate-900 shadow-sm"
-                : "text-slate-500 hover:text-slate-700"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+      <div
+        ref={tabBarRef}
+        role="tablist"
+        className="mb-4 flex gap-1 rounded-2xl border border-slate-200 bg-slate-50 p-1"
+      >
+        {tabs.map((t) => {
+          const hint = tabHint(t.key, { pending, pollStopped });
+          return (
+            <button
+              key={t.key}
+              role="tab"
+              aria-selected={activeTab === t.key}
+              onClick={() => {
+                // 탭 패널이 `hidden` 토글이라 세 탭이 스크롤을 공유한다 — 탭 바로 올려 준다.
+                goToTab(t.key);
+              }}
+              className={`flex-1 rounded-lg px-2 py-2 text-sm font-medium transition ${
+                activeTab === t.key
+                  ? "bg-white text-slate-900 shadow-sm"
+                  : "text-slate-500 hover:text-slate-700"
+              }`}
+            >
+              <span className="flex flex-col items-center leading-tight">
+                <span className="flex items-center gap-1">
+                  {/* 계산 중인 탭에만 점이 뛴다 — 어디가 아직 안 됐는지 한눈에 */}
+                  {hint?.busy && (
+                    <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-brand-500" />
+                  )}
+                  {t.label}
+                </span>
+                {hint && (
+                  <span className={`text-[11px] font-normal ${hint.className}`}>{hint.text}</span>
+                )}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {/* ── 탭 ① 모델링 예측 ── */}
@@ -572,7 +708,7 @@ export default function Result() {
           elapsedMin={elapsedMin}
           pollStopped={pollStopped}
           onRetry={() => setRetryTick((t) => t + 1)}
-          onSeeStats={() => setTab("stats")}
+          onSeeStats={() => goToTab("stats")}
         />
       ) : pending && !pollStopped ? (
         /* 대기 순번이 없으면(대부분의 경우) 곧장 이 단계로 — 접수하면 바로 심사를 받는다 */
@@ -581,7 +717,7 @@ export default function Result() {
           elapsedMin={elapsedMin}
           pollStopped={false}
           onRetry={() => setRetryTick((t) => t + 1)}
-          onSeeStats={() => setTab("stats")}
+          onSeeStats={() => goToTab("stats")}
         />
       ) : lookupId ? (
         /*
@@ -592,7 +728,7 @@ export default function Result() {
           lookupId={lookupId}
           stalled={pollStopped}
           onRetry={() => setRetryTick((t) => t + 1)}
-          onSeeStats={() => setTab("stats")}
+          onSeeStats={() => goToTab("stats")}
         />
       ) : null}
       </div>
@@ -626,11 +762,42 @@ export default function Result() {
         )}
       </div>
 
+      {/*
+        다시 심사받기 — 눈에 띄는 자리에 따로 둔다.
+
+        예전에는 아래 "재신청 안내" 카드의 작은 링크가 전부였고, 그마저 state 없이 첫 화면으로
+        보내서 **13개 입력이 통째로 사라졌다.** 조건 하나만 바꿔 보려던 사람이 신용평점부터
+        다시 채워야 했다. 지금은 지난 입력을 그대로 들고 가고, 어디부터 고칠지 두 갈래로 나눈다.
+        심사 결과가 있을 때만 보인다(과거 사례는 남의 이력이라 대상이 아니다).
+      */}
+      {canRescore && (
+        <section className="mt-4 rounded-2xl border border-brand-200 bg-brand-50 p-5">
+          <h2 className="text-sm font-semibold text-slate-800">
+            {scoreError ? "다시 심사받기" : "조건을 바꿔 다시 심사받기"}
+          </h2>
+          <p className="mt-1 text-xs leading-relaxed text-slate-600">
+            {scoreError
+              ? "이번에 입력하신 내용이 그대로 채워진 채 열립니다. 값을 확인·수정한 뒤 다시 접수하실 수 있습니다."
+              : "이번에 입력하신 내용이 그대로 채워진 채 열립니다. 고치고 싶은 값만 바꾸면 됩니다"}
+            {!scoreError && " — 심사는 새 조회번호로 다시 접수됩니다."}
+          </p>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <UiButton onClick={goRescoreDetails} size="lg">
+              입력값 고쳐서 다시 심사 →
+            </UiButton>
+            <UiButton onClick={goRescoreConditions} variant="secondary" size="lg">
+              업력·매출 조건부터 다시
+            </UiButton>
+          </div>
+        </section>
+      )}
+
       {/* 다음 행동 */}
       <section className="mt-4 grid gap-3 sm:grid-cols-3">
         <ActionCard title="재신청 안내" desc="조건 변경 후 다시 확인할 수 있습니다.">
           <button
-            onClick={() => navigate("/")}
+            /* 지난 입력을 들고 갈 수 있으면 그렇게 한다 — state 없이 보내면 전부 날아간다 */
+            onClick={() => (canRescore ? goRescoreConditions() : navigate("/"))}
             className="text-sm font-semibold text-slate-700 hover:underline"
           >
             다른 조건으로 →
@@ -725,6 +892,26 @@ function tabsFor(isPastCase: boolean): { key: TabKey; label: string }[] {
         { key: "stats", label: "통계 비교" },
         { key: "perf", label: "모형 성능" },
       ];
+}
+
+/**
+ * 대기 중 탭 라벨 아래 붙는 한 줄 — "지금 무엇을 볼 수 있는가"를 탭 바 자체가 말하게 한다.
+ *
+ * 심사가 끝나면 전부 사라진다(`null`) — 볼 수 있는 게 당연해진 뒤에도 안내가 남아 있으면
+ * 글자만 늘어난다. 결과가 이미 있는 화면(과거 사례·새로고침)에서는 처음부터 뜨지 않는다.
+ */
+function tabHint(
+  key: TabKey,
+  s: { pending: boolean; pollStopped: boolean },
+): { text: string; className: string; busy?: boolean } | null {
+  if (!s.pending) return null;
+  if (key === "model") {
+    return s.pollStopped
+      ? { text: "응답 지연", className: "text-orange-600" }
+      : { text: "계산 중", className: "text-brand-600", busy: true };
+  }
+  // ②③은 정적 데이터라 심사와 무관하게 항상 채워져 있다(설계 §7.1의 핵심 제약).
+  return { text: "지금 볼 수 있어요", className: "text-slate-400" };
 }
 
 /** 담당자 결정 배지 색 — 트랙 색과 구분되게 둔다(결정은 트랙이 아니다) */

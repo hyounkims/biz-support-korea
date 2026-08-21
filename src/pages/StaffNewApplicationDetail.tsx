@@ -8,7 +8,7 @@
  * 모델 결과는 부가 정보이므로, 그게 없다는 이유로 사용자 제출 정보까지 가리지 않는다.
  */
 import { useEffect, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   DECISION_LABEL,
   getApplicationRow,
@@ -53,6 +53,7 @@ function inputValueLabel(
 export default function StaffNewApplicationDetail() {
   const { lookupId } = useParams<{ lookupId: string }>();
   const navigate = useNavigate();
+  const location = useLocation();
   const [row, setRow] = useState<ApplicationRow | null>(null);
   const [loading, setLoading] = useState(true);
   /**
@@ -102,6 +103,21 @@ export default function StaffNewApplicationDetail() {
       clearTimeout(timer);
     };
   }, [lookupId]);
+
+  /**
+   * 검토 리스트로 복귀 — **뒤로가기**를 쓴다.
+   *
+   * `navigate("/staff")`(PUSH)로 새로 밀면 리스트가 맨 위에서 열려, 긴 표의 아래쪽 건을
+   * 처리하고 돌아온 담당자가 다음 건을 찾으러 매번 다시 내려가야 한다. 뒤로가기는
+   * 브라우저가 보던 행 위치를 복원해 주고, `AppShell`의 스크롤 리셋도 POP은 건너뛴다.
+   *
+   * 조회번호 링크 등으로 상세에 곧장 들어와 되돌아갈 이력이 없으면(`location.key`가
+   * `"default"`) 리스트로 새로 이동한다.
+   */
+  function backToList() {
+    if (location.key === "default") navigate("/staff");
+    else navigate(-1);
+  }
 
   /**
    * 담당자 결정 저장. 저장이 성공하면 로컬 행도 즉시 갱신해 화면이 바로 바뀌게 한다
@@ -169,7 +185,7 @@ export default function StaffNewApplicationDetail() {
       */}
       <header className="sticky top-10 z-10 -mx-4 mb-4 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur print:static print:bg-transparent">
         <button
-          onClick={() => navigate("/staff")}
+          onClick={backToList}
           className="text-sm text-slate-400 hover:text-slate-600"
         >
           ← 검토 리스트

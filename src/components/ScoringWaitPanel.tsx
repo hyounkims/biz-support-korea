@@ -154,13 +154,26 @@ export default function ScoringWaitPanel({
         </div>
       </div>
 
-      {/* 탭으로 옮기면서 떨어진 통계 발견성을 메운다 */}
-      <button
-        onClick={onSeeStats}
-        className="mt-7 text-sm font-medium text-brand-300 underline decoration-brand-500/40 underline-offset-4 hover:text-brand-200"
-      >
-        기다리는 동안 통계 비교를 먼저 보기 →
-      </button>
+      {/*
+        탭으로 옮기면서 떨어진 통계 발견성을 메운다.
+
+        예전에는 다크 패널 맨 아래 작은 밑줄 링크였는데 "다른 탭을 볼 수 있다"는 게 전혀
+        와닿지 않는다는 피드백이 있었다. 눌러야 할 것으로 보이게 버튼으로 올리고,
+        **기다리는 동안 화면을 떠나도 된다는 사실**을 한 줄로 덧붙인다.
+        결과가 오면 이 탭으로 자동으로 되돌아오므로 놓칠 걱정이 없다는 것도 함께 말한다.
+      */}
+      <div className="mt-8 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-4">
+        <p className="text-sm text-slate-400">
+          기다리는 동안 <strong className="text-slate-200">다른 탭을 보실 수 있어요.</strong>{" "}
+          심사가 끝나면 이 탭으로 자동으로 돌아옵니다.
+        </p>
+        <button
+          onClick={onSeeStats}
+          className="mt-3 rounded-full bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-500"
+        >
+          통계 비교 먼저 보기 →
+        </button>
+      </div>
 
       <p className="mt-7 text-xs leading-relaxed text-slate-600">
         GLM · Random Forest · LightGBM · XGBoost · CatBoost — 5개 모델의 예측을 함께 사용해요

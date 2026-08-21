@@ -26,6 +26,7 @@ import type {
   FieldRangeKey,
   MatchQuery,
   OwnershipType,
+  ScoringRequest,
 } from "./types";
 import { resolveAmount, resolveSales, resolveAge } from "./bands";
 import { eulReul, eunNeun, iGa } from "../lib/josa";
@@ -146,6 +147,18 @@ export interface Prefill {
  * `rollupSuffix`를 받는 이유: rollup 키(`food:__other__`)는 합성 키라 표준산업분류 코드가
  * 아니다. 그대로 보내면 모형이 업종위험을 계산할 수 없어(전체의 16%) 사용자가 정확한
  * 업종을 고르게 해야 한다.
+ *
+ * ## 두 가지 호출 맥락 — "처음 채우기"와 "되살리기"
+ *
+ * ① Landing/Preview에서 처음 넘어올 때: `extras`에 조건 입력분(소재지·신용점수·매출)만 있고
+ *    나머지는 조건에서 **유도**해야 한다(희망금액→원금, 업력→개업연월).
+ * ② 재심사로 되돌아올 때: `extras`가 지난번에 사용자가 **직접 넣은 13개 값을 전부** 담고
+ *    있다. 이때는 유도하지 않고 그대로 되살린다.
+ *
+ * 그래서 모든 필드가 "`extras`에 있으면 그 값, 없으면 유도"다. **`approxFields`도 같은
+ * 조건으로 따라가야 한다** — 사용자가 손으로 확정한 개업연월·원금에 "계산된 값입니다,
+ * 정확한 값으로 고쳐 주세요"라는 경고를 다시 붙이면 화면이 사실과 다른 말을 하게 된다
+ * (이 파일 헤더의 "프리필은 근사임을 밝힌다"는 근사일 때만 성립하는 약속이다).
  */
 export function buildPrefill(
   query: MatchQuery,
@@ -157,35 +170,85 @@ export function buildPrefill(
   const isRollup = query.industryKey.endsWith(rollupSuffix);
 
   // 희망금액을 원금으로 쓴다 — 실제 원금은 심사 후 확정되므로 근사다.
-  const amountManwon = resolveAmount(query.amountManwon, query.amountBand);
-  approx.push("principalWon");
+  // 되살리기(재심사)라면 사용자가 확정한 원금이 있으므로 유도하지 않는다.
+  const principalWon =
+    extras.principalWon != null
+      ? String(Math.round(extras.principalWon))
+      : String(Math.round(resolveAmount(query.amountManwon, query.amountBand) * MANWON));
+  if (extras.principalWon == null) approx.push("principalWon");
 
   // 연매출 1개를 작년 매출로 쓴다. Y-2·Y-3는 유도할 근거가 없어 비워 둔다 —
   // 같은 값을 세 칸에 복사하면 매출변동성이 0으로 계산되어 **없는 안정성을 만들어낸다.**
   const salesManwon = extras.salesY1Manwon ?? resolveSales(query.salesManwon, query.salesBand);
   if (extras.salesY1Manwon == null) approx.push("salesY1Won");
 
-  const bizAgeYears = resolveAge(query.bizAgeYears, query.bizAgeBand);
-  approx.push("openedYm");
+  // 개업연월은 업력에서 역산하는데 `today` 기준이라 날짜가 지나면 값이 흔들린다.
+  // 저장된 값이 있으면 반드시 그쪽을 쓴다 — 재심사마다 개업일자가 바뀌면 모형 입력이 달라진다.
+  const openedYm = extras.openedYm ?? openedYmFromBizAge(resolveAge(query.bizAgeYears, query.bizAgeBand), today);
+  if (extras.openedYm == null) approx.push("openedYm");
 
   return {
     approxFields: approx,
+    /*
+      rollup 업종이면 코드를 되살렸더라도 **검색 UI는 계속 띄운다.** 저장된 코드가 있다고
+      숨겨 버리면 재심사에서 업종을 바꿀 방법이 사라진다 — rollup 사용자에게는 이 화면이
+      코드를 고르는 유일한 자리라 빠져나갈 길이 없어진다. 코드는 채우고 선택권은 남긴다.
+    */
     needsIndustryCode: isRollup,
     form: {
       creditScore: extras.creditScore != null ? String(extras.creditScore) : "",
-      sohoScore: "",
-      industryCode: isRollup ? "" : query.industryKey,
+      sohoScore: extras.sohoScore != null ? String(extras.sohoScore) : "",
+      industryCode: extras.industryCode ?? (isRollup ? "" : query.industryKey),
       fundType: query.fundType,
-      principalWon: String(Math.round(amountManwon * MANWON)),
+      principalWon,
       salesY1Won: String(Math.round(salesManwon * MANWON)),
-      salesY2Won: extras.salesY2Manwon != null ? String(extras.salesY2Manwon * MANWON) : "",
-      salesY3Won: extras.salesY3Manwon != null ? String(extras.salesY3Manwon * MANWON) : "",
-      openedYm: openedYmFromBizAge(bizAgeYears, today),
+      /*
+        ⚠ `Math.round`가 반드시 있어야 한다. 폼은 원 단위로 받아 만원으로 나눠 저장하는데
+        (`extrasFromApplyForm`), 되살릴 때 다시 곱하면 부동소수 오차가 남는다 —
+        123,456,789원 → 12345.6789만원 → ×10000 = `123456789.00000001`. 임의 금액의 13.7%가
+        여기 걸린다. 그 문자열이 숫자 칸으로 들어가면 소수점이 **제거**되면서
+        `12,345,678,900,000,001`(약 1경)로 표시된다. Y1은 원래 감싸고 있었는데 Y2·Y3만 빠져
+        있었고, 재심사 경로가 생기기 전에는 이 분기에 도달할 일이 없어 드러나지 않았다.
+      */
+      salesY2Won:
+        extras.salesY2Manwon != null ? String(Math.round(extras.salesY2Manwon * MANWON)) : "",
+      salesY3Won:
+        extras.salesY3Manwon != null ? String(Math.round(extras.salesY3Manwon * MANWON)) : "",
+      openedYm,
       region: extras.region ?? "",
-      ownershipType: "",
-      employeeCount: "",
+      ownershipType: extras.ownershipType ?? "",
+      // 0명이 정상값이라 `!= null`로 봐야 한다 — falsy 검사면 0을 미입력으로 삼킨다(§9.3 ⑯).
+      employeeCount: extras.employeeCount != null ? String(extras.employeeCount) : "",
       priorFundHistory: extras.priorFundHistory ?? "",
     },
+  };
+}
+
+/**
+ * 지난 심사 요청(`new_applications.input_query`) → 폼 프리필용 `extras`.
+ *
+ * `extrasFromApplyForm`(폼 → 요청)의 역방향이다. `ScoringRequest`는 `ScoringExtras`의
+ * 필드를 평면으로 모두 갖고 있어서 그대로 뽑아 쓰면 된다 — 재심사에서 지난 입력을
+ * 되살리는 유일한 신뢰 경로다(nav state는 새로고침 한 번에 사라진다, 설계 §11).
+ *
+ * `null`도 그대로 옮긴다 — 신용평점의 `null`은 "모름"이라는 **사용자의 답**이지 미입력이
+ * 아니다. `?? undefined`로 뭉개면 다음 화면에서 답한 적 없는 것처럼 보인다.
+ */
+export function extrasFromScoringRequest(req: ScoringRequest): ScoringExtras {
+  return {
+    region: req.region,
+    creditBand: req.creditBand,
+    creditScore: req.creditScore,
+    salesY1Manwon: req.salesY1Manwon,
+    salesY2Manwon: req.salesY2Manwon,
+    salesY3Manwon: req.salesY3Manwon,
+    priorFundHistory: req.priorFundHistory,
+    sohoScore: req.sohoScore,
+    industryCode: req.industryCode,
+    principalWon: req.principalWon,
+    openedYm: req.openedYm,
+    ownershipType: req.ownershipType,
+    employeeCount: req.employeeCount,
   };
 }
 

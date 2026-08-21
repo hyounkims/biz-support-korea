@@ -12,8 +12,8 @@
  * 사이드바는 좁은 화면에서 접히는데, 공공성 고지(설계 §1.1-4)는 화면 크기와 무관하게
  * 항상 보여야 하기 때문이다.
  */
-import { createContext, useContext, useEffect, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { createContext, useContext, useEffect, useLayoutEffect, useState } from "react";
+import { useLocation, useNavigationType } from "react-router-dom";
 import ExperienceBadge from "./ExperienceBadge";
 import SideNav from "./SideNav";
 import ApplicantProgressPanel from "./ApplicantProgressPanel";
@@ -42,10 +42,40 @@ function stepFromPath(pathname: string): number {
   return 1;
 }
 
+/**
+ * 화면을 옮기면 스크롤을 맨 위로 올린다.
+ *
+ * 스크롤 주체는 `document`다 — 이 셸에 고정 높이나 `overflow` 컨테이너가 없어서
+ * `window.scrollTo`가 그대로 먹는다(sticky 요소들이 뷰포트 기준으로 도는 것이 그 증거다).
+ * 페이지마다 넣지 않고 여기 한 곳에 두면 라우트 전환 12곳이 전부 덮인다.
+ *
+ * **뒤로/앞으로(POP)는 예외**다 — 브라우저의 위치 복원이 살아 있다(이 앱은 react-router의
+ * `ScrollRestoration`을 쓰지 않아 `history.scrollRestoration`이 `auto`로 남아 있다).
+ * `/apply`의 "← 가상 결과로"와 브라우저 뒤로가기가 여기 해당하고, 담당자가 검토 리스트로
+ * 돌아갈 때도 이 경로를 타 **보던 행 위치가 복원된다**(그래서 상세 화면의 "← 검토 리스트"는
+ * `navigate("/staff")`가 아니라 뒤로가기를 쓴다 — `StaffNewApplicationDetail` 참조).
+ *
+ * 목적지 경로로 예외를 두지 않는 이유: `/staff`를 통째로 빼면 사이드바에서 처음 들어올 때도
+ * 스크롤이 안 올라가고, 정작 "리스트로 복귀"에서는 상세 화면의 스크롤 위치가 남을 뿐
+ * 보던 행으로 돌아가지도 못한다. 복원은 POP이 해야 하는 일이다.
+ *
+ * `useLayoutEffect`인 이유: 페인트 전에 올려야 새 화면이 중간에서 시작했다가 튀는 것이
+ * 보이지 않는다.
+ */
+function useScrollToTopOnNavigate(pathname: string) {
+  const navType = useNavigationType();
+  useLayoutEffect(() => {
+    if (navType === "POP") return;
+    window.scrollTo(0, 0);
+  }, [pathname, navType]);
+}
+
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const isStaff = pathname.startsWith("/staff");
   const [step, setStep] = useState(() => stepFromPath(pathname));
+
+  useScrollToTopOnNavigate(pathname);
 
   // 경로가 바뀌면 일단 경로 기준으로 되돌린다 — 화면이 더 정확한 값을 알면 곧 덮어쓴다.
   useEffect(() => {

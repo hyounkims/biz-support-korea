@@ -453,6 +453,132 @@ check(parseNumberAllowZero("0") === 0, "0은 여전히 유효값이다 (미입�
 check(parseNumberAllowZero("") === null, "빈 문자열은 미입력");
 check(parseNumberAllowZero("1000") === 1000, "콤마 없는 입력도 그대로 동작");
 
+/* ─────────────── 재심사 — 지난 입력이 그대로 되살아나는가 ─────────────── */
+/*
+  결과 화면의 "다시 심사받기"는 서버에 저장된 input_query에서 13개를 되살린다. 예전 buildPrefill은
+  6개만 읽고 원금·개업연월은 매번 다시 유도해서, 손으로 확정한 값이 "계산된 근사값입니다"
+  경고와 함께 되돌아왔다 — 화면이 사실과 다른 말을 하는 유형(§9.3)이다.
+*/
+const { buildPrefill, extrasFromApplyForm, extrasFromScoringRequest } = await server.ssrLoadModule(
+  "/src/domain/applyForm.ts",
+);
+const { scoringRequestOf } = await server.ssrLoadModule("/src/domain/query.ts");
+
+const rsQuery = {
+  industryGroup: "food",
+  industryKey: "56111",
+  fundType: "스마트자금(운전)",
+  bizAgeBand: "b3",
+  salesBand: "s2",
+  amountBand: "a2",
+  bizAgeYears: 4.42,
+  salesManwon: 41515,
+  amountManwon: 5000,
+  industryName: "한식 일반 음식점업",
+};
+
+// 1회차: 조건만 갖고 처음 진입 — 유도한 값에는 근사 표기가 붙어야 한다
+const firstPass = buildPrefill(rsQuery, { region: "서울특별시 강남구" }, ":__other__");
+check(
+  firstPass.approxFields.includes("principalWon") && firstPass.approxFields.includes("openedYm"),
+  "처음 진입에서는 유도값에 근사 표기가 붙는다",
+);
+
+// 사용자가 13개를 손으로 채워 제출 → 저장된 요청에서 되살리기
+const rsFilled = {
+  ...firstPass.form,
+  creditScore: "820",
+  sohoScore: "700",
+  ownershipType: "임차",
+  employeeCount: "0",
+  openedYm: "202001",
+  principalWon: "10000000",
+  salesY1Won: "140000000",
+  salesY2Won: "120000000",
+  salesY3Won: "",
+};
+const rsRestored = extrasFromScoringRequest(
+  scoringRequestOf(rsQuery, extrasFromApplyForm(rsFilled)),
+);
+const secondPass = buildPrefill(rsQuery, rsRestored, ":__other__");
+
+check(
+  secondPass.approxFields.length === 0,
+  `재심사에서는 근사 표기가 붙지 않는다 (실제: [${secondPass.approxFields.join(", ")}])`,
+);
+for (const f of [
+  "creditScore",
+  "sohoScore",
+  "ownershipType",
+  "employeeCount",
+  "openedYm",
+  "principalWon",
+  "salesY1Won",
+  "salesY2Won",
+  "region",
+  "industryCode",
+] as const) {
+  check(
+    secondPass.form[f] === rsFilled[f],
+    `재심사 복원: ${f} (넣은값 ${JSON.stringify(rsFilled[f])} → ${JSON.stringify(secondPass.form[f])})`,
+  );
+}
+check(
+  secondPass.form.employeeCount === "0",
+  "상시근로자수 0을 미입력으로 삼키지 않는다 (§9.3 ⑯)",
+);
+
+/*
+  매출 Y2·Y3는 원 → 만원 → 원 왕복에서 부동소수 오차가 남는다(123,456,789 → 12345.6789 →
+  123456789.00000001). 그 문자열이 숫자 칸에 들어가면 소수점이 제거되며 17자리가 된다.
+*/
+const floatPass = buildPrefill(
+  rsQuery,
+  { salesY2Manwon: 123456789 / 10000, salesY3Manwon: 987654321 / 10000 },
+  ":__other__",
+);
+check(floatPass.form.salesY2Won === "123456789", `Y2 매출 왕복이 정수로 복원된다 (${floatPass.form.salesY2Won})`);
+check(floatPass.form.salesY3Won === "987654321", `Y3 매출 왕복이 정수로 복원된다 (${floatPass.form.salesY3Won})`);
+
+/*
+  rollup 업종은 저장된 코드가 있어도 선택 UI를 계속 띄운다 — 숨기면 재심사에서 업종을
+  바꿀 유일한 통로가 사라진다.
+*/
+const rollupPass = buildPrefill(
+  { ...rsQuery, industryKey: "food:__other__" },
+  { industryCode: "56111" },
+  ":__other__",
+);
+check(rollupPass.needsIndustryCode === true, "rollup 업종은 코드가 있어도 업종 선택 UI를 남긴다");
+check(rollupPass.form.industryCode === "56111", "그러면서 저장된 코드는 채워 둔다");
+
+/*
+  소재지는 "서울특별시 강남구" 전체 문자열로 저장된다 — 광역 목록에 없는 값이라
+  분해하지 않으면 통째로 버려져 17개 광역 중 16개에서 소재지 칸이 빈 채로 열렸다.
+  ApplyDetails가 쓰는 분해 규칙이 모든 광역·시군구에서 무손실인지 확인한다.
+*/
+const provinceList: string[] = (await server.ssrLoadModule("/src/domain/constants.ts")).REGIONS;
+const sigunguMap: Record<string, string[]> = (
+  await server.ssrLoadModule("/src/domain/sigunguRegions.ts")
+).SIGUNGU_BY_PROVINCE;
+let regionBad = 0;
+let regionTotal = 0;
+for (const p of provinceList) {
+  const sigungu: string[] = sigunguMap[p] ?? [];
+  const samples = sigungu.length ? [sigungu[0], sigungu[sigungu.length - 1]] : [null];
+  for (const d of samples) {
+    const saved = d ? `${p} ${d}` : p;
+    const province = provinceList.find((x) => saved === x || saved.startsWith(`${x} `)) ?? "";
+    const district = province && saved !== province ? saved.slice(province.length + 1) : "";
+    regionTotal += 1;
+    if (province !== p || district !== (d ?? "")) regionBad += 1;
+  }
+}
+check(
+  regionBad === 0,
+  `저장된 소재지가 광역·시군구로 무손실 분해된다 (${regionTotal - regionBad}/${regionTotal})`,
+);
+
 /* ─────────────── 안내문이 등급 없이 동작하는가 ─────────────── */
 
 const { composeTrackNotice } = await server.ssrLoadModule("/src/domain/notice.ts");

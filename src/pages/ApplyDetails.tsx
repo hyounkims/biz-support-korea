@@ -121,14 +121,25 @@ export default function ApplyDetails() {
         data.meta.rollupSuffix,
       );
       /*
-        여기 오는 시점의 region은 앞 단계(Landing)의 광역 17개 중 하나뿐이고 시·군·구는
-        아직 없다 — "미완성"으로 두고 폼에서 마저 고르게 한다. 세종은 예외: 시·군·구가
-        없는 광역이라 그 자체로 완성이다.
+        region은 두 형태로 들어온다:
+          ① Landing에서 온 경우 — 광역 17개 중 하나뿐이고 시·군·구는 아직 없다.
+             "미완성"으로 두고 폼에서 마저 고르게 한다.
+          ② **재심사로 되돌아온 경우** — 지난번에 완성한 "서울특별시 강남구" 전체 문자열이다.
+             광역 목록에 없는 문자열이라 예전에는 통째로 버려져, 17개 광역 중 16개에서
+             소재지 두 칸이 빈 채로 열렸다("입력값이 그대로 채워진다"는 약속이 깨졌다).
+        광역명끼리 접두사가 겹치지 않고 공백으로 끊기므로 앞부분만 떼면 모호함 없이 갈린다.
+        세종은 시·군·구가 없는 광역이라 그 자체로 완성이다.
       */
-      const province = REGIONS.includes(pre.form.region) ? pre.form.region : "";
+      const saved = pre.form.region;
+      const province = REGIONS.find((p) => saved === p || saved.startsWith(`${p} `)) ?? "";
+      const district = province && saved !== province ? saved.slice(province.length + 1) : "";
       setRegionProvince(province);
-      setRegionDistrict("");
-      setForm({ ...pre.form, region: hasDistricts(province) ? "" : province });
+      setRegionDistrict(district);
+      setForm({
+        ...pre.form,
+        // 시·군·구가 있는 광역인데 아직 안 골랐으면 미완성으로 둔다(검증이 잡아 준다).
+        region: hasDistricts(province) ? (district ? saved : "") : province,
+      });
       setApproxFields(pre.approxFields);
       setNeedsIndustryCode(pre.needsIndustryCode);
     });
@@ -173,7 +184,12 @@ export default function ApplyDetails() {
     try {
       const extras = extrasFromApplyForm(form);
       const { lookupId } = await submitApplication(scoringRequestOf(match.query, extras));
-      navigate(`/result/${lookupId}`, { state: { match, applied: true } });
+      /*
+        `extras`를 함께 실어 보낸다 — 결과 화면의 "다시 심사받기"가 지난 입력을 되살릴 때
+        DB 왕복 없이 바로 쓴다(새로고침하면 사라지므로 서버 `input_query`가 정본이고
+        이건 첫 렌더용 지름길이다).
+      */
+      navigate(`/result/${lookupId}`, { state: { match, applied: true, extras } });
     } catch (err) {
       setSubmitError(
         err instanceof Error ? err.message : "접수에 실패했습니다. 잠시 후 다시 시도해 주세요.",

@@ -81,6 +81,12 @@ export default function Landing() {
     (location.state as {
       prefill?: MatchQuery;
       region?: string;
+      /**
+        `/apply`에서 받은 13개 입력. Preview·Result가 이미 실어 보내고 있었는데 여기서
+        받지 않아 **조용히 버려지고 있었다** — 조건만 고쳐 다시 심사받으려던 사람이
+        신용평점·매출·소유구분을 처음부터 다시 채워야 했다. 그대로 실어 `/apply`로 넘긴다.
+      */
+      extras?: ScoringExtras;
     } | null) ?? {};
   const prefill = navState.prefill;
 
@@ -195,10 +201,39 @@ export default function Landing() {
     };
 
     /*
-      모형 피처(신용점수·3개년 매출·정책자금 이력)는 여기서 받지 않는다 — `/apply`에서
-      전부 필수로 받는다. 이 화면은 통계 비교에 필요한 것만 넘긴다.
+      모형 피처(신용점수·3개년 매출·정책자금 이력)는 여기서 **입력받지 않는다** — `/apply`에서
+      전부 필수로 받는다. 이 화면은 통계 비교에 필요한 것만 받는다.
+
+      다만 재심사로 되돌아온 경우에는 지난 13개 입력이 `navState.extras`에 실려 온다.
+      그건 그대로 이어 보내고 소재지만 이 화면에서 고른 값으로 덮는다 — 안 그러면
+      "조건만 고치려던" 사람이 나머지를 처음부터 다시 채워야 한다.
+
+      ⚠ **여기서 조건을 바꿨으면 그 조건에서 파생된 지난 값은 버려야 한다.**
+      `/apply`의 프리필은 `extras`에 값이 있으면 그걸 우선하므로, 안 버리면 사용자가
+      방금 고른 희망금액·연매출·업력·업종이 **옛 값에 덮여 조용히 무시된다** —
+      "조건을 바꾸려고" 되돌아온 사람에게 정확히 반대로 동작하는 셈이다.
+      바꾸지 않은 항목의 확정값(예: 희망금액은 그대로 두고 업종만 바꾼 경우의 원금)은
+      그대로 살린다.
     */
-    const extras: ScoringExtras = { region };
+    const prev = navState.extras;
+    const changed = <T,>(a: T, b: T) => a !== b;
+    const extras: ScoringExtras = {
+      ...(prev ?? {}),
+      region,
+      ...(prev && changed(prefill?.industryKey, industryKey) ? { industryCode: undefined } : {}),
+      ...(prev &&
+      (changed(prefill?.amountBand, amountBand) || changed(prefill?.amountManwon, amountManwon))
+        ? { principalWon: undefined }
+        : {}),
+      ...(prev &&
+      (changed(prefill?.salesBand, salesBand) || changed(prefill?.salesManwon, salesManwon))
+        ? { salesY1Manwon: undefined }
+        : {}),
+      ...(prev &&
+      (changed(prefill?.bizAgeBand, bizAgeBand) || changed(prefill?.bizAgeYears, bizAgeYears))
+        ? { openedYm: undefined }
+        : {}),
+    };
 
     try {
       // 통계 비교만 계산한다 — 정적 JSON만 쓰므로 외부 의존이 없고 즉시 끝난다.
