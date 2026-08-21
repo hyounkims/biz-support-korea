@@ -7,7 +7,8 @@
  *
  * ## TODO (다음 단계)
  *   1) 수치화된 예측 부실률 + 심사 트랙 배너
- *   2) counterfactual 보완점 — 조건이 비슷한데 결과가 갈린 사례에서 무엇이 달랐는지
+ *   2) ~~counterfactual 보완점~~ — 완료. `Result.tsx`/`StaffNewApplicationDetail.tsx`의
+ *      `CounterfactualCard`(`opendata_CF` 기반)로 구현됨(2026-08-20).
  *   3) 통계 비교 탭과의 연결 — 같은 조건에 두 탭이 다른 수치를 말할 때의 문구·배치
  */
 export default function ModelPredictionShell({

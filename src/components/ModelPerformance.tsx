@@ -14,6 +14,7 @@
  */
 import type { Stats } from "../domain/stats";
 import type { Verdict } from "../domain/types";
+import { InfoTip } from "./ui/Tooltip";
 import {
   GRADE_COLOR,
   PAST_TRACK_QUALIFIER,
@@ -126,9 +127,14 @@ export default function ModelPerformance({
           {/* calibration */}
           <Card title="등급별 예측 부도확률 vs 실측 부실률 (Calibration)">
             <Calibration points={s.calibration} />
+            {/* 차트 "읽는 법" 안내 — 고지가 아니라 조작·해석 설명이라 호버로 접는다.
+                아래 제외 개월 수·정책 변수 문구는 고지라 접지 않는다(설계 §1.1-4) */}
             <p className="mt-3 text-xs text-slate-400">
-              등급이 낮아질수록(A→E) 실측 부실률이 단조 증가하면 모델이 위험을 올바르게
-              서열화하고 있음을 뜻합니다.
+              이 그래프 읽는 법
+              <InfoTip
+                label="Calibration 그래프 읽는 법"
+                content="등급이 낮아질수록(A→E) 실측 부실률이 단조 증가하면 모델이 위험을 올바르게 서열화하고 있음을 뜻합니다. 막대에 마우스를 올리면 등급별 표본 수와 예측·실측 값이 나옵니다."
+              />
             </p>
           </Card>
 
@@ -235,6 +241,26 @@ function TrendChart({ trend: allTrend }: { trend: Stats["trend"] }) {
         </text>
         {/* 추이선 — 부실률이므로 위로 갈수록 나쁘다 */}
         <polyline points={points} fill="none" stroke="#e11d48" strokeWidth="2" />
+        {/*
+          월별 포인트 — 지금까지 34개월을 polyline 하나로만 그려서 **어느 점이 몇 %인지
+          알 방법이 없었다**(hover 대상 자체가 없었다). 점을 찍고 네이티브 `<title>`을 단다.
+
+          **표본 수(count)를 반드시 함께 보여준다** — 없으면 hover한 한 점이 큰 표본처럼
+          읽힌다. 표본 {TREND_MIN_COUNT}건 미만 달은 위에서 이미 걸러졌고, hover로도
+          되살리지 않는다(설계 §9.3 ⑪ — 1건인 달이 부실률 100%로 그려진 사고).
+
+          투명한 큰 원을 히트 영역으로 따로 깐다 — 보이는 점(r=2.5)만으로는 조준이 어렵다.
+        */}
+        {trend.map((t, i) => (
+          <g key={t.month}>
+            <circle cx={xs(i)} cy={ys(t.defaultPct)} r={2.5} fill="#e11d48" />
+            <circle cx={xs(i)} cy={ys(t.defaultPct)} r={9} fill="transparent">
+              <title>
+                {`${t.month} · 부실률 ${t.defaultPct}% · 실행 ${t.count.toLocaleString()}건`}
+              </title>
+            </circle>
+          </g>
+        ))}
         {/* 시작/끝 라벨 */}
         <text x={P} y={H - 6} fontSize="10" fill="#94a3b8">
           {trend[0]?.month}
@@ -289,8 +315,15 @@ function Calibration({ points }: { points: Stats["calibration"] }) {
     <div>
       <div className="flex h-48 items-end gap-4">
         {points.map((p) => (
+          /*
+            등급별 표본 수(`count`)는 지금까지 화면에도 CSV에도 안 나왔다 — calibration
+            막대의 신뢰도를 판단하려면 이 값이 필요하다(A등급 19,746건 vs 소표본 등급을
+            같은 눈으로 보면 안 된다). 막대 위 숫자를 더 늘리는 대신 hover로 보탠다.
+            div라서 SVG `<title>`이 아니라 HTML `title` 속성이다.
+          */
           <div
             key={p.grade}
+            title={`${p.grade}등급 · 표본 ${p.count.toLocaleString()}건 · 예측 ${p.predPd}% / 실측 ${p.actualPd}%`}
             className="flex h-full flex-1 items-end justify-center gap-1"
           >
             <Bar value={p.predPd} max={max} className="bg-slate-400" />

@@ -255,7 +255,6 @@ const doc = wrap({
   },
   models: [],
   shap_top3: [],
-  counterfactual_top3: [],
   message: "추론 결과 메시지",
   explanation: "추론 결과 설명",
   disclaimer: "결과 사용 시 참고사항",
@@ -336,15 +335,123 @@ const arrs = mapTipaResult(
   wrap({
     ensemble: { probability: 0.2, risk_label: "주의" },
     shap_top3: [{ 어떤: "형태든" }],
-    counterfactual_top3: "배열아님",
+    opendata_CF: "객체아님",
   }),
   meta,
 );
 check(Array.isArray(arrs.result.rawReasons) && arrs.result.rawReasons.length === 1, "shap 원본 보존");
 check(
-  Array.isArray(arrs.result.counterfactuals) && arrs.result.counterfactuals.length === 0,
-  "배열이 아니면 빈 배열로 (타입 오염 방지)",
+  arrs.result.counterfactual === undefined,
+  "opendata_CF가 객체가 아니면 counterfactual은 undefined (타입 오염 방지)",
 );
+
+// opendata_CF 매핑 — 보완점/참고 요인 구분, 경계값 매핑
+const cf = mapTipaResult(
+  wrap({
+    ensemble: {
+      probability: 0.9382694504091049,
+      risk_percentile: 94.96297958267893,
+      risk_band: "risk",
+      risk_label: "위험",
+      caution_threshold: 0.4593807856862058,
+      risk_threshold: 0.5772374077276665,
+    },
+    opendata_CF: {
+      comparison_label_ko: "양호 판정 비교회원",
+      comparison_scope_ko: "동일 업종·지역 비교를 우선하고, 후보가 없는 모델은 전체 회원으로 확대",
+      table_explanation_ko: "표 설명",
+      fallback_used: 1,
+      factor_1_key: "CB신용평점_결측",
+      factor_1_name_ko: "CB신용평점 정보 등록 여부",
+      factor_1_direction_ko: "위험을 높임",
+      factor_1_effect_score: 31.9,
+      factor_1_input_value_text: "1",
+      factor_1_cf_value_text: "0",
+      factor_1_explanation_ko: "설명1",
+      factor_1_interpretation_ko: "보완점",
+      factor_2_key: "상환방법",
+      factor_2_name_ko: "상환방법",
+      factor_2_direction_ko: "위험을 낮춤",
+      factor_2_effect_score: 5.18,
+      factor_2_input_value_text: null,
+      factor_2_cf_value_text: "비거치식원금균등분할",
+      factor_2_explanation_ko: "설명2",
+      factor_2_interpretation_ko: "참고 요인",
+    },
+  }),
+  meta,
+);
+check(cf.result.riskThresholdPct != null && Math.abs(cf.result.riskThresholdPct - 57.72374077276665) < 1e-6, "risk_threshold를 %로 매핑");
+check(cf.result.cautionThresholdPct != null && Math.abs(cf.result.cautionThresholdPct - 45.93807856862058) < 1e-6, "caution_threshold를 %로 매핑");
+check(cf.result.counterfactual?.factors.length === 2, "opendata_CF factor_1/2가 매핑된다");
+check(
+  cf.result.counterfactual?.factors.find((f) => f.key === "상환방법")?.interpretationKo === "참고 요인",
+  "interpretation_ko(참고 요인)가 그대로 보존된다",
+);
+
+/* ─────────────── shap_top3 → reasons (요인 막대) ─────────────── */
+/*
+  이게 비면 신청자 "주요 위험 요인"과 담당자 "변수 기여도"가 통째로 빈 카드가 된다 —
+  실제로 그랬던 적이 있어서(reasons: [] 고정) 계약으로 못 박는다.
+*/
+const shap = mapTipaResult(
+  wrap({
+    ensemble: { probability: 0.9382694504091049, risk_label: "위험" },
+    shap_top3: [
+      {
+        rank: 1,
+        feature: "CB신용평점",
+        factor_name: "CB신용평점",
+        mean_shap_value: 0.3972608387,
+        input_value_text: "미등록",
+        narrative: "…",
+      },
+      {
+        rank: 3,
+        feature: "과세구분",
+        factor_name: "과세구분",
+        mean_shap_value: -0.0242176907,
+        input_value_text: "미등록",
+      },
+    ],
+  }),
+  meta,
+);
+check(shap.result.reasons.length === 2, "shap_top3가 reasons로 매핑된다 (빈 카드 방지)");
+check(
+  shap.result.reasons[0].impactPp === 39.73,
+  `mean_shap_value×100 = pdPct와 같은 %p 척도 (${shap.result.reasons[0].impactPp})`,
+);
+check(
+  shap.result.reasons[1].impactPp === -2.42,
+  "위험을 낮춘 요인은 음수로 남는다 (부호를 잃지 않는다)",
+);
+check(
+  shap.result.reasons[0].text === "CB신용평점 (미등록)",
+  `요인 이름에 입력값을 함께 보여준다: ${shap.result.reasons[0].text}`,
+);
+check(
+  shap.result.contributions === undefined,
+  "contributions는 채우지 않는다 (서버 피처가 로컬 8요인과 다르다)",
+);
+check(
+  mapTipaResult(wrap({ ensemble: { probability: 0.2 }, shap_top3: "배열아님" }), meta).result
+    .reasons.length === 0,
+  "shap_top3가 배열이 아니면 빈 배열 (타입 오염 방지)",
+);
+
+/* ─────────────── 숫자 파서가 콤마를 삼키지 않는가 ─────────────── */
+/*
+  금액 칸에 천 단위 콤마를 표시하기로 했다. Number("1,000")은 NaN이라, 파서가 콤마를 안
+  걷어내면 정상 입력이 조용히 "미입력"이 된다 — creditScore는 OPTIONAL이라 검증도 안 걸리고
+  씬파일러로 처리된다(§9.3 ⑯과 같은 계열의 사고).
+*/
+const { parseNumberAllowZero } = await server.ssrLoadModule("/src/domain/applyForm.ts");
+check(parseNumberAllowZero("1,000") === 1000, "콤마가 있어도 숫자로 읽는다");
+check(parseNumberAllowZero("85,000,000") === 85000000, "자릿수가 커도 콤마를 걷어낸다");
+check(parseNumberAllowZero("0") === 0, "0은 여전히 유효값이다 (미입력으로 삼키지 않는다)");
+check(parseNumberAllowZero("") === null, "빈 문자열은 미입력");
+check(parseNumberAllowZero("1000") === 1000, "콤마 없는 입력도 그대로 동작");
 
 /* ─────────────── 안내문이 등급 없이 동작하는가 ─────────────── */
 

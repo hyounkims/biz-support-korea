@@ -37,6 +37,12 @@ export default function DistributionChart({ compare }: { compare: PositionCompar
             const h = (b.count / maxCount) * (H - 2 * P - 16);
             const x = P + i * barW;
             return (
+              /*
+                막대에 실제 수치를 붙인다 — 지금까지 이 히스토그램은 도형만 있고 구간·건수를
+                어디에도 표시하지 않았다. SVG 네이티브 `<title>`을 쓰는 이유: 이 차트는
+                `overflow-x-auto` 안이라 absolute 커스텀 툴팁을 넣으면 잘린다(담당자 리스트에서
+                겪은 문제와 같다). 네이티브 툴팁은 뷰포트 기준이라 클리핑에 면역이다.
+              */
               <rect
                 key={i}
                 x={x + 1}
@@ -45,7 +51,9 @@ export default function DistributionChart({ compare }: { compare: PositionCompar
                 height={h}
                 fill="#cbd5e1"
                 rx={2}
-              />
+              >
+                <title>{`${b.binStart}~${b.binEnd}% · ${b.count.toLocaleString()}건`}</title>
+              </rect>
             );
           })}
 

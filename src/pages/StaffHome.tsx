@@ -19,8 +19,9 @@ import { staticStatsAdapter } from "../adapters/stats";
 import type { Stats } from "../domain/stats";
 import type { Verdict } from "../domain/types";
 import { amountBandLabel } from "../domain/bands";
-import { PAST_TRACK_QUALIFIER, REVIEW_TRACK_STYLE } from "../domain/constants";
+import { DECISION_STYLE, PAST_TRACK_QUALIFIER, REVIEW_TRACK_STYLE } from "../domain/constants";
 import TrackBadge from "../components/TrackBadge";
+import { InfoTip } from "../components/ui/Tooltip";
 import ModelModeBadge from "../components/ModelModeBadge";
 
 type StageFilter = "all" | ReviewStage;
@@ -180,14 +181,50 @@ export default function StaffHome() {
       <section>
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-800">처리 현황</h2>
-          <span className="text-xs text-slate-400">체험 화면에서 접수된 건 · 실시간</span>
+          <span className="text-xs text-slate-400">
+            체험 화면에서 접수된 건 · 실시간 · 눌러서 리스트 거르기
+          </span>
         </div>
+        {/*
+          지표를 누르면 아래 리스트가 그 단계로 걸린다. **① 처리 현황(접수분 실시간)에만**
+          붙인다 — ② 비교 기준의 과거 42,655건은 이 리스트에 없는 모집단이라, 눌러서 0건이
+          나오면 두 모집단이 같은 것처럼 읽힌다(설계 §9.3 ⑨).
+        */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          <Metric label="전체 접수" value={summary.total} />
-          <Metric label="결정 대기" value={summary.awaitingReview} tone="info" />
-          <Metric label="심사 중" value={summary.scoring} tone="warn" />
-          <Metric label="응답 지연" value={summary.stalled} tone="bad" />
-          <Metric label="결정 완료" value={summary.decided} tone="good" />
+          <Metric
+            label="전체 접수"
+            value={summary.total}
+            active={stage === "all"}
+            onSelect={() => setStage("all")}
+          />
+          <Metric
+            label="결정 대기"
+            value={summary.awaitingReview}
+            tone="info"
+            active={stage === "awaitingReview"}
+            onSelect={() => setStage("awaitingReview")}
+          />
+          <Metric
+            label="심사 중"
+            value={summary.scoring}
+            tone="warn"
+            active={stage === "scoring"}
+            onSelect={() => setStage("scoring")}
+          />
+          <Metric
+            label="응답 지연"
+            value={summary.stalled}
+            tone="bad"
+            active={stage === "stalled"}
+            onSelect={() => setStage("stalled")}
+          />
+          <Metric
+            label="결정 완료"
+            value={summary.decided}
+            tone="good"
+            active={stage === "decided"}
+            onSelect={() => setStage("decided")}
+          />
         </div>
         {/*
           모형 서버가 응답하지 못하고 있다는 사실은 **운영자가 알아야 한다.**
@@ -266,13 +303,38 @@ export default function StaffHome() {
                   </button>
                 ))}
               </div>
-              <input
-                type="search"
-                value={keyword}
-                onChange={(e) => setKeyword(e.target.value)}
-                placeholder="업종·소재지·신청번호 필터"
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm focus:border-slate-500 focus:outline-none"
-              />
+              {/*
+                `type="search"`의 네이티브 X는 12px쯤이고 CSS로 키울 수 없어 잘 안 눌렸다.
+                직접 그려 최소 히트 영역을 확보한다. Esc로도 비운다(네이티브가 주던 동작).
+                매칭 규칙(업종·소재지·신청번호)은 그대로 — placeholder와 어긋나면 안 된다.
+              */}
+              <div className="relative">
+                <input
+                  type="text"
+                  value={keyword}
+                  onChange={(e) => setKeyword(e.target.value)}
+                  onKeyDown={(e) => e.key === "Escape" && setKeyword("")}
+                  placeholder="업종·소재지·신청번호 필터"
+                  className="w-full rounded-lg border border-slate-300 py-1.5 pl-3 pr-9 text-sm focus:border-slate-500 focus:outline-none"
+                />
+                {keyword !== "" && (
+                  <button
+                    type="button"
+                    aria-label="필터 지우기"
+                    onClick={() => setKeyword("")}
+                    className="absolute right-0 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center text-slate-400 transition hover:text-slate-700"
+                  >
+                    <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden="true">
+                      <path
+                        d="M4 4l8 8M12 4l-8 8"
+                        stroke="currentColor"
+                        strokeWidth="1.8"
+                        strokeLinecap="round"
+                      />
+                    </svg>
+                  </button>
+                )}
+              </div>
               <button
                 onClick={load}
                 className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
@@ -287,10 +349,16 @@ export default function StaffHome() {
               </button>
             </div>
           </div>
+          {/*
+            리스트 동작 설명 — 익숙해지면 다시 읽을 필요가 없는 조작 안내라 호버로 접는다.
+            (고지·면책 문구는 접지 않는다. 설계 §1.1-4)
+          */}
           <p className="mt-1.5 text-xs text-slate-400">
-            신청자가 접수하면 이 리스트에 추가되고, 모형 심사가 끝나면 결과가 붙습니다.
-            담당자가 결정하면 결정 완료로 바뀝니다. 과거 실행 사례는 건 상세에서 비교군으로
-            보여드립니다.
+            이 리스트가 어떻게 채워지나요?
+            <InfoTip
+              label="검토 리스트 동작 설명"
+              content="신청자가 접수하면 이 리스트에 추가되고, 모형 심사가 끝나면 결과가 붙습니다. 담당자가 결정하면 결정 완료로 바뀝니다. 과거 실행 사례는 건 상세에서 비교군으로 보여드립니다."
+            />
           </p>
         </div>
 
@@ -305,8 +373,9 @@ export default function StaffHome() {
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
+              {/* 머리글도 nowrap — "심사 트랙"이 두 줄로 접히면 헤더 높이가 커진다 */}
               <thead className="bg-slate-50 text-left text-xs text-slate-500">
-                <tr>
+                <tr className="whitespace-nowrap">
                   <th className="px-4 py-2.5 font-medium">접수일시</th>
                   <th className="px-4 py-2.5 font-medium">신청번호</th>
                   <th className="px-4 py-2.5 font-medium">업종</th>
@@ -330,8 +399,9 @@ export default function StaffHome() {
                       <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-500">
                         {formatDateTime(i.createdAt)}
                       </td>
-                      <td className="px-4 py-3 font-mono text-xs text-slate-500">
+                      <td className="whitespace-nowrap px-4 py-3 font-mono text-xs text-slate-500">
                         {i.lookupId}
+                        <CopyButton value={i.lookupId} />
                       </td>
                       <td className="px-4 py-3 text-slate-700">
                         {d.industry}
@@ -344,21 +414,34 @@ export default function StaffHome() {
                       <td className="px-4 py-3 text-right tabular-nums text-slate-600">
                         {i.result ? `${i.result.pdPct.toFixed(2)}%` : "–"}
                       </td>
-                      {/* 열 머리글이 "심사 트랙"이라 배지는 트랙명만으로 충분하다 */}
-                      <td className="px-4 py-3">
+                      {/* 열 머리글이 "심사 트랙"이라 배지는 트랙명만으로 충분하다.
+                          nowrap — 좁아지면 "신속심사"가 두 줄로 접혀 행 높이가 들쭉날쭉해진다.
+                          라벨을 줄이지 않고 표를 가로 스크롤시킨다(위 overflow-x-auto) */}
+                      <td className="whitespace-nowrap px-4 py-3">
                         {i.result ? (
                           <TrackBadge verdict={i.result.verdict} mode="new" size="sm" compact />
                         ) : (
                           <span className="text-slate-300">–</span>
                         )}
                       </td>
-                      <td className="px-4 py-3">
+                      <td className="whitespace-nowrap px-4 py-3">
+                        {/*
+                          결정이 있으면 **결정 팔레트**를 쓴다. 예전에는 색을 언제나
+                          STAGE_BADGE에서 가져와서 "거절 확정"이 결정 완료의 초록 배지에
+                          얹혔다 — 색은 stage에서, 글자는 decision에서 와 두 축이 어긋난 버그.
+                          단계 정보("결정 완료")가 라벨 교체로 사라지므로 옆에 병기한다.
+                        */}
                         <span
-                          className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge.className}`}
+                          className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                            i.decision ? DECISION_STYLE[i.decision].badge : badge.className
+                          }`}
                           title={i.stage === "scoreError" ? (i.errorMessage ?? "") : ""}
                         >
                           {i.decision ? DECISION_LABEL[i.decision] : badge.label}
                         </span>
+                        {i.decision && (
+                          <span className="ml-1.5 text-xs text-slate-400">{badge.label}</span>
+                        )}
                       </td>
                     </tr>
                   );
@@ -423,7 +506,10 @@ export default function StaffHome() {
             <table className="w-full text-sm">
               <thead className="bg-slate-50 text-left text-xs text-slate-500">
                 <tr>
-                  <th className="px-3 py-2 font-medium">심사 트랙 ({PAST_TRACK_QUALIFIER})</th>
+                  {/* 여기엔 "지금 기준"을 다시 쓰지 않는다 — 바로 위 표 제목이 이미 같은
+                      말을 한다. 설계가 요구하는 세 자리(표 제목·행 라벨·CSV 헤더)는
+                      그대로 지킨다: 제목은 위 h3, 행 라벨은 아래 배지, CSV는 exportCsv */}
+                  <th className="px-3 py-2 font-medium">심사 트랙</th>
                   <th className="px-3 py-2 text-right font-medium">건수</th>
                   <th className="px-3 py-2 text-right font-medium">비중</th>
                   <th className="px-3 py-2 text-right font-medium">실제 부실률</th>
@@ -498,14 +584,25 @@ function formatDateTime(iso: string): string {
   })}`;
 }
 
+/**
+ * 처리 현황 지표 카드. **누르면 리스트가 그 단계로 걸린다** — 숫자를 보고 나면 바로 그
+ * 건들을 보고 싶은데 아래 칩까지 내려가서 다시 눌러야 했다. `stage` state를 칩과 **공유**해
+ * 두 UI가 어긋나지 않는다.
+ *
+ * `<button>`이라 키보드로도 닿고 `aria-pressed`로 현재 선택이 읽힌다.
+ */
 function Metric({
   label,
   value,
   tone,
+  active,
+  onSelect,
 }: {
   label: string;
   value: number;
   tone?: "good" | "warn" | "info" | "bad";
+  active: boolean;
+  onSelect: () => void;
 }) {
   const color =
     tone === "good"
@@ -518,12 +615,91 @@ function Metric({
             ? "text-orange-700"
             : "text-slate-900";
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-4">
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={active}
+      className={`rounded-2xl border bg-white p-4 text-left transition hover:border-slate-400 ${
+        active ? "border-brand-500 ring-1 ring-brand-500" : "border-slate-200"
+      }`}
+    >
       <p className="text-xs text-slate-400">{label}</p>
       <p className={`mt-1 text-2xl font-bold tabular-nums ${color}`}>
         {value.toLocaleString()}
       </p>
-    </div>
+    </button>
+  );
+}
+
+/**
+ * 신청번호 복사 버튼. 행 전체가 상세로 이동하므로 **stopPropagation이 필수**다 —
+ * 없으면 복사와 동시에 화면이 넘어가 버린다(그래서 지금까지 복사가 사실상 불가능했다).
+ *
+ * 아이콘 라이브러리를 두지 않는 저장소라(의존성 4개) 인라인 SVG로 그린다.
+ * `navigator.clipboard`는 HTTPS/localhost에서만 동작하므로 실패를 조용히 넘기지 않는다.
+ */
+function CopyButton({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  function copy(e: React.MouseEvent) {
+    e.stopPropagation();
+    /*
+      `navigator.clipboard`는 보안 컨텍스트(HTTPS·localhost)에서만 존재한다. 없을 때
+      옵셔널 체이닝으로 조용히 넘기면 버튼이 아무 반응도 안 해 고장으로 보인다 —
+      실패했다는 것을 화면에 남긴다.
+    */
+    if (!navigator.clipboard) {
+      setFailed(true);
+      return;
+    }
+    navigator.clipboard
+      .writeText(value)
+      .then(() => {
+        setCopied(true);
+        setFailed(false);
+        window.setTimeout(() => setCopied(false), 1200);
+      })
+      .catch(() => setFailed(true));
+  }
+
+  return (
+    <button
+      type="button"
+      aria-label="신청번호 복사"
+      title={failed ? "복사할 수 없습니다 — 번호를 직접 선택해 주세요" : "신청번호 복사"}
+      onClick={copy}
+      className={`ml-1.5 inline-flex h-6 w-6 items-center justify-center rounded align-middle transition hover:bg-slate-100 ${
+        failed ? "text-rose-500" : "text-slate-400 hover:text-slate-700"
+      }`}
+    >
+      {copied ? (
+        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden="true">
+          <path
+            d="M3 8.5l3.5 3.5L13 5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      ) : (
+        /* 네모 두 개 — 복사의 관용 아이콘 */
+        <svg viewBox="0 0 16 16" className="h-3.5 w-3.5" aria-hidden="true">
+          <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
+          <path
+            d="M10.5 3.5a1.5 1.5 0 00-1.5-1.5H4a1.5 1.5 0 00-1.5 1.5V9A1.5 1.5 0 004 10.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+            strokeLinecap="round"
+          />
+        </svg>
+      )}
+      {copied && <span className="sr-only">복사됨</span>}
+      {failed && <span className="sr-only">복사 실패</span>}
+    </button>
   );
 }
 

@@ -45,6 +45,7 @@ import { eunNeun } from "../lib/josa";
 import ConfirmScoringModal from "../components/ConfirmScoringModal";
 import { useProgressStep } from "../components/AppShell";
 import UiInput from "../components/ui/Input";
+import NumericInput from "../components/ui/NumericInput";
 import UiSelect from "../components/ui/Select";
 import UiButton from "../components/ui/Button";
 
@@ -435,6 +436,7 @@ export default function ApplyDetails() {
               onChange={set}
               error={errors.principalWon}
               unit="원"
+              grouped
               approx={isApprox("principalWon")}
               hint={
                 isApprox("principalWon")
@@ -470,11 +472,12 @@ export default function ApplyDetails() {
                       )}
                       {isApprox(field) && <span className="ml-1 text-amber-600">계산된 값</span>}
                     </p>
-                    <UiInput
+                    {/* NumField와 같은 규칙: 숫자만 받고 천 단위로 끊어 보여준다.
+                        (라벨 구조가 달라 NumField를 그대로 쓰지 못하는 자리다) */}
+                    <NumericInput
                       value={form[field]}
-                      onChange={(e) => set(field, e.target.value)}
-                      inputMode="numeric"
-                      numeric
+                      onValueChange={(v) => set(field, v)}
+                      grouped
                     />
                     {errors[field] && <ErrorText>{errors[field]}</ErrorText>}
                   </div>
@@ -571,6 +574,19 @@ function Label({ field, approx = false }: { field: ApplyField; approx?: boolean 
   );
 }
 
+/**
+ * 숫자 입력 칸(신용평점·근로자수·금액·매출). 7개 칸이 전부 여기를 지난다.
+ *
+ * 두 가지를 `NumericInput`이 보장한다:
+ *  1. **숫자만 들어간다.** `inputMode="numeric"`은 모바일 키패드 힌트일 뿐이라 PC에서는
+ *     한글도 그대로 들어갔다. 입력 시점에 숫자가 아닌 문자를 걷어낸다 —
+ *     "자유 텍스트 입력란은 두지 않는다"(설계 §1.1-1)를 실제로 지키게 된다.
+ *  2. **금액은 천 단위로 끊어 보여준다**(`grouped`). 상태에는 콤마 없는 숫자만 담으므로
+ *     기존 검증·전송 경로는 그대로다(파서도 콤마를 걷어내도록 함께 고쳤다).
+ *     캐럿 보존은 `NumericInput`이 처리한다 — 그게 없으면 중간 편집 때 커서가 끝으로 튄다.
+ *
+ * 신용평점(3~4자리)·근로자수에는 `grouped`를 주지 않는다 — 콤마 실익이 없다.
+ */
 function NumField({
   field,
   value,
@@ -579,6 +595,7 @@ function NumField({
   unit,
   hint,
   approx = false,
+  grouped = false,
 }: {
   field: ApplyField;
   value: string;
@@ -587,16 +604,17 @@ function NumField({
   unit: string;
   hint?: string;
   approx?: boolean;
+  /** 천 단위 콤마 표시 — 금액·매출처럼 자릿수가 큰 칸에만 */
+  grouped?: boolean;
 }) {
   return (
     <div data-field={field}>
       <Label field={field} approx={approx} />
       <div className="flex items-center gap-2">
-        <UiInput
+        <NumericInput
           value={value}
-          onChange={(e) => onChange(field, e.target.value)}
-          inputMode="numeric"
-          numeric
+          onValueChange={(v) => onChange(field, v)}
+          grouped={grouped}
           className="min-w-0 flex-1"
         />
         <span className="shrink-0 text-sm text-slate-500">{unit}</span>

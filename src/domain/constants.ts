@@ -140,6 +140,30 @@ export const REVIEW_TRACK_STYLE: Record<
 };
 
 /**
+ * 담당자 **결정**(승인/거절/보류) 배지 색 — 트랙 색과 **의도적으로 구분**한다.
+ * 결정은 트랙이 아니다: 트랙은 "얼마나 자세히 볼지"였고 결정은 실제 결론이다.
+ * 그래서 `REVIEW_TRACK_STYLE.badge`(-100/-700 연한 톤)와 다른 -600/white 진한 톤을 쓴다.
+ *
+ * ## 왜 여기 있는가
+ *
+ * 예전에는 화면마다 따로 정의돼 있었고, 검토 리스트(`StaffHome`)는 아예 정의가 없어서
+ * **단계 배지 색(결정 완료=emerald)에 결정 라벨("거절 확정")을 얹어 버렸다** — 색은
+ * `stage`에서, 글자는 `decision`에서 와 두 축이 어긋난 버그였다(거절인데 초록). 한 곳에
+ * 모아 그 갈래를 없앤다 — `TrackBadge`가 문구를 한 컴포넌트로 모은 것과 같은 이유다.
+ *
+ * ⚠ `REVIEW_TRACK_STYLE.badge`의 토큰을 복사해 오지 말 것 — 색이 겹치는 순간
+ * "결정은 트랙이 아니다"가 화면에서 다시 무너진다.
+ */
+export const DECISION_STYLE: Record<
+  "approved" | "rejected" | "held",
+  { banner: string; badge: string }
+> = {
+  approved: { banner: "bg-emerald-50 border-emerald-300", badge: "bg-emerald-600 text-white" },
+  rejected: { banner: "bg-rose-50 border-rose-300", badge: "bg-rose-600 text-white" },
+  held: { banner: "bg-slate-50 border-slate-300", badge: "bg-slate-600 text-white" },
+};
+
+/**
  * 과거 데이터에 트랙 라벨을 쓸 때 붙이는 시점 단서.
  *
  * 표 행 라벨과 CSV 헤더에도 들어가야 한다 — 발표 자료에 붙여넣기 되는 것은 그 문자열이고,

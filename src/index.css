@@ -43,6 +43,21 @@
   --color-support-700: #018375;
   --color-support-800: #017265;
   --color-support-900: #016056;
+
+  /*
+   * 본문 글씨를 한 단계 키운다. 이 앱은 설명 문단이 사실상 전부 `text-xs`(12px)라
+   * 읽기 힘들다는 피드백이 있었다(`text-base` 본문은 앱 전체에 사실상 없다).
+   *
+   * ⚠ `html { font-size }`로 키우지 않는다 — 그러면 rem 기반 **폭**(툴팁 `w-64`,
+   * 우측 패널 `w-72`, `max-h-56` 등)까지 전부 밀려서 담당자 표가 다시 줄바꿈되고
+   * 툴팁이 더 잘린다. 텍스트 토큰만 올리면 레이아웃은 그대로다.
+   * line-height는 Tailwind 기본값이 무단위 비율이라 자동으로 따라 커진다.
+   *
+   * 차트 축의 `text-[10px]`·`fontSize="10"`은 임의값이라 안 따라오는데, 캡션은 두고
+   * 본문만 키우려는 의도에 맞다.
+   */
+  --text-xs: 0.8125rem; /* 12 → 13px */
+  --text-sm: 0.9375rem; /* 14 → 15px */
 }
 
 :root {
@@ -61,4 +76,22 @@ body {
 
 #root {
   min-height: 100vh;
+}
+
+/*
+ * 버튼 커서 — Tailwind v4 preflight는 v3와 달리 `button { cursor: pointer }`를 넣지
+ * 않는다(브라우저 기본값에 맞춘 변경). 그래서 앱의 버튼 30여 개가 전부 화살표 커서로
+ * 떠서 눌리는지 모르겠다는 피드백이 있었다. v3 동작으로 되돌린다.
+ *
+ * `:not(:disabled)`가 핵심이다 — 비활성 버튼(제출 중, 조건 미충족 등 8곳 이상)에까지
+ * pointer가 붙으면 누를 수 있다고 오인시킨다.
+ *
+ * base 레이어라 utilities가 이긴다 — `TrackBadge`의 `cursor-help`(눌러서 이동이 아니라
+ * 올려서 설명이라는 뜻)와 `disabled:cursor-not-allowed`는 그대로 유지된다.
+ */
+@layer base {
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
+  }
 }

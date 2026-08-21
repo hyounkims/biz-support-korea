@@ -29,6 +29,7 @@ import type {
 import type { ResultOrigin } from "../adapters/resolve";
 import { matchQueryOf } from "../domain/query";
 import {
+  DECISION_STYLE,
   HUMAN_REVIEW_NOTICE,
   OUTCOME_STYLE,
   PAST_CASE_NOTICE,
@@ -39,6 +40,8 @@ import { contributionsAsReasons, defaultedFactors } from "../domain/pipeline";
 import type { RiskBandShare, Stats } from "../domain/stats";
 import { staticStatsAdapter } from "../adapters/stats";
 import RiskSpectrum from "../components/RiskSpectrum";
+import RiskThresholdBar from "../components/RiskThresholdBar";
+import CounterfactualCard from "../components/CounterfactualCard";
 import ReasonBars from "../components/ReasonBars";
 import DistributionChart from "../components/DistributionChart";
 import BaselineComparison from "../components/BaselineComparison";
@@ -262,13 +265,20 @@ export default function Result() {
     : "";
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-8">
-      <button
-        onClick={() => navigate("/")}
-        className="mb-4 text-sm text-slate-400 hover:text-slate-600"
-      >
-        ← 처음으로
-      </button>
+    <div className="mx-auto max-w-2xl px-4 pb-8">
+      {/*
+        뒤로가기를 고정한다 — 결과 화면이 길어서 아래로 내려가면 되돌아갈 방법이 안 보였다.
+        `top-10`은 ExperienceBadge(2.5rem) 바로 아래이고 `z-10`은 그보다 낮다(z-20) —
+        공공성 고지를 덮으면 안 된다(설계 §1.1-4). 인쇄 시에는 흐름에 되돌린다.
+      */}
+      <div className="sticky top-10 z-10 -mx-4 mb-4 border-b border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur print:static print:border-0 print:bg-transparent">
+        <button
+          onClick={() => navigate("/")}
+          className="text-sm text-slate-400 hover:text-slate-600"
+        >
+          ← 처음으로
+        </button>
+      </div>
 
       {/* 접수 안내 / 접수 실패 안내 */}
       {navState.applied && lookupId && (
@@ -465,18 +475,31 @@ export default function Result() {
             </>
           )}
 
-          {/* 등급이 없는 결과(모델 서버)는 위험도와 백분위로 위치를 말한다 */}
-          {!result.grade && (
-            <section className="mt-4 grid grid-cols-2 gap-3">
-              <Stat label="예측 위험도" value={`${result.pdPct.toFixed(2)}%`} />
-              {result.riskPercentile != null && (
-                <Stat
-                  label="전체에서의 위치"
-                  value={`상위 ${result.riskPercentile.toFixed(1)}%`}
+          {/*
+            등급이 없는 결과(모델 서버)는 경계값 막대로 위치를 말한다. 경계값(caution/risk
+            threshold)까지 있으면 막대로, 없으면(옛 응답 등) 기존 숫자 두 개로 폴백한다.
+          */}
+          {!result.grade &&
+            (result.cautionThresholdPct != null && result.riskThresholdPct != null ? (
+              <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
+                <h2 className="mb-3 text-sm font-semibold text-slate-800">예측 위험도</h2>
+                <RiskThresholdBar
+                  pdPct={result.pdPct}
+                  cautionThresholdPct={result.cautionThresholdPct}
+                  riskThresholdPct={result.riskThresholdPct}
                 />
-              )}
-            </section>
-          )}
+              </section>
+            ) : (
+              <section className="mt-4 grid grid-cols-2 gap-3">
+                <Stat label="예측 위험도" value={`${result.pdPct.toFixed(2)}%`} />
+                {result.riskPercentile != null && (
+                  <Stat
+                    label="전체에서의 위치"
+                    value={`상위 ${result.riskPercentile.toFixed(1)}%`}
+                  />
+                )}
+              </section>
+            ))}
 
           {result.industryGroup && (
             <IndustryComparisonSection
@@ -501,10 +524,25 @@ export default function Result() {
                 본인 값으로 반영됩니다.
               </p>
             )}
-            <ReasonBars reasons={result.reasons} />
-            <p className="mt-3 text-xs text-slate-400">
-              빨강 = 위험 증가 요인, 파랑 = 위험 감소(긍정) 요인
-            </p>
+            {/*
+              막대가 없으면 범례도 함께 감춘다 — 예전에는 `reasons`가 비어도 제목과 범례가
+              남아 "빨강/파랑" 설명만 떠 있는 빈 껍데기가 됐다. 빈 이유를 말로 적는다.
+              **"기여도가 0"이라고 쓰면 안 된다** — 0은 결측이 아니라 "영향 없음"이다(types.ts).
+            */}
+            {result.reasons.length > 0 ? (
+              <>
+                <ReasonBars reasons={result.reasons} />
+                <p className="mt-3 text-xs text-slate-400">
+                  빨강 = 위험 증가 요인, 파랑 = 위험 감소(긍정) 요인 ·{" "}
+                  <strong>%p</strong>(퍼센트포인트) = 그 요인이 예측 위험도를 올리거나 내린 폭
+                </p>
+              </>
+            ) : (
+              <p className="text-xs leading-relaxed text-slate-500">
+                이 건은 모형 서버가 요인별 기여도를 함께 보내지 않아 표시할 항목이 없습니다.
+                위의 예측 위험도와 아래 비교 결과는 그대로 확인하실 수 있습니다.
+              </p>
+            )}
             {/* 모형이 낸 8개 기여도 전체 — 위 3건은 이 값을 절대값 순으로 자른 것이다 */}
             {result.contributions && (
               <details className="mt-4 border-t border-slate-100 pt-3">
@@ -522,6 +560,8 @@ export default function Result() {
               </details>
             )}
           </section>
+
+          <CounterfactualCard counterfactual={result.counterfactual} variant="applicant" />
         </>
       ) : scoreError || notFound ? (
         <ScoringStatusBanner error={scoreError} notFound={notFound} />
@@ -688,12 +728,6 @@ function tabsFor(isPastCase: boolean): { key: TabKey; label: string }[] {
 }
 
 /** 담당자 결정 배지 색 — 트랙 색과 구분되게 둔다(결정은 트랙이 아니다) */
-const DECISION_STYLE: Record<StaffDecision, { banner: string; badge: string }> = {
-  approved: { banner: "bg-emerald-50 border-emerald-300", badge: "bg-emerald-600 text-white" },
-  rejected: { banner: "bg-rose-50 border-rose-300", badge: "bg-rose-600 text-white" },
-  held: { banner: "bg-slate-50 border-slate-300", badge: "bg-slate-600 text-white" },
-};
-
 /**
  * 모형 트랙과 담당자 결정이 같은 방향인가.
  *

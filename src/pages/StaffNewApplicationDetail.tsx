@@ -17,7 +17,7 @@ import {
   type ApplicationRow,
   type StaffDecision,
 } from "../adapters/applications";
-import { REVIEW_TRACK_STYLE } from "../domain/constants";
+import { DECISION_STYLE, REVIEW_TRACK_STYLE } from "../domain/constants";
 import { composeTrackNotice, trackNoticeText } from "../domain/notice";
 import { contributionsAsReasons, defaultedFactors } from "../domain/pipeline";
 import type { RiskBandShare } from "../domain/stats";
@@ -26,6 +26,8 @@ import { ageBandLabel, amountBandLabel, salesBandLabel } from "../domain/bands";
 import { formatManwon, formatYears } from "../lib/format";
 import ReasonBars from "../components/ReasonBars";
 import RiskSpectrum from "../components/RiskSpectrum";
+import RiskThresholdBar from "../components/RiskThresholdBar";
+import CounterfactualCard from "../components/CounterfactualCard";
 import TrackBadge from "../components/TrackBadge";
 import ModelModeBadge from "../components/ModelModeBadge";
 import BaselineComparison from "../components/BaselineComparison";
@@ -111,8 +113,15 @@ export default function StaffNewApplicationDetail() {
     setSaveError(null);
     const res = await saveDecision(row.lookupId, decision);
     setSaving(null);
-    if (res.ok) setRow({ ...row, decision });
-    else setSaveError(res.message ?? "결정 저장에 실패했습니다.");
+    if (res.ok) {
+      setRow({ ...row, decision });
+      /*
+        편집본을 조립 문장으로 되돌린다. 안 되돌리면 배지가 "승인 확정"으로 바뀐 뒤에도
+        담당자가 고친 텍스트가 그대로 남아 "결정과 함께 저장됐다"고 읽힌다 — 실제로는
+        안내문을 담을 컬럼 자체가 없다(saveDecision은 decision 하나만 쓴다).
+      */
+      setNotice(null);
+    } else setSaveError(res.message ?? "결정 저장에 실패했습니다.");
   }
 
   if (loading) return <Center>불러오는 중…</Center>;
@@ -143,11 +152,22 @@ export default function StaffNewApplicationDetail() {
       ② **무엇을 서류로 확인해야 하는지**의 목록
   */
   const defaulted = defaultedFactors(input);
+  /*
+    기여도 막대 데이터. 8요인 전체(과거 사례)가 있으면 그걸, 없으면 모형이 준 상위 요인
+    (실서버의 shap_top3)을 쓴다. 빈 배열일 수 있으므로 렌더 전에 길이를 본다 —
+    호출부에서 가드하는 이유는 ReasonBars가 신청자·담당자 양쪽에서 쓰여
+    컴포넌트 안에서 처리하면 화면별 문구를 못 바꾸기 때문이다.
+  */
+  const bars = c ? (c.contributions ? contributionsAsReasons(c.contributions) : c.reasons) : [];
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-6">
-      {/* 상단바 */}
-      <header className="mb-4 flex flex-wrap items-center gap-2 border-b border-slate-200 pb-4">
+    <div className="mx-auto max-w-3xl px-4 pb-6">
+      {/*
+        상단바를 고정한다 — 상세가 길어서 아래에서 리스트로 돌아갈 방법이 안 보였다.
+        `top-10`은 ExperienceBadge(2.5rem) 아래, `z-10`은 그보다 낮게 — 공공성 고지를
+        덮지 않는다(설계 §1.1-4). 인쇄물에서는 흐름에 되돌린다.
+      */}
+      <header className="sticky top-10 z-10 -mx-4 mb-4 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur print:static print:bg-transparent">
         <button
           onClick={() => navigate("/staff")}
           className="text-sm text-slate-400 hover:text-slate-600"
@@ -158,14 +178,11 @@ export default function StaffNewApplicationDetail() {
         <span className="font-mono text-xs text-slate-400">{row.lookupId}</span>
         <span className="ml-auto">
           {row.decision ? (
+            /* 결정 배지 색은 공유 상수로 — 예전엔 화면마다 팔레트가 갈라져 있었고,
+               여기 있던 -100/-700 톤은 REVIEW_TRACK_STYLE.badge와 토큰이 겹쳐
+               "결정은 트랙이 아니다"가 색으로 흐려졌다 */
             <span
-              className={`rounded-full px-3 py-1 text-sm font-bold ${
-                row.decision === "approved"
-                  ? "bg-emerald-100 text-emerald-700"
-                  : row.decision === "rejected"
-                    ? "bg-rose-100 text-rose-700"
-                    : "bg-slate-200 text-slate-700"
-              }`}
+              className={`rounded-full px-3 py-1 text-sm font-bold ${DECISION_STYLE[row.decision].badge}`}
             >
               {DECISION_LABEL[row.decision]}
             </span>
@@ -316,6 +333,15 @@ export default function StaffNewApplicationDetail() {
               <RiskSpectrum grade={c.grade} pdPct={c.pdPct} thresholdPct={c.thresholdPct} />
             </div>
           )}
+          {!c.grade && c.cautionThresholdPct != null && c.riskThresholdPct != null && (
+            <div className="mt-4">
+              <RiskThresholdBar
+                pdPct={c.pdPct}
+                cautionThresholdPct={c.cautionThresholdPct}
+                riskThresholdPct={c.riskThresholdPct}
+              />
+            </div>
+          )}
           {/*
             **기준선을 트랙 배정의 원인으로 쓰지 않는다.** 허용 기준선(17.7%)은 트랙 경계가
             아니라 두 컷의 평균이라(serving_table2.py:129-132), 일반심사 4,479건 중
@@ -340,8 +366,19 @@ export default function StaffNewApplicationDetail() {
         <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <h2 className="mb-3 text-sm font-semibold text-slate-800">
             변수 기여도 (양방향)
-            {c.contributions && (
+            {/*
+              무엇을 보고 있는지 배지로 밝힌다 — 예전에는 8요인일 때만 라벨이 붙고 Top3일
+              때는 아무 표시가 없어 "설명이 있을 때와 없을 때"가 왜 갈리는지 화면에서
+              읽히지 않았다. 두 경우 모두 이름을 붙인다.
+            */}
+            {c.contributions ? (
               <span className="ml-1 font-normal text-slate-400">8개 요인 전체</span>
+            ) : (
+              bars.length > 0 && (
+                <span className="ml-1 font-normal text-slate-400">
+                  모형 제공 상위 {bars.length}건
+                </span>
+              )
             )}
           </h2>
           {defaulted.length > 0 && (
@@ -354,20 +391,37 @@ export default function StaffNewApplicationDetail() {
           {/*
             담당자에게는 Top3가 아니라 **8개 전체**를 보여준다. 상쇄 관계("연체 이력이
             있지만 성실상환도 있어 상쇄 중")를 보려면 잘린 목록으로는 부족하다.
-            contributions가 없는 옛 결과는 기존 Top3로 폴백한다.
+            8요인 기여도가 없는 결과(실서버 응답 — 서버 피처 집합이 달라 채울 수 없다)는
+            모형이 준 상위 요인(shap_top3)으로 폴백한다.
+            둘 다 없으면 빈 막대 대신 이유를 적는다 — 예전에는 조용히 빈 카드가 됐다.
           */}
-          <ReasonBars
-            reasons={c.contributions ? contributionsAsReasons(c.contributions) : c.reasons}
-            bidirectional
-          />
-          {c.contributions && (
-            <p className="mt-3 text-xs leading-relaxed text-slate-400">
-              0.00%p는 정보 없음이 아니라 <strong>영향이 없었다</strong>는 뜻입니다
-              (예: 정책자금 이력 없음, 씬파일러 미해당).
+          {bars.length > 0 ? (
+            <>
+              <ReasonBars reasons={bars} bidirectional />
+              <p className="mt-3 text-xs leading-relaxed text-slate-400">
+                {c.contributions ? (
+                  <>
+                    0.00%p는 정보 없음이 아니라 <strong>영향이 없었다</strong>는 뜻입니다
+                    (예: 정책자금 이력 없음, 씬파일러 미해당).
+                  </>
+                ) : (
+                  <>
+                    모형 서버가 영향이 큰 요인만 보내 <strong>8개 요인 전체는 아닙니다</strong>.
+                    <strong> %p</strong>(퍼센트포인트) = 그 요인이 예측 위험도를 올리거나 내린 폭.
+                  </>
+                )}
+              </p>
+            </>
+          ) : (
+            <p className="text-xs leading-relaxed text-slate-500">
+              이 건은 모형 서버가 요인별 기여도를 함께 보내지 않아 표시할 항목이 없습니다.
+              좌측 예측 위험도와 아래 원문·비교 정보로 판단해 주세요.
             </p>
           )}
         </section>
       </div>
+
+      <CounterfactualCard counterfactual={c.counterfactual} variant="staff" />
 
       {/*
         안내문 카드 — 초기값은 **웹이 조립한 트랙 안내문**이다.
@@ -378,16 +432,27 @@ export default function StaffNewApplicationDetail() {
         <h2 className="mb-2 text-sm font-semibold text-slate-800">
           신청자 안내문{" "}
           <span className="font-normal text-slate-400">(트랙 기준 자동 작성 · 수정 가능)</span>
+          <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">
+            저장되지 않음
+          </span>
         </h2>
+        {/*
+          이 고지는 원래 textarea **아래**에 회색 xs로 있었는데 사실상 안 읽혀서
+          "승인하면 저장되나요?"라는 질문이 나왔다. 입력 전에 보이도록 위로 올리고
+          질문에 직접 답하는 문장으로 바꾼다. 이건 조작 설명이 아니라 오해를 막는
+          고지라 툴팁으로 접지 않는다.
+        */}
+        <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
+          신청자에게 읽어 줄 문안을 다듬어 보는 <strong>미리보기</strong>입니다.{" "}
+          <strong>승인·거절을 눌러도 이 내용은 저장되거나 신청자에게 발송되지 않습니다</strong>{" "}
+          — 서버에 남는 것은 결정 상태뿐입니다.
+        </p>
         <textarea
           value={notice ?? composedNotice}
           onChange={(e) => setNotice(e.target.value)}
           rows={7}
           className="w-full resize-y rounded-lg border border-slate-300 p-3 text-sm focus:border-slate-500 focus:outline-none"
         />
-        <p className="mt-1 text-xs text-slate-400">
-          수정 내용은 이 화면에서만 반영되며 저장되지 않습니다.
-        </p>
         {/*
           모형이 만든 자연어 원문. **신청자 화면에는 내보내지 않는다**(설계 §9.3 ⑫) —
           승인·거절을 단정하는 표현이 들어 있어 트랙 라벨 교정이 무력해진다.
@@ -451,7 +516,9 @@ export default function StaffNewApplicationDetail() {
         )}
 
         <div className="mt-4 flex flex-wrap items-center gap-2">
-          <GhostBtn onClick={() => window.print()}>결과 설명서</GhostBtn>
+          {/* "결과 설명서"만으로는 인쇄 버튼인 줄 모른다는 피드백. 신청자 화면(Result.tsx)은
+              이미 "인쇄/저장 →"이라 이쪽만 비대칭이었다. 이름 자체는 설계상 액션명이라 유지 */}
+          <GhostBtn onClick={() => window.print()}>결과 설명서 (인쇄)</GhostBtn>
           <div className="ml-auto flex flex-wrap gap-2">
             {(
               [

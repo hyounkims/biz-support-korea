@@ -11,7 +11,9 @@
  * 과거 건은 이 트랙 체계로 심사된 것이 아니므로 `past`에는 시점 단서를 함께 붙인다.
  *
  * 툴팁은 네이티브 `title`이 아니라 커스텀 구현이다(즉시 표시 + 모바일에서 탭으로도 보이게
- * `focus`를 함께 받는다).
+ * `focus`를 함께 받는다). 예전에는 이 파일 안에 `absolute`로 박혀 있었는데, 담당자 검토
+ * 리스트처럼 조상에 `overflow-hidden`/`overflow-x-auto`가 있으면 잘렸다(맨 위 행은 위쪽이,
+ * 오른쪽 끝 열은 오른쪽이). 지금은 공유 `ui/Tooltip`(portal + fixed)에 맡긴다.
  */
 import type { Verdict } from "../domain/types";
 import {
@@ -19,6 +21,7 @@ import {
   PAST_TRACK_QUALIFIER,
   REVIEW_TRACK_STYLE,
 } from "../domain/constants";
+import Tooltip from "./ui/Tooltip";
 
 export default function TrackBadge({
   verdict,
@@ -49,20 +52,22 @@ export default function TrackBadge({
       : t.newLabel;
 
   return (
-    <span className="group relative inline-flex">
+    <Tooltip
+      content={
+        <>
+          {HUMAN_REVIEW_TOOLTIP}
+          {showHint && <span className="mt-1.5 block text-slate-300">{t.hint}</span>}
+        </>
+      }
+    >
+      {/* `cursor-help` — 눌러서 이동하는 게 아니라 올려서 설명을 보는 요소다.
+          전역 `button { cursor: pointer }` 규칙과 섞이지 않게 span으로 둔다. */}
       <span
         tabIndex={0}
-        className={`cursor-help rounded-full font-bold ${pad} ${t.badge} focus:outline-none focus:ring-2 focus:ring-slate-400`}
+        className={`cursor-help whitespace-nowrap rounded-full font-bold ${pad} ${t.badge} focus:outline-none focus:ring-2 focus:ring-slate-400`}
       >
         {label}
       </span>
-      <span
-        role="tooltip"
-        className="pointer-events-none absolute bottom-full left-0 z-30 mb-1.5 w-64 rounded-md bg-slate-900 px-3 py-2 text-left text-xs font-normal leading-relaxed text-white opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-within:opacity-100"
-      >
-        {HUMAN_REVIEW_TOOLTIP}
-        {showHint && <span className="mt-1.5 block text-slate-300">{t.hint}</span>}
-      </span>
-    </span>
+    </Tooltip>
   );
 }

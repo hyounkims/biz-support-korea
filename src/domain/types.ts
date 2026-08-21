@@ -25,6 +25,30 @@ export interface Reason {
   impactPp: number;
 }
 
+/** counterfactual 비교의 개별 요인 1건(`opendata_CF`의 factor_N_*) */
+export interface CounterfactualFactor {
+  key: string;
+  nameKo: string;
+  /** "위험을 높임" | "위험을 낮춤" — 서버 원문 그대로 */
+  directionKo: string;
+  effectScore: number;
+  inputValueText: string | null;
+  cfValueText: string | null;
+  explanationKo: string;
+  /** "보완점" | "참고 요인" — 서버가 이미 "바꿀 수 있는 정보인지"를 판정해서 준다 */
+  interpretationKo: string;
+}
+
+/** counterfactual 비교 결과(`opendata_CF`) 전체 */
+export interface CounterfactualInfo {
+  comparisonLabelKo: string;
+  comparisonScopeKo: string;
+  tableExplanationKo: string;
+  fallbackUsed: boolean;
+  /** factor_1~3, 서버가 준 순서 그대로(이미 효과 큰 순) */
+  factors: CounterfactualFactor[];
+}
+
 /** 결과 객체 — client_results 1행에 대응 */
 export interface CaseResult {
   /** 무작위 조회번호 (개인정보 아님) */
@@ -58,12 +82,23 @@ export interface CaseResult {
   /** 서버가 준 위험 라벨 원문(양호/주의/위험). 트랙 확정에 실패했을 때 함께 표기한다 */
   riskLabel?: string;
   /**
-   * 서버 `shap_top3` / `counterfactual_top3` 원본.
+   * 위험 구간 경계(%, `pdPct`와 같은 스케일). `caution`부터 "주의", `risk`부터 "위험" 구간이다.
+   * 과거 사례(`client_results`)엔 없다 — 그쪽은 `grade`+`thresholdPct` 스펙트럼을 대신 쓴다.
+   */
+  cautionThresholdPct?: number;
+  riskThresholdPct?: number;
+  /**
+   * 서버 `shap_top3` 원본.
    * **원소 형태를 아직 모른다**(mock 모드라 빈 배열) — 형태를 안다고 가정한 타입을 적으면
    * 실제 값이 왔을 때 조용히 어긋난다. 확인된 뒤 좁힌다(설계 §9.3 ⑰).
    */
   rawReasons?: unknown[];
-  counterfactuals?: unknown[];
+  /**
+   * counterfactual 비교 결과(`opendata_CF`) — "반대 판정을 받은 비슷한 회원과 비교했을 때
+   * 무엇이 달랐는가". `interpretationKo`가 이미 서버 쪽에서 "보완점"/"참고 요인"으로
+   * 구분돼 온다 — 신청자 화면은 "보완점"만, 담당자 화면은 전부 보여준다.
+   */
+  counterfactual?: CounterfactualInfo;
 
   reasons: Reason[];        // 항상 1~3건, 영향 절대값 내림차순
   /**

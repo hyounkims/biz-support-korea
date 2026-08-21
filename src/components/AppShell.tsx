@@ -54,11 +54,17 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <ProgressContext.Provider value={{ step, setStep }}>
+      {/*
+        ⚠ ExperienceBadge에는 `print:hidden`을 붙이지 않는다. "체험 모드 · 실제 심사 결과가
+        아닙니다"는 §1.1-4 상시 고지이고, **인쇄물은 남에게 건네지는 물건이라 화면보다 더
+        필요하다.** 아래 셸(내비·보조 패널)만 인쇄에서 뺀다 — 결과 설명서를 뽑을 때
+        사이드바까지 찍히면 종이 한 장이 셸로 채워진다.
+      */}
       <ExperienceBadge />
       <div className="mx-auto flex w-full max-w-[110rem] flex-col lg:flex-row">
         <SideNav step={step} />
         <main className="min-w-0 flex-1">{children}</main>
-        <aside className="hidden w-72 shrink-0 border-l border-slate-200 bg-white/60 xl:block">
+        <aside className="hidden w-72 shrink-0 border-l border-slate-200 bg-white/60 print:hidden xl:block">
           <div className="sticky top-10 max-h-[calc(100vh-2.5rem)] overflow-y-auto p-5">
             {isStaff ? <StaffContextPanel /> : <ApplicantProgressPanel step={step} />}
           </div>

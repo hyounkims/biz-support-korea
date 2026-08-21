@@ -34,6 +34,7 @@ import { OUTCOME_STYLE, REVIEW_TRACK_STYLE } from "../domain/constants";
 import type { RiskBandShare } from "../domain/stats";
 import { staticStatsAdapter } from "../adapters/stats";
 import UiButton from "../components/ui/Button";
+import UiSelect from "../components/ui/Select";
 // TrackBadge를 쓰지 않는다 — 카드가 트랙별로 묶여 있어 그룹 머리가 트랙을 말한다.
 // 카드마다 배지를 또 붙이면 같은 말이 두 번 나온다.
 import {
@@ -487,11 +488,11 @@ function Select({
   return (
     <label className="block">
       <span className="mb-1 block text-sm font-medium text-slate-600">{label}</span>
-      <select
+      <UiSelect
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={options.length === 0}
-        className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-slate-500 focus:outline-none disabled:bg-slate-100"
+        className="py-2.5"
       >
         {options.length === 0 && <option value="">불러오는 중…</option>}
         {options.map((o) => (
@@ -499,7 +500,7 @@ function Select({
             {o.label}
           </option>
         ))}
-      </select>
+      </UiSelect>
     </label>
   );
 }
@@ -544,17 +545,17 @@ function BandWithNumber({
         )}
       </div>
       <div className="flex flex-col gap-2 sm:flex-row">
-        <select
+        <UiSelect
           value={bandValue}
           onChange={(e) => onBandChange(e.target.value)}
-          className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2.5 text-sm focus:border-slate-500 focus:outline-none sm:w-1/2"
+          className="py-2.5 sm:w-1/2"
         >
           {bandOptions.map((o) => (
             <option key={o.key} value={o.key}>
               {o.label}
             </option>
           ))}
-        </select>
+        </UiSelect>
         <div className="relative w-full sm:w-1/2">
           <input
             type="number"

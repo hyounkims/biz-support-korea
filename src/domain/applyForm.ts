@@ -107,9 +107,19 @@ const MANWON = 10_000;
  * 0을 유효값으로 받는 파서. `parseNumber`(`v > 0`)와 의도적으로 다르다 —
  * 상시근로자수 0명을 미입력으로 삼키지 않기 위해서다(설계 §9.3 ⑯).
  * 빈 문자열·비수치는 null(미입력)이고, 음수도 null이 아니라 **범위 검증에서** 걸린다.
+ *
+ * ## 콤마를 먼저 걷어낸다
+ *
+ * 금액 칸에 천 단위 구분(`1,000,000`)을 표시하기로 했는데, `Number("1,000")`은 `NaN`이라
+ * 그대로 두면 **정상 입력이 조용히 "미입력"으로 바뀐다.** 특히 `creditScore`/`sohoScore`는
+ * `OPTIONAL_FIELDS`라 검증도 건너뛰고 씬파일러로 처리돼 버린다 — 0을 미입력으로 삼켰던
+ * §9.3 ⑯과 정확히 같은 계열의 사고다. 파싱 전에 콤마·공백을 제거한다.
+ *
+ * ⚠ 이 파서는 숫자 칸 전용이다. `openedYm`(`/^\d{6}$/`)·`industryCode`(`/^\d{5}$/`)는
+ * 자릿수 정규식으로 따로 검증하므로 콤마를 넣어서도, 이 파서를 태워서도 안 된다.
  */
 export function parseNumberAllowZero(raw: string): number | null {
-  const t = raw.trim();
+  const t = raw.replace(/[,\s]/g, "");
   if (t === "") return null;
   const v = Number(t);
   return Number.isFinite(v) ? v : null;
