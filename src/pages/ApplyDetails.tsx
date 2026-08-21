@@ -24,6 +24,7 @@ import {
 import { scoringRequestOf, type ScoringExtras } from "../domain/query";
 import {
   APPLY_LABEL,
+  bizAgeYearsFromOpenedYm,
   buildPrefill,
   extrasFromApplyForm,
   OPTIONAL_FIELDS,
@@ -163,14 +164,44 @@ export default function ApplyDetails() {
   }
 
   /*
+    업력이 짧으면 그 연도의 매출 자체가 없다 — 재작년 매출은 개업 후 1년(만 1년치 데이터)이
+    지나야, 3년 전 매출은 2년이 지나야 생긴다. 개업일자를 바꿀 때마다 다시 계산해야 하므로
+    렌더마다 구한다(무거운 계산이 아니다).
+  */
+  const bizAgeYears = bizAgeYearsFromOpenedYm(form.openedYm);
+  const salesY2Enabled = bizAgeYears == null || bizAgeYears >= 1;
+  const salesY3Enabled = bizAgeYears == null || bizAgeYears >= 2;
+
+  /*
+    개업일자를 나중에 더 최근으로 고쳐 비활성화 대상이 되면, 이미 입력해 둔 값이 검증도
+    없이 그대로 제출되는 것을 막는다 — 존재할 수 없는 연도의 매출을 서버에 보내면 안 된다.
+  */
+  useEffect(() => {
+    if (salesY2Enabled && salesY3Enabled) return;
+    setForm((f) => ({
+      ...f,
+      ...(!salesY2Enabled && f.salesY2Won !== "" ? { salesY2Won: "" } : {}),
+      ...(!salesY3Enabled && f.salesY3Won !== "" ? { salesY3Won: "" } : {}),
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [salesY2Enabled, salesY3Enabled]);
+
+  /*
     신용평점·매출액 변동성(재작년·3년 전)은 모형 12개 입력 중 예측에 큰 영향을 주는
     항목이다(`pipeline.ts`의 `defaultedFactors`와 같은 필드). 선택 입력이라 그냥 넘어가면
     "비워도 된다"는 안내만 보고 지나치기 쉬워서, 제출 확인 팝업에서 한 번 더 짚어 준다.
     작년 매출(salesY1Won)은 필수 입력이라 여기 도달했으면 항상 채워져 있다.
+
+    업력이 짧아 재작년·3년 전 매출칸이 비활성화된 경우는 뺀다 — 사용자가 놓친 게 아니라
+    아예 입력할 수 없는 값이라 "그래도 진행하시겠습니까"로 되물을 대상이 아니다.
   */
   const missingFactors = (
     ["creditScore", "sohoScore", "salesY2Won", "salesY3Won"] as const
-  ).filter((f) => form[f].trim() === "").map((f) => APPLY_LABEL[f]);
+  )
+    .filter((f) => form[f].trim() === "")
+    .filter((f) => (f === "salesY2Won" ? salesY2Enabled : true))
+    .filter((f) => (f === "salesY3Won" ? salesY3Enabled : true))
+    .map((f) => APPLY_LABEL[f]);
 
   function handleReview() {
     if (!ranges) return;
@@ -478,23 +509,28 @@ export default function ApplyDetails() {
               <p className="mb-3 text-xs leading-relaxed text-slate-500">
                 <strong>작년 매출만 필수</strong>입니다. 재작년·3년 전은 매출 흔들림(변동성)
                 분석에 쓰이는 <strong>선택 입력</strong>입니다 — 비워 두셔도 심사는 진행됩니다.
+                개업일자 기준으로 <strong>그 연도에 사업을 하지 않았으면 입력칸이 비활성화</strong>됩니다
+                (개업 1년 미만이면 재작년, 2년 미만이면 3년 전 칸이 비활성화).
               </p>
               <div className="grid gap-3 sm:grid-cols-3">
                 {(
                   [
-                    ["salesY1Won", "작년"],
-                    ["salesY2Won", "재작년"],
-                    ["salesY3Won", "3년 전"],
-                  ] as [ApplyField, string][]
-                ).map(([field, label]) => (
+                    ["salesY1Won", "작년", true],
+                    ["salesY2Won", "재작년", salesY2Enabled],
+                    ["salesY3Won", "3년 전", salesY3Enabled],
+                  ] as [ApplyField, string, boolean][]
+                ).map(([field, label, enabled]) => (
                   <div key={field} data-field={field}>
                     <p className="mb-1 text-xs text-slate-500">
                       {label}
                       {!OPTIONAL_FIELDS.includes(field) && (
                         <span className="ml-0.5 text-rose-500">*</span>
                       )}
-                      {OPTIONAL_FIELDS.includes(field) && (
+                      {OPTIONAL_FIELDS.includes(field) && enabled && (
                         <span className="ml-1 text-slate-400">선택</span>
+                      )}
+                      {!enabled && (
+                        <span className="ml-1 text-slate-400">개업 후 데이터 없음</span>
                       )}
                       {isApprox(field) && <span className="ml-1 text-amber-600">계산된 값</span>}
                     </p>
@@ -504,6 +540,7 @@ export default function ApplyDetails() {
                       value={form[field]}
                       onValueChange={(v) => set(field, v)}
                       grouped
+                      disabled={!enabled}
                     />
                     {errors[field] && <ErrorText>{errors[field]}</ErrorText>}
                   </div>

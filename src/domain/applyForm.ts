@@ -133,6 +133,21 @@ export function openedYmFromBizAge(bizAgeYears: number, today = new Date()): str
   return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
+/**
+ * 개업일자 YYYYMM → 업력(년, 소수점 허용). `openedYmFromBizAge`의 역방향.
+ * 형식이 아니거나(6자리 숫자가 아님) 아직 안 입력했으면 null — 호출부는 "모르면 막지
+ * 않는다"는 원칙으로 null을 "제한 없음"으로 다룬다.
+ */
+export function bizAgeYearsFromOpenedYm(openedYm: string, today = new Date()): number | null {
+  if (!/^\d{6}$/.test(openedYm)) return null;
+  const year = Number(openedYm.slice(0, 4));
+  const month = Number(openedYm.slice(4, 6));
+  if (month < 1 || month > 12) return null;
+  const months =
+    (today.getFullYear() - year) * 12 + (today.getMonth() - (month - 1));
+  return months / 12;
+}
+
 export interface Prefill {
   form: ApplyForm;
   /** 계산으로 만든 근사값 — 화면에 "계산된 값" 표기를 붙일 대상 */
