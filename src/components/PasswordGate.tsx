@@ -17,7 +17,24 @@ import UiInput from "./ui/Input";
 const PASSWORD = "9966";
 const SESSION_KEY = "gate-unlocked";
 
+/**
+ * 켜고 끄는 두 가지 방법.
+ *
+ * ① 날짜로 자동 해제: `GATE_EXPIRES_AT` 시각이 지나면 이 값을 건드리지 않아도
+ *    저절로 게이트가 사라진다(2026-08-24 월요일 00:00 KST 이후 공개 예정).
+ * ② 즉시 켜고 끄기: `GATE_ENABLED`를 `false`로 바꾸면 날짜와 무관하게 바로 꺼진다.
+ *    다시 막고 싶으면 `true`로 되돌리고 날짜를 새로 정하면 된다.
+ * 둘 중 하나만 고치면 되고, 코드를 지우거나 `App.tsx`의 래핑을 건드릴 필요는 없다.
+ */
+const GATE_ENABLED = true;
+const GATE_EXPIRES_AT = "2026-08-24T00:00:00+09:00";
+
+function isExpired(): boolean {
+  return Date.now() >= new Date(GATE_EXPIRES_AT).getTime();
+}
+
 function isUnlocked(): boolean {
+  if (!GATE_ENABLED || isExpired()) return true;
   try {
     return sessionStorage.getItem(SESSION_KEY) === "1";
   } catch {
