@@ -7,6 +7,7 @@
  */
 import { useEffect, useRef } from "react";
 import { MINUTES_PER_CASE, type IntakeGate } from "../adapters/applications";
+import { eulReul } from "../lib/josa";
 import UiButton from "./ui/Button";
 
 export default function ConfirmScoringModal({
@@ -14,6 +15,7 @@ export default function ConfirmScoringModal({
   submitting,
   error,
   gate,
+  missingFactors,
   onConfirm,
   onCancel,
 }: {
@@ -22,6 +24,12 @@ export default function ConfirmScoringModal({
   error: string | null;
   /** 현재 대기 상황 — 없으면(조회 전·실패) 고정 문구로 폴백한다 */
   gate?: IntakeGate | null;
+  /**
+   * 비워 둔 채 제출하려는 신용평점·매출액 항목("CB신용평점", "매출액(재작년)" 등).
+   * 모형 12개 입력 중 예측에 큰 영향을 주는 항목이라, 비어 있으면 취소 불가 경고보다
+   * 먼저 눈에 띄게 알려서 "그래도 진행할지"를 한 번 더 묻는다.
+   */
+  missingFactors?: string[];
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -53,8 +61,17 @@ export default function ConfirmScoringModal({
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="confirm-scoring-title" className="text-base font-bold text-slate-900">
-          실제 심사를 시작할까요?
+          심층 가상 심사를 시작할까요?
         </h2>
+
+        {missingFactors && missingFactors.length > 0 && (
+          <p className="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm leading-relaxed text-amber-900">
+            <strong>{missingFactors.join(" · ")}</strong>
+            {eulReul(missingFactors[missingFactors.length - 1]).slice(-1)} 입력하지 않으셨습니다.
+            이 항목들은 심사 예측에 큰 영향을 주는 요인이라, 비워 두면 결과가 실제와 크게
+            달라질 수 있습니다. <strong>그래도 이대로 진행하시겠습니까?</strong>
+          </p>
+        )}
 
         <ul className="mt-4 space-y-2.5 text-sm leading-relaxed text-slate-700">
           {/*

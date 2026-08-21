@@ -162,6 +162,16 @@ export default function ApplyDetails() {
     if (submitted && ranges) setErrors(validateApplyForm(next, ranges, ownershipTypes));
   }
 
+  /*
+    신용평점·매출액 변동성(재작년·3년 전)은 모형 12개 입력 중 예측에 큰 영향을 주는
+    항목이다(`pipeline.ts`의 `defaultedFactors`와 같은 필드). 선택 입력이라 그냥 넘어가면
+    "비워도 된다"는 안내만 보고 지나치기 쉬워서, 제출 확인 팝업에서 한 번 더 짚어 준다.
+    작년 매출(salesY1Won)은 필수 입력이라 여기 도달했으면 항상 채워져 있다.
+  */
+  const missingFactors = (
+    ["creditScore", "sohoScore", "salesY2Won", "salesY3Won"] as const
+  ).filter((f) => form[f].trim() === "").map((f) => APPLY_LABEL[f]);
+
   function handleReview() {
     if (!ranges) return;
     setSubmitted(true);
@@ -559,6 +569,7 @@ export default function ApplyDetails() {
         open={modalOpen}
         submitting={submitting}
         error={submitError}
+        missingFactors={missingFactors}
         onConfirm={handleConfirm}
         onCancel={() => setModalOpen(false)}
       />
