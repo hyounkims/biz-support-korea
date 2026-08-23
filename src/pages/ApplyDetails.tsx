@@ -44,7 +44,7 @@ import { REGIONS } from "../domain/constants";
 import { SIGUNGU_BY_PROVINCE, combineRegion, hasDistricts } from "../domain/sigunguRegions";
 import { eunNeun } from "../lib/josa";
 import ConfirmScoringModal from "../components/ConfirmScoringModal";
-import { useProgressStep } from "../components/AppShell";
+import { useGoToLandingHandler, useProgressStep } from "../components/AppShell";
 import UiInput from "../components/ui/Input";
 import NumericInput from "../components/ui/NumericInput";
 import UiSelect from "../components/ui/Select";
@@ -240,11 +240,28 @@ export default function ApplyDetails() {
     }
   }
 
+  /*
+    좌측 내비의 "1. 조건 입력" 핸들러 — 원래 입력이 아니라 **지금까지 이 폼에서 고친 값**을
+    되돌린다(`extrasFromApplyForm`). 훅은 조건 없이 매 렌더 호출해야 하므로(rules-of-hooks)
+    아래 `!match` 이른 반환보다 먼저 둔다.
+  */
+  function goToLandingFromApply() {
+    if (!match) return;
+    navigate("/start", {
+      state: {
+        prefill: match.query,
+        region: navState.region,
+        extras: extrasFromApplyForm(form),
+      },
+    });
+  }
+  useGoToLandingHandler(match ? goToLandingFromApply : null);
+
   if (!match) {
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center gap-2 text-center text-slate-500">
         <p>신청할 조건이 없습니다. 조건을 먼저 입력해 주세요.</p>
-        <button onClick={() => navigate("/")} className="text-sm underline">
+        <button onClick={() => navigate("/start")} className="text-sm underline">
           조건 입력으로 →
         </button>
       </div>
@@ -617,7 +634,7 @@ export default function ApplyDetails() {
 function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5">
-      <h2 className="mb-4 text-sm font-semibold text-slate-800">{title}</h2>
+      <h2 className="mb-4 text-xl font-bold text-brand-700">{title}</h2>
       {children}
     </section>
   );

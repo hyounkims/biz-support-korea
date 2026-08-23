@@ -22,7 +22,7 @@ import {
 } from "../adapters/applications";
 import type { ScoringExtras } from "../domain/query";
 import BaselineComparison from "../components/BaselineComparison";
-import { useProgressStep } from "../components/AppShell";
+import { useGoToLandingHandler, useProgressStep } from "../components/AppShell";
 import UiButton from "../components/ui/Button";
 
 export default function Preview() {
@@ -56,11 +56,18 @@ export default function Preview() {
     getIntakeGate().then(setGate);
   }, []);
 
+  /*
+    좌측 내비의 "1. 조건 입력" 링크가 부를 핸들러 — `handleEdit`은 아래에서 선언되지만
+    함수 선언이라 호이스팅돼 여기서도 참조할 수 있다. 훅은 조건 없이 매 렌더 호출해야
+    하므로(rules-of-hooks) `!match` 이른 반환보다 먼저 둔다.
+  */
+  useGoToLandingHandler(match ? handleEdit : null);
+
   if (!match) {
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center gap-2 text-center text-slate-500">
         <p>표시할 조건이 없습니다. 조건을 먼저 입력해 주세요.</p>
-        <button onClick={() => navigate("/")} className="text-sm underline">
+        <button onClick={() => navigate("/start")} className="text-sm underline">
           조건 입력으로 →
         </button>
       </div>
@@ -70,7 +77,7 @@ export default function Preview() {
   /** 조건 수정 — 입력값을 그대로 들고 폼으로 돌아간다(일부만 바꿔 다시 비교할 수 있게) */
   function handleEdit() {
     // 선택 입력도 함께 되돌려준다 — 일부만 복원되면 사용자가 다시 채워야 한다.
-    navigate("/", { state: { prefill: match!.query, region, extras } });
+    navigate("/start", { state: { prefill: match!.query, region, extras } });
   }
 
   /**
@@ -107,7 +114,7 @@ export default function Preview() {
 
       {/* 다음 단계 */}
       <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
-        <h2 className="text-base font-bold text-brand-700">다음 단계</h2>
+        <h2 className="text-xl font-bold text-brand-700">다음 단계</h2>
         <p className="mt-1 text-xs leading-relaxed text-slate-500">
           {HUMAN_REVIEW_NOTICE}
         </p>

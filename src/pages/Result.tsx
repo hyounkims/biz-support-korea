@@ -55,7 +55,7 @@ import UiButton from "../components/ui/Button";
 import { eunNeun } from "../lib/josa";
 import { getIndustryStat, getIndustryFundStat } from "../adapters/industryStats";
 import { comparePosition } from "../lib/comparePosition";
-import { useProgressStep } from "../components/AppShell";
+import { useGoToLandingHandler, useProgressStep } from "../components/AppShell";
 
 interface NavState {
   match?: DetailMatchResult;
@@ -288,31 +288,7 @@ export default function Result() {
     setAppealMsg(res.message);
   }
 
-  // 보여줄 것이 아무것도 없는 경우에만 전면 메시지를 띄운다.
-  if (loading && !match) {
-    return <CenterMsg>불러오는 중…</CenterMsg>;
-  }
-  if (notFound && !match) {
-    return (
-      <CenterMsg>
-        결과를 찾을 수 없습니다.{" "}
-        <button onClick={() => navigate("/")} className="underline">
-          처음으로
-        </button>
-      </CenterMsg>
-    );
-  }
-
-  const v = result ? REVIEW_TRACK_STYLE[result.verdict] : null;
   const isPastCase = origin === "pastCase";
-  // 신규 접수건 안내문은 웹이 조립한다 — 모델 원문에 "지원이 어렵습니다"가 들어 있다(§9.3 ⑫)
-  const notice = result && !isPastCase ? composeTrackNotice(result, bands) : null;
-  /*
-    기본값으로 계산된 요인 — **과거 건에는 계산하지 않는다.**
-    대표 사례 6건은 `client_results`라 8요인이 전부 실측이다. 여기서 안 막으면
-    "기본값으로 계산됐다"는 거짓말이 과거 건에 붙는다(설계 §9.3 ⑨·⑫와 같은 누출).
-  */
-  const defaulted = result && !isPastCase ? defaultedFactors(inputQuery) : [];
   /*
     재심사 — 지난번 입력을 되살릴 재료.
 
@@ -344,10 +320,42 @@ export default function Result() {
   /** 통계 비교 조건(업력·연매출·희망금액)부터 다시 — 13개 입력은 그대로 이어진다 */
   function goRescoreConditions() {
     if (!match || !rescoreExtras) return;
-    navigate("/", {
+    navigate("/start", {
       state: { prefill: match.query, region: rescoreExtras.region, extras: rescoreExtras },
     });
   }
+  /*
+    좌측 내비의 "1. 조건 입력" 핸들러 — 이미 있는 재심사 재구성 로직을 그대로 재사용한다.
+    훅은 조건 없이 매 렌더 호출해야 하므로(rules-of-hooks) 위 정의들과 이 등록을 아래
+    이른 반환(로딩·결과 없음)보다 먼저 둔다. `canRescore`가 대기 중·과거 사례를 이미
+    걸러내므로 별도 조건을 더 얹지 않는다.
+  */
+  useGoToLandingHandler(canRescore ? goRescoreConditions : null);
+
+  // 보여줄 것이 아무것도 없는 경우에만 전면 메시지를 띄운다.
+  if (loading && !match) {
+    return <CenterMsg>불러오는 중…</CenterMsg>;
+  }
+  if (notFound && !match) {
+    return (
+      <CenterMsg>
+        결과를 찾을 수 없습니다.{" "}
+        <button onClick={() => navigate("/start")} className="underline">
+          처음으로
+        </button>
+      </CenterMsg>
+    );
+  }
+
+  const v = result ? REVIEW_TRACK_STYLE[result.verdict] : null;
+  // 신규 접수건 안내문은 웹이 조립한다 — 모델 원문에 "지원이 어렵습니다"가 들어 있다(§9.3 ⑫)
+  const notice = result && !isPastCase ? composeTrackNotice(result, bands) : null;
+  /*
+    기본값으로 계산된 요인 — **과거 건에는 계산하지 않는다.**
+    대표 사례 6건은 `client_results`라 8요인이 전부 실측이다. 여기서 안 막으면
+    "기본값으로 계산됐다"는 거짓말이 과거 건에 붙는다(설계 §9.3 ⑨·⑫와 같은 누출).
+  */
+  const defaulted = result && !isPastCase ? defaultedFactors(inputQuery) : [];
 
   /** 경과 분 — 대기 패널과 상태 배너가 같은 값을 쓰게 상위에서 계산한다 */
   const elapsedMin =
@@ -383,7 +391,7 @@ export default function Result() {
       */}
       <div className="sticky top-10 z-10 -mx-4 mb-4 border-b border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur print:static print:border-0 print:bg-transparent">
         <button
-          onClick={() => navigate("/")}
+          onClick={() => navigate("/start")}
           className="text-sm text-slate-400 hover:text-slate-600"
         >
           ← 처음으로
@@ -588,7 +596,7 @@ export default function Result() {
           {result.grade && result.thresholdPct != null && (
             <>
               <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
-                <h2 className="mb-3 text-base font-bold text-brand-700">위험등급</h2>
+                <h2 className="mb-3 text-xl font-bold text-brand-700">위험등급</h2>
                 <RiskSpectrum
                   grade={result.grade}
                   pdPct={result.pdPct}
@@ -616,7 +624,7 @@ export default function Result() {
           {!result.grade &&
             (result.cautionThresholdPct != null && result.riskThresholdPct != null ? (
               <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
-                <h2 className="mb-3 text-base font-bold text-brand-700">예측 위험도</h2>
+                <h2 className="mb-3 text-xl font-bold text-brand-700">예측 위험도</h2>
                 <RiskThresholdBar
                   pdPct={result.pdPct}
                   cautionThresholdPct={result.cautionThresholdPct}
@@ -644,7 +652,7 @@ export default function Result() {
           )}
 
           <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
-            <h2 className="mb-3 text-base font-bold text-brand-700">주요 위험 요인</h2>
+            <h2 className="mb-3 text-xl font-bold text-brand-700">주요 위험 요인</h2>
             {/*
               입력하지 않아 모집단 기본값이 쓰인 요인을 밝힌다. 이 안내가 없으면 8개를
               나열해 놓고 절반만 보낸 상태가 개인화된 설명처럼 읽힌다(설계 §9.3 ⑭).
@@ -795,7 +803,7 @@ export default function Result() {
         <ActionCard title="재신청 안내" desc="조건 변경 후 다시 확인할 수 있습니다.">
           <button
             /* 지난 입력을 들고 갈 수 있으면 그렇게 한다 — state 없이 보내면 전부 날아간다 */
-            onClick={() => (canRescore ? goRescoreConditions() : navigate("/"))}
+            onClick={() => (canRescore ? goRescoreConditions() : navigate("/start"))}
             className="text-sm font-semibold text-slate-700 hover:underline"
           >
             다른 조건으로 →
@@ -1035,7 +1043,7 @@ function IndustryComparisonSection({
   return (
     <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold text-slate-800">
+        <h2 className="text-xl font-bold text-brand-700">
           위험도 분포에서 내 위치
         </h2>
         <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">

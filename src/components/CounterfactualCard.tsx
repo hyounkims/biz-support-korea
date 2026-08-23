@@ -36,7 +36,13 @@ export default function CounterfactualCard({
 
   return (
     <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
-      <h2 className="mb-1 text-sm font-semibold text-slate-800">
+      <h2
+        className={
+          isStaff
+            ? "mb-1 text-sm font-semibold text-slate-800"
+            : "mb-1 text-xl font-bold text-brand-700"
+        }
+      >
         {isStaff ? "Counterfactual 비교 (보완점 · 참고 요인)" : "이렇게 하면 나아질 수 있어요"}
       </h2>
       {isStaff ? (
