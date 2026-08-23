@@ -328,6 +328,15 @@ export function validateApplyForm(
     if (msg) e[field] = msg;
   }
 
+  // CB·SOHO 신용평점은 **개별로는 선택**이지만 **둘 다 비우는 것은 막는다** — 두 값이
+  // 모두 없으면 모형 서버가 치명적 오류를 낸다(요청 확인). 하나만 있으면 제출 시
+  // 나머지 칸에도 그 값을 그대로 채운다(`extrasFromApplyForm` 참조).
+  if (form.creditScore.trim() === "" && form.sohoScore.trim() === "") {
+    const msg = "CB신용평점 또는 SOHO신용평점 중 하나는 반드시 입력해 주세요.";
+    e.creditScore = msg;
+    e.sohoScore = msg;
+  }
+
   const ymMsg = checkOpenedYm(form.openedYm, today);
   if (ymMsg) e.openedYm = ymMsg;
 
@@ -374,12 +383,18 @@ export function extrasFromApplyForm(form: ApplyForm): ScoringExtras {
   };
   const y2 = optNum(form.salesY2Won);
   const y3 = optNum(form.salesY3Won);
+  const creditScore = optNum(form.creditScore);
+  const sohoScore = optNum(form.sohoScore);
   return {
     region: form.region,
-    // 비우면 명시적으로 null을 보낸다 — "모름"이라는 뜻이고, 모형은 이미 이 값을
-    // 결측(씬파일러)으로 다루는 경로가 있다(위 OPTIONAL_FIELDS 주석 참조).
-    creditScore: optNum(form.creditScore) ?? null,
-    sohoScore: optNum(form.sohoScore) ?? null,
+    /*
+      `validateApplyForm`이 둘 다 비우는 것은 막으므로 여기 도달하면 최소 하나는 있다.
+      하나만 입력했으면 **나머지 칸에도 그 값을 그대로 채워 보낸다** — 둘 다 null이면
+      모형 서버가 치명적 오류를 내기 때문이다(요청 확인). 둘 다 입력했으면 각자 값
+      그대로 보낸다(서로 건드리지 않는다).
+    */
+    creditScore: creditScore ?? sohoScore ?? null,
+    sohoScore: sohoScore ?? creditScore ?? null,
     industryCode: form.industryCode.trim(),
     principalWon: num(form.principalWon),
     salesY1Manwon: num(form.salesY1Won) / MANWON,

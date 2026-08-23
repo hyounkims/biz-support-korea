@@ -405,7 +405,11 @@ field_ranges = {
     # 뜻이 아니다 — checkNumber(applyForm.ts)가 allowZero일 때 range.min을 그대로 하한으로
     # 쓰므로, 이 값이 얼마든 그게 하한이 된다.
     "creditScore": field_range(df["CB신용평점"], allow_zero=True),
-    "sohoScore": field_range(df["SOHO신용평점"], allow_zero=True),
+    # 이 모의 데이터 생성기(data/generate_raw.py)가 SOHO신용평점을 300~950으로만 만들어
+    # 관측 최댓값이 900(딱 1건)에 그친다. 실제 SOHO신용평가 척도는 CB와 마찬가지로
+    # 1000점 만점이다(사용자 확인) — 분포(min/p1/p99/zeroCount)는 실측 그대로 두고
+    # 상한만 실제 척도값 1000으로 고정한다.
+    "sohoScore": {**field_range(df["SOHO신용평점"], allow_zero=True), "max": 1000.0},
     # 0명이 18,496건(43%)이다. `parseNumber`의 `v > 0`을 그대로 쓰면 이 값을 미입력으로
     # 삼켜 버린다(설계 §9.3 ⑯).
     "employeeCount": field_range(df["상시근로자수"], allow_zero=True),
@@ -601,7 +605,7 @@ for b in risk_bands:
           f"  실제 부실률 {b['defaultPct']:>5.1f}%")
 print(f"  판별력: 상위 {risk_capture['topBandPct']}% 구간이 전체 부실의"
       f" {risk_capture['defaultSharePct']}% 포함")
-print(f"  정책 변수(policyCutRate) {policy_cut_rate}% — 기준선 위치로 정해지는 값, 성능 지표 아님")
+print(f"  정책 변수(policyCutRate) {policy_cut_rate}% - 기준선 위치로 정해지는 값, 성능 지표 아님")
 
 print()
 print("=== 신용점수 밴드 (CB신용평점 실측 4분위) ===")
