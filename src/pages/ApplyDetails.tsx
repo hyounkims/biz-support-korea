@@ -333,7 +333,23 @@ export default function ApplyDetails() {
           치명적 오류를 낸다, 요청 확인). 하나만 알면 그 칸만 채우면 되고, 제출 시
           나머지 칸도 같은 값으로 자동 처리된다(`extrasFromApplyForm` 참조).
         */}
-        <Card title="신용평점">
+        <Card title="신용평점" required>
+          {/*
+            항상 마운트해 둔다(조건부로 넣지 않는다) — `handleReview`의 스크롤은 setErrors
+            직후 같은 틱에 querySelector로 이 data-field를 찾는데, 오류일 때만 마운트하면
+            첫 제출 시엔 아직 DOM에 없어 스크롤이 조용히 안 먹는다(두 번째 제출부터만
+            동작하는 버그가 된다).
+          */}
+          <div data-field="creditScorePair">
+            <p className="mb-3 text-xs leading-relaxed text-slate-500">
+              두 점수는 나이스평가정보·한국기업데이터 등 신용조회 서비스나 거래 은행에서 무료로
+              확인하실 수 있습니다. <strong>CB·SOHO 중 하나는 반드시 입력해야 합니다</strong> —
+              둘 다 모르시면 심사를 진행할 수 없습니다.
+            </p>
+            {errors.creditScorePair && (
+              <p className="mb-3 text-xs font-medium text-rose-600">{errors.creditScorePair}</p>
+            )}
+          </div>
           <div className="grid gap-4 sm:grid-cols-2">
             <NumField
               field="creditScore"
@@ -352,11 +368,6 @@ export default function ApplyDetails() {
               hint="소상공인 전용 평점으로 1,000점 척도입니다. 둘 중 하나만 입력하면 나머지도 같은 값으로 처리됩니다."
             />
           </div>
-          <p className="mt-3 text-xs leading-relaxed text-slate-500">
-            두 점수는 나이스평가정보·한국기업데이터 등 신용조회 서비스나 거래 은행에서 무료로
-            확인하실 수 있습니다. <strong>CB·SOHO 중 하나는 반드시 입력해야 합니다</strong> —
-            둘 다 모르시면 심사를 진행할 수 없습니다.
-          </p>
         </Card>
 
         {/* 사업 정보 */}
@@ -665,10 +676,21 @@ export default function ApplyDetails() {
   );
 }
 
-function Card({ title, children }: { title: string; children: React.ReactNode }) {
+function Card({
+  title,
+  required = false,
+  children,
+}: {
+  title: string;
+  /** 카드 안의 개별 항목이 아니라 **카드 전체**가 하나의 필수 조건일 때(예: CB·SOHO 중 하나) */
+  required?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5">
-      <h2 className="mb-4 text-xl font-bold text-brand-700">{title}</h2>
+      <h2 className="mb-4 text-xl font-bold text-brand-700">
+        {title} {required && <span className="text-rose-500">*</span>}
+      </h2>
       {children}
     </section>
   );
