@@ -378,8 +378,8 @@ export default function StaffHome() {
                 <tr className="whitespace-nowrap">
                   <th className="px-4 py-2.5 font-medium">접수일시</th>
                   <th className="px-4 py-2.5 font-medium">신청번호</th>
-                  <th className="px-4 py-2.5 font-medium">업종</th>
-                  <th className="px-4 py-2.5 font-medium">소재지</th>
+                  <th className="min-w-[7rem] px-4 py-2.5 font-medium">업종</th>
+                  <th className="min-w-[7rem] px-4 py-2.5 font-medium">소재지</th>
                   <th className="px-4 py-2.5 font-medium">금액</th>
                   <th className="px-4 py-2.5 text-right font-medium">예측PD</th>
                   <th className="px-4 py-2.5 font-medium">심사 트랙</th>
@@ -403,13 +403,15 @@ export default function StaffHome() {
                         {i.lookupId}
                         <CopyButton value={i.lookupId} />
                       </td>
-                      <td className="px-4 py-3 text-slate-700">
+                      <td className="min-w-[7rem] px-4 py-3 text-slate-700">
                         {d.industry}
                         {d.fromInput && (
                           <span className="ml-1 text-xs text-slate-400">(입력값)</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-slate-700">{d.region}</td>
+                      <td className="min-w-[7rem] whitespace-nowrap px-4 py-3 text-slate-700">
+                        {d.region}
+                      </td>
                       <td className="px-4 py-3 tabular-nums text-slate-700">{d.amount}</td>
                       <td className="px-4 py-3 text-right tabular-nums text-slate-600">
                         {i.result ? `${i.result.pdPct.toFixed(2)}%` : "–"}

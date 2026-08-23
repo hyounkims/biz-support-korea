@@ -72,6 +72,19 @@ function parseNumber(raw: string): number | null {
   return Number.isFinite(v) && v > 0 ? v : null;
 }
 
+/**
+ * 직접 입력한 수치는 너무 정밀한 값(예: 3.4678년, 21,573만원)이 그대로 통계 비교·심사까지
+ * 이어지지 않도록 반올림한다(요청 확인) — 업력은 소수 첫째자리, 연매출은 100만원,
+ * 희망금액은 10만원 단위.
+ */
+function roundAgeYears(v: number | null): number | null {
+  return v == null ? null : Math.round(v * 10) / 10;
+}
+
+function roundToStep(v: number | null, stepManwon: number): number | null {
+  return v == null ? null : Math.round(v / stepManwon) * stepManwon;
+}
+
 export default function Landing() {
   useProgressStep(1); // 우측 패널: 조건 입력 단계
   const navigate = useNavigate();
@@ -176,9 +189,15 @@ export default function Landing() {
     };
   }, [industryGroup]);
 
-  const bizAgeYears = parseNumber(bizAgeInput);
-  const salesManwon = parseNumber(salesInput);
-  const amountManwon = parseNumber(amountInput);
+  // 구간 불일치(⚠) 판정은 사용자가 실제로 타이핑한 값 기준이어야 한다 — 반올림한 값을
+  // 검사하면 밴드 경계 바로 앞(예: 연매출 14,960만원 → 반올림 15,000)에서 정상 입력에도
+  // 엉뚱하게 경고가 뜬다.
+  const bizAgeRaw = parseNumber(bizAgeInput);
+  const salesRaw = parseNumber(salesInput);
+  const amountRaw = parseNumber(amountInput);
+  const bizAgeYears = roundAgeYears(bizAgeRaw);
+  const salesManwon = roundToStep(salesRaw, 100);
+  const amountManwon = roundToStep(amountRaw, 10);
 
   const ready = industryGroup !== "" && industryKey !== "" && fundType !== "";
 
@@ -483,7 +502,7 @@ export default function Landing() {
               unit="년"
               step="0.1"
               placeholder={placeholderAge(bizAgeBand)}
-              mismatch={bandMismatch(bizAgeYears, bizAgeBand, bandOfAge)}
+              mismatch={bandMismatch(bizAgeRaw, bizAgeBand, bandOfAge)}
             />
             <BandWithNumber
               label="연매출 규모"
@@ -495,7 +514,7 @@ export default function Landing() {
               unit="만원"
               step="100"
               placeholder={placeholderSales(salesBand)}
-              mismatch={bandMismatch(salesManwon, salesBand, bandOfSales)}
+              mismatch={bandMismatch(salesRaw, salesBand, bandOfSales)}
             />
             <BandWithNumber
               label="희망 금액"
@@ -507,7 +526,7 @@ export default function Landing() {
               unit="만원"
               step="100"
               placeholder={placeholderAmount(amountBand)}
-              mismatch={bandMismatch(amountManwon, amountBand, bandOfAmount)}
+              mismatch={bandMismatch(amountRaw, amountBand, bandOfAmount)}
             />
           </div>
 
