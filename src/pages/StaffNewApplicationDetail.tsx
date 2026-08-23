@@ -413,17 +413,18 @@ export default function StaffNewApplicationDetail() {
           */}
           {bars.length > 0 ? (
             <>
-              <ReasonBars reasons={bars} bidirectional />
+              <ReasonBars reasons={bars} bidirectional unit="점" />
               <p className="mt-3 text-xs leading-relaxed text-slate-400">
                 {c.contributions ? (
                   <>
-                    0.00%p는 정보 없음이 아니라 <strong>영향이 없었다</strong>는 뜻입니다
+                    0.00점은 정보 없음이 아니라 <strong>영향이 없었다</strong>는 뜻입니다
                     (예: 정책자금 이력 없음, 씬파일러 미해당).
                   </>
                 ) : (
                   <>
                     모형 서버가 영향이 큰 요인만 보내 <strong>8개 요인 전체는 아닙니다</strong>.
-                    <strong> %p</strong>(퍼센트포인트) = 그 요인이 예측 위험도를 올리거나 내린 폭.
+                    <strong> 점</strong> = 그 요인이 예측 위험도를 올리거나 내린 폭(아래 Counterfactual
+                    카드와 같은 위험 점수 기준).
                   </>
                 )}
               </p>

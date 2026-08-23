@@ -49,7 +49,6 @@ import TrackBadge from "../components/TrackBadge";
 import ScoringWaitPanel from "../components/ScoringWaitPanel";
 import ModelPredictionShell from "../components/ModelPredictionShell";
 import ModelPerformance from "../components/ModelPerformance";
-import { surnameOnly } from "../lib/mask";
 import { scrollToAnchor } from "../lib/scroll";
 import { extrasFromScoringRequest } from "../domain/applyForm";
 import UiButton from "../components/ui/Button";
@@ -413,7 +412,6 @@ export default function Result() {
       */}
       {result && (
         <dl className="mb-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
-          <Field label="신청자" value={surnameOnly(result.maskedName)} />
           <Field label="업종" value={result.industryName} />
           <Field label="소재지" value={result.region} />
           <Field label="자금유형" value={result.fundType} />

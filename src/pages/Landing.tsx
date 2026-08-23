@@ -329,7 +329,24 @@ export default function Landing() {
                       "지금 기준으로는 어느 심사 트랙에 해당하는지...")이 이미 문장으로
                       명시하고 있어서 카드 제목 옆 괄호는 같은 뜻의 중복이었다.
                     */}
-                    <h3 className={`text-sm font-bold ${t.text}`}>{t.pastLabel}</h3>
+                    <h3 className={`flex items-start text-sm font-bold ${t.text}`}>
+                      {t.pastLabel}
+                      {/*
+                        구간 설명을 제목 옆 문단으로 늘어놓으면 카드 목록보다 위쪽이 길어져
+                        스크롤 없이 카드가 안 보였다. 첨자 아이콘 + 호버로 옮겨 필요할 때만
+                        펼친다(요청 확인: 즉시 표시 — MatchResult.tsx LeverBar와 같은 패턴,
+                        transition 없이 opacity만 토글).
+                      */}
+                      <span className="group relative ml-0.5">
+                        <sup className="cursor-help rounded-full bg-slate-200 px-1 text-[9px] font-bold leading-none text-slate-500">
+                          i
+                        </sup>
+                        <span className="pointer-events-none absolute -top-2 left-1/2 z-10 w-64 -translate-x-1/2 -translate-y-full whitespace-normal rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-normal normal-case leading-relaxed text-white opacity-0 shadow-lg group-hover:opacity-100">
+                          {TRACK_GROUP_NOTE[verdict]}
+                          <span className="absolute left-1/2 top-full h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-slate-900" />
+                        </span>
+                      </span>
+                    </h3>
                     {/* 부실률은 stats.json 실측 — 없으면 표시하지 않는다 */}
                     {band && (
                       <span className="text-xs text-slate-500">
@@ -338,9 +355,6 @@ export default function Landing() {
                       </span>
                     )}
                   </div>
-                  <p className="mb-3 text-xs leading-relaxed text-slate-500">
-                    {TRACK_GROUP_NOTE[verdict]}
-                  </p>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                     {group.map((c) => (
                       <div

@@ -8,9 +8,11 @@ import type { Reason } from "../domain/types";
 interface Props {
   reasons: Reason[];
   bidirectional?: boolean;
+  /** 값 뒤에 붙는 단위 표기. 담당자 화면은 CF 카드와 같은 "점"을 쓴다(§변수 기여도/CF 단위 통일). */
+  unit?: string;
 }
 
-export default function ReasonBars({ reasons, bidirectional = false }: Props) {
+export default function ReasonBars({ reasons, bidirectional = false, unit = "%p" }: Props) {
   const maxAbs = Math.max(...reasons.map((r) => Math.abs(r.impactPp)), 0.01);
 
   if (bidirectional) {
@@ -29,7 +31,7 @@ export default function ReasonBars({ reasons, bidirectional = false }: Props) {
                   }`}
                 >
                   {positive ? "+" : ""}
-                  {r.impactPp.toFixed(2)}%p
+                  {r.impactPp.toFixed(2)}{unit}
                 </span>
               </div>
               {/* 중앙 축 기준 양방향 막대 */}
@@ -74,7 +76,7 @@ export default function ReasonBars({ reasons, bidirectional = false }: Props) {
                 }`}
               >
                 {positive ? "+" : ""}
-                {r.impactPp.toFixed(2)}%p
+                {r.impactPp.toFixed(2)}{unit}
               </span>
             </div>
             <div className="h-2 w-full rounded bg-slate-100 overflow-hidden">
