@@ -312,8 +312,6 @@ export default function ApplyDetails() {
       <header className="rounded-2xl border border-slate-200 bg-white p-5">
         <h1 className="text-lg font-bold text-slate-900">심사에 필요한 정보</h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
-          모형은 <strong>8개 요인</strong>을 함께 봅니다. 앞에서 받은 조건으로는 절반만
-          채워지기 때문에, 정확한 예측을 위해 나머지를 여기서 받습니다.{" "}
           <strong>별표(*) 항목은 필수</strong>이고, 표시가 없는 항목은 비워 두셔도 됩니다.
         </p>
         {approxFields.length > 0 && (
@@ -343,8 +341,7 @@ export default function ApplyDetails() {
           <div data-field="creditScorePair">
             <p className="mb-3 text-xs leading-relaxed text-slate-500">
               두 점수는 나이스평가정보·한국기업데이터 등 신용조회 서비스나 거래 은행에서 무료로
-              확인하실 수 있습니다. <strong>CB·SOHO 중 하나는 반드시 입력해야 합니다</strong> —
-              둘 다 모르시면 심사를 진행할 수 없습니다.
+              확인하실 수 있습니다. <strong>CB·SOHO 중 하나는 반드시 입력해야 합니다</strong>
             </p>
             {errors.creditScorePair && (
               <p className="mb-3 text-xs font-medium text-rose-600">{errors.creditScorePair}</p>
@@ -357,7 +354,7 @@ export default function ApplyDetails() {
               onChange={set}
               error={errors.creditScore}
               unit="점"
-              hint="1,000점 척도입니다. 둘 중 하나만 입력하면 나머지도 같은 값으로 처리됩니다."
+              // hint="1,000점 척도"
             />
             <NumField
               field="sohoScore"
@@ -365,7 +362,7 @@ export default function ApplyDetails() {
               onChange={set}
               error={errors.sohoScore}
               unit="점"
-              hint="소상공인 전용 평점으로 1,000점 척도입니다. 둘 중 하나만 입력하면 나머지도 같은 값으로 처리됩니다."
+              // hint="소상공인 전용 평점으로 1,000점 척도입니다. 둘 중 하나만 입력하면 나머지도 같은 값으로 처리됩니다."
             />
           </div>
         </Card>
