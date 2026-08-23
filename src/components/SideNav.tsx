@@ -6,7 +6,7 @@
  *
  * 인증은 없다 — 발표 시연용 모드 전환 스위치다(설계 §7.2 공통 메모).
  */
-import { NavLink, useLocation, useNavigate } from "react-router-dom";
+import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { PIPELINE_STEPS } from "../domain/pipeline";
 
 interface NavItem {
@@ -39,13 +39,32 @@ export default function SideNav({
   return (
     <nav className="shrink-0 border-b border-slate-200 bg-white print:hidden lg:w-56 lg:border-b-0 lg:border-r">
       <div className="flex flex-col gap-4 p-4 lg:sticky lg:top-10 lg:h-[calc(100vh-2.5rem)] lg:overflow-y-auto lg:p-5">
-        <div className="hidden lg:block">
+        <Link
+          to="/"
+          title="처음 화면(설명)으로"
+          className="hidden items-center gap-2 rounded-lg px-1 py-1 -mx-1 transition hover:bg-slate-100 lg:flex"
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-700 text-white">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={2}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-4 w-4"
+              aria-hidden="true"
+            >
+              <path d="M3 11.5 12 4l9 7.5" />
+              <path d="M5.5 10v9a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-9" />
+            </svg>
+          </span>
           <p className="text-sm font-bold leading-snug text-brand-700">
             소상공인
             <br />
             금융지원 체험
           </p>
-        </div>
+        </Link>
 
         {/* 모드 전환 */}
         <div>
