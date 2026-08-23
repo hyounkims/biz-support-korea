@@ -21,42 +21,48 @@ import {
   useRef,
   useState,
 } from "react";
-import { useLocation, useNavigate, useNavigationType } from "react-router-dom";
+import { useLocation, useNavigationType } from "react-router-dom";
 import ExperienceBadge from "./ExperienceBadge";
 import SideNav from "./SideNav";
 import ApplicantProgressPanel from "./ApplicantProgressPanel";
 import StaffContextPanel from "./StaffContextPanel";
 
 /**
- * 현재 파이프라인 단계 + "1단계(조건 입력)로 돌아가기" 핸들러.
+ * 현재 파이프라인 단계 + "완료된 단계로 돌아가기" 핸들러 등록소.
  *
  * 기본값은 경로에서 추정하고, 더 정확히 아는 화면(결과 화면은 심사중인지 결과가 왔는지
  * 안다)이 `useProgressStep`으로 덮어쓴다.
  *
- * `landingRef`가 별도로 있는 이유(§좌측 내비 "완료 단계로 돌아가기" 참조): "/"(1단계) 항목은
- * 앱이 처음 열릴 때 생긴 히스토리라 `state`가 찍힌 적이 없다. 그래서 `navigate(-N)`으로
- * 돌아가면 `Landing.tsx`가 읽는 `prefill`이 없어 폼이 비워진다. 각 화면(Preview/ApplyDetails/
- * Result)은 이미 자기 나름의 "조건 수정" 재구성 로직을 갖고 있으므로(예: `Preview.handleEdit`,
- * `Result.goRescoreConditions`), 그 함수를 여기 등록해 좌측 내비가 대신 호출하게 한다.
+ * **왜 브라우저 히스토리(`navigate(-N)`)로 되돌리지 않는가**: 처음엔 그렇게 했다가, 조회번호로
+ * `/result`에 **직접** 들어온 경우(이전·`/preview`·`/apply`를 아예 거치지 않은 히스토리)에
+ * 깨진다는 걸 발견했다(요청 확인) — 몇 칸을 갈지 계산해도 그 자리에 실제로 원하는 화면이
+ * 있다는 보장이 없다. 대신 각 화면이 이미 갖고 있는 "조건 수정"/"다시 심사" 재구성 로직
+ * (`Preview.handleEdit`, `Result.goRescoreConditions`/`goRescoreStats`/`goRescoreDetails` 등,
+ * `inputQuery`·`match`처럼 **서버에 남아 있는 데이터**로 다시 만든다)을 좌측 내비가 그대로
+ * 호출한다. 브라우저에 어떤 히스토리가 쌓여 있는지와 무관하게 항상 옳다.
  *
  * **ref로 들고 있는 이유**: 각 화면의 핸들러는 `match`/`extras` 같은 그때그때 값을 클로저로
  * 잡고 있어 매 렌더 새 함수다. 이걸 `useState`에 담으면(예전 버전) 렌더마다 effect가
  * cleanup→재등록을 반복하며 `AppShell`을 다시 렌더시키고, 그게 다시 새 함수를 만들어
  * 무한 렌더 루프가 된다. ref 대입은 렌더링 도중 해도 리렌더를 유발하지 않으므로, 렌더
- * 자체에서 최신 함수를 반영하고 **"버튼을 눌러도 되는지"(있음/없음)만** state로 다룬다.
+ * 자체에서 최신 함수를 반영하고 **"눌러도 되는지"(단계별 있음/없음)만** state로 다룬다.
  */
 const ProgressContext = createContext<{
   step: number;
   setStep: (n: number) => void;
-  landingRef: { current: (() => void) | null };
-  hasLanding: boolean;
-  setHasLanding: (v: boolean) => void;
+  backHandlersRef: { current: Partial<Record<number, () => void>> };
+  availableBackSteps: Record<number, boolean>;
+  setStepAvailable: (n: number, available: boolean) => void;
+  staffStepUnlocked: boolean;
+  setStaffStepUnlocked: (v: boolean) => void;
 }>({
   step: 1,
   setStep: () => {},
-  landingRef: { current: null },
-  hasLanding: false,
-  setHasLanding: () => {},
+  backHandlersRef: { current: {} },
+  availableBackSteps: {},
+  setStepAvailable: () => {},
+  staffStepUnlocked: false,
+  setStaffStepUnlocked: () => {},
 });
 
 /** 페이지가 자신의 단계를 알릴 때 쓴다. 값이 바뀔 때만 반영된다 */
@@ -68,20 +74,54 @@ export function useProgressStep(step: number) {
 }
 
 /**
- * 페이지가 "1단계로 돌아가기"를 어떻게 할지 등록한다. `fn`이 `null`이면(예: 아직 재구성할
- * 조건이 없음) 좌측 내비는 그 단계를 완료 표시만 하고 클릭할 수 없게 둔다.
+ * `Result.tsx` 전용 — 결과를 받아도 4단계(모형 계산 및 결과)에 그대로 머무르되
+ * (요청 확인: 화면·라우트가 그대로인데 단계 번호만 앞서가면 헷갈린다), 5단계(담당자 검토)를
+ * "이동 가능"으로 켠다. 좌측 내비는 `step === 4 && staffStepUnlocked`일 때만 5단계를
+ * 클릭 가능하게 그린다 — 다른 화면으로 넘어가 `step`이 바뀌면 이 값이 남아 있어도 자동으로
+ * 무시된다.
+ */
+export function useStaffStepUnlocked(unlocked: boolean) {
+  const { staffStepUnlocked, setStaffStepUnlocked } = useContext(ProgressContext);
+  useEffect(() => {
+    if (unlocked !== staffStepUnlocked) setStaffStepUnlocked(unlocked);
+  }, [unlocked, staffStepUnlocked, setStaffStepUnlocked]);
+}
+
+/**
+ * 페이지가 "`stepNumber`단계로 돌아가기"를 어떻게 할지 등록한다. `fn`이 `null`이면(예: 아직
+ * 재구성할 조건이 없음) 좌측 내비는 그 단계를 완료 표시만 하고 클릭할 수 없게 둔다.
  *
  * `fn` 자체는 매 렌더 새 참조라도 안전하다 — ref 대입은 effect 밖(렌더 중)에서 하고,
- * effect는 "있음/없음" 불리언이 실제로 바뀔 때만(같은 렌더에서 계속 true→true면 재실행
- * 안 함) `hasLanding`을 갱신한다.
+ * effect는 "있음/없음" 불리언이 실제로 바뀔 때만 그 단계의 가용성을 갱신한다.
  */
-export function useGoToLandingHandler(fn: (() => void) | null) {
-  const { landingRef, hasLanding, setHasLanding } = useContext(ProgressContext);
-  landingRef.current = fn;
+function useGoToStepHandler(stepNumber: number, fn: (() => void) | null) {
+  const { backHandlersRef, availableBackSteps, setStepAvailable } = useContext(ProgressContext);
+  backHandlersRef.current[stepNumber] = fn ?? undefined;
   const available = fn !== null;
   useEffect(() => {
-    if (available !== hasLanding) setHasLanding(available);
-  }, [available, hasLanding, setHasLanding]);
+    if (availableBackSteps[stepNumber] !== available) setStepAvailable(stepNumber, available);
+  }, [stepNumber, available, availableBackSteps, setStepAvailable]);
+  // 화면을 떠날 때(언마운트) 그 단계의 가용성을 즉시 꺼 둔다 — 다음 화면이 같은 단계를
+  // 다시 등록하지 않으면(예: 다른 단계로는 못 돌아가는 화면) 이전 화면의 값이 그대로
+  // 남아 좌측 내비가 죽은 버튼을 눌러도 되는 것처럼 보일 수 있어서다.
+  useEffect(() => {
+    return () => setStepAvailable(stepNumber, false);
+  }, [stepNumber, setStepAvailable]);
+}
+
+/** 1단계(조건 입력)로 돌아가는 핸들러 등록 — `Preview`/`ApplyDetails`/`Result`가 각자 쓴다. */
+export function useGoToLandingHandler(fn: (() => void) | null) {
+  useGoToStepHandler(1, fn);
+}
+
+/** 2단계(유사 집단 비교)로 돌아가는 핸들러 등록 — `ApplyDetails`/`Result`가 각자 쓴다. */
+export function useGoToPreviewHandler(fn: (() => void) | null) {
+  useGoToStepHandler(2, fn);
+}
+
+/** 3단계(심사 접수)로 돌아가는 핸들러 등록 — `Result`가 쓴다. */
+export function useGoToApplyHandler(fn: (() => void) | null) {
+  useGoToStepHandler(3, fn);
 }
 
 function stepFromPath(pathname: string): number {
@@ -122,64 +162,21 @@ function useScrollToTopOnNavigate(pathname: string) {
   }, [pathname, navType]);
 }
 
-/**
- * 이번 SPA 세션에서 **우리가 직접 쌓은** 뒤로 갈 수 있는 깊이 + 안전한 다단계 뒤로가기.
- *
- * 좌측 내비의 "완료 단계로 돌아가기"(2·3단계, `/preview`·`/apply`) 링크가 `navigate(-N)`을
- * 쓰는데, 그 히스토리 항목이 실제로 이 앱 안에서 만든 것인지 모르면 N이 너무 커서 SPA 밖
- * (브라우저 이전 페이지)으로 나가 버릴 수 있다. `depth`가 그 상한이다.
- *
- * localStorage 등 영속 저장소를 쓰지 않는다(설계 §11) — 새로고침하면 0으로 되돌아가는
- * 것이 맞다. 새로고침 직후에는 실제로 되돌아갈 SPA 내부 히스토리가 없기 때문이다.
- *
- * `goBack(hops)`가 필요한 이유: `history.go(-hops)`는 몇 칸을 건너뛰든 popstate를 **한 번만**
- * 낸다. 아래 효과가 POP마다 무조건 1씩만 깎으면, 2·3칸을 한 번에 뒤로 간 뒤에는 `depth`가
- * 실제보다 커진 채로 남아 다음 클릭이 SPA 밖으로 나갈 수 있다. 그래서 다단계 이동은 이
- * 함수로만 하고, 그만큼을 직접 깎은 뒤 `suppressNextPop`으로 효과의 -1을 한 번 죽인다.
- */
-function useHistoryDepth(pathname: string): {
-  depth: number;
-  goBack: (hops: number) => void;
-} {
-  const navType = useNavigationType();
-  const navigate = useNavigate();
-  const [depth, setDepth] = useState(0);
-  const suppressNextPop = useRef(false);
-
-  useEffect(() => {
-    if (navType === "PUSH") {
-      setDepth((d) => d + 1);
-    } else if (navType === "POP") {
-      if (suppressNextPop.current) {
-        suppressNextPop.current = false;
-      } else {
-        setDepth((d) => Math.max(0, d - 1));
-      }
-    }
-  }, [pathname, navType]);
-
-  const goBack = useCallback(
-    (hops: number) => {
-      setDepth((d) => Math.max(0, d - hops));
-      suppressNextPop.current = true;
-      navigate(-hops);
-    },
-    [navigate],
-  );
-
-  return { depth, goBack };
-}
-
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
   const isStaff = pathname.startsWith("/staff");
   const [step, setStep] = useState(() => stepFromPath(pathname));
-  const { depth: historyDepth, goBack } = useHistoryDepth(pathname);
-  const landingRef = useRef<(() => void) | null>(null);
-  const [hasLanding, setHasLanding] = useState(false);
+  const backHandlersRef = useRef<Partial<Record<number, () => void>>>({});
+  const [availableBackSteps, setAvailableBackSteps] = useState<Record<number, boolean>>({});
+  const [staffStepUnlocked, setStaffStepUnlocked] = useState(false);
+  // 중복 갱신을 한 번 더 막는다 — 호출부(useGoToStepHandler)도 이미 걸러 주지만, 두 군데서
+  // 막아도 손해는 없고 여기서 막으면 이 함수 하나만 보고도 안전한지 알 수 있다.
+  const setStepAvailable = useCallback((n: number, available: boolean) => {
+    setAvailableBackSteps((prev) => (prev[n] === available ? prev : { ...prev, [n]: available }));
+  }, []);
   // ref 참조라 바뀌지 않는다 — SideNav에 안정된 콜백 하나만 내려준다.
-  const invokeGoToLanding = useCallback(() => {
-    landingRef.current?.();
+  const invokeGoToStep = useCallback((n: number) => {
+    backHandlersRef.current[n]?.();
   }, []);
 
   useScrollToTopOnNavigate(pathname);
@@ -190,7 +187,17 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   }, [pathname]);
 
   return (
-    <ProgressContext.Provider value={{ step, setStep, landingRef, hasLanding, setHasLanding }}>
+    <ProgressContext.Provider
+      value={{
+        step,
+        setStep,
+        backHandlersRef,
+        availableBackSteps,
+        setStepAvailable,
+        staffStepUnlocked,
+        setStaffStepUnlocked,
+      }}
+    >
       {/*
         ⚠ ExperienceBadge에는 `print:hidden`을 붙이지 않는다. "체험 모드 · 실제 심사 결과가
         아닙니다"는 §1.1-4 상시 고지이고, **인쇄물은 남에게 건네지는 물건이라 화면보다 더
@@ -201,10 +208,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       <div className="mx-auto flex w-full max-w-[110rem] flex-col lg:flex-row">
         <SideNav
           step={step}
-          historyDepth={historyDepth}
-          goBack={goBack}
-          hasGoToLanding={hasLanding}
-          onGoToLanding={invokeGoToLanding}
+          availableBackSteps={availableBackSteps}
+          onGoToStep={invokeGoToStep}
+          staffStepUnlocked={staffStepUnlocked}
         />
         <main className="min-w-0 flex-1">{children}</main>
         <aside className="hidden w-72 shrink-0 border-l border-slate-200 bg-white/60 print:hidden xl:block">

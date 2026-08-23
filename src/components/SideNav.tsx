@@ -6,7 +6,7 @@
  *
  * 인증은 없다 — 발표 시연용 모드 전환 스위치다(설계 §7.2 공통 메모).
  */
-import { NavLink, useLocation } from "react-router-dom";
+import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { PIPELINE_STEPS } from "../domain/pipeline";
 
 interface NavItem {
@@ -24,16 +24,14 @@ const STAFF_ITEMS: NavItem[] = [
 
 export default function SideNav({
   step,
-  historyDepth,
-  goBack,
-  hasGoToLanding,
-  onGoToLanding,
+  availableBackSteps,
+  onGoToStep,
+  staffStepUnlocked,
 }: {
   step: number;
-  historyDepth: number;
-  goBack: (hops: number) => void;
-  hasGoToLanding: boolean;
-  onGoToLanding: () => void;
+  availableBackSteps: Record<number, boolean>;
+  onGoToStep: (n: number) => void;
+  staffStepUnlocked: boolean;
 }) {
   const { pathname } = useLocation();
   const isStaff = pathname.startsWith("/staff");
@@ -89,10 +87,9 @@ export default function SideNav({
           ) : (
             <ApplicantFlowNav
               step={step}
-              historyDepth={historyDepth}
-              goBack={goBack}
-              hasGoToLanding={hasGoToLanding}
-              onGoToLanding={onGoToLanding}
+              availableBackSteps={availableBackSteps}
+              onGoToStep={onGoToStep}
+              staffStepUnlocked={staffStepUnlocked}
             />
           )}
         </div>
@@ -107,50 +104,48 @@ export default function SideNav({
 
 /**
  * 신청자 좌측 내비의 흐름 목록 — 오른쪽 `ApplicantProgressPanel`과 같은 `PIPELINE_STEPS`를
- * 쓴다. 완료된 단계는 **뒤로 돌아가는 링크**가 되되, 두 가지 방식을 쓴다:
+ * 쓴다. 완료된 단계(1~3)는 **뒤로 돌아가는 링크**가 된다.
  *
- *  - **1단계("/start")**: `AppShell`이 각 화면에서 등록해 준 핸들러를 `onGoToLanding`으로
- *    호출한다(`hasGoToLanding`은 그 핸들러가 있는지만 나타내는 불리언 — 실제 함수는 ref로
- *    들고 있어 매 렌더 참조가 바뀌어도 여기까지 리렌더가 번지지 않는다). "/start" 항목은
- *    처음 갈 때 `location.state`를 안 찍고 갈 수도 있어서(예: 좌측 모드 전환), 단순
- *    `navigate(-N)`(POP)만으로는 `Landing.tsx`가 읽는 `prefill`이 없어 폼이 비워질 수 있다.
- *    각 화면이 이미 갖고 있는 "조건 수정" 재구성 로직(`Preview.handleEdit`,
- *    `Result.goRescoreConditions` 등)을 대신 호출해야 값이 유지된다.
- *  - **2·3단계("/preview"·"/apply")**: 그 라우트는 처음 갈 때 이미 `state`와 함께 push됐으므로
- *    `goBack(hops)`(=`navigate(-hops)`)로 그 항목까지 되짚어 가면 값이 그대로 복원된다.
- *    `historyDepth`가 안전장치다 — 새로고침 직후처럼 이 세션에서 실제로 쌓은 히스토리가
- *    없으면(예: `/apply`를 새로고침해서 열어 되돌아갈 `/preview` 항목이 없음) 링크를 걸지
- *    않는다. 안 걸면 "완료" 표시만 하고 클릭할 수 없게 둔다 — 실제로 되돌아갈 데이터가
- *    있을 때만 클릭 가능해야 한다는 원칙(요청 확인)을 지킨다.
+ * `availableBackSteps[n]`이 참일 때만 클릭 가능하다 — 그 값은 각 화면이
+ * `useGoToLandingHandler`/`useGoToPreviewHandler`/`useGoToApplyHandler`로 등록해 둔 재구성
+ * 함수(`Preview.handleEdit`, `Result.goRescoreConditions`/`goRescoreStats`/`goRescoreDetails`
+ * 등)가 있는지를 뜻한다. **브라우저 히스토리를 세지 않는다** — 조회번호로 `/result`에 직접
+ * 들어온 경우처럼 `/preview`·`/apply`를 아예 거치지 않은 히스토리에서는 "몇 칸 뒤로"가
+ * 아무 의미가 없기 때문이다(요청 확인). 대신 각 화면이 서버에 남아 있는 데이터
+ * (`inputQuery`/`match`)로 다시 만든 결과를 그대로 쓰므로 어떻게 이 화면에 왔는지와
+ * 무관하게 항상 옳다.
+ *
+ * **5단계("담당자 검토")**는 이 "완료 후 되돌아가기"와 다르다 — `Result.tsx`는 결과를 받아도
+ * `step`을 4에 그대로 둔다(화면이 안 바뀌는데 단계만 앞서가면 헷갈린다, 요청 확인). 대신
+ * `staffStepUnlocked`가 켜지면 5단계가 "완료"가 아니라 **"이동 가능"**으로 클릭할 수 있게
+ * 된다. 눌렀을 때 하는 일은 복원이 아니라 `/staff`로 가는 것뿐이다 — 위 모드 전환의
+ * "담당자"와 정확히 같은 동작.
  */
 function ApplicantFlowNav({
   step,
-  historyDepth,
-  goBack,
-  hasGoToLanding,
-  onGoToLanding,
+  availableBackSteps,
+  onGoToStep,
+  staffStepUnlocked,
 }: {
   step: number;
-  historyDepth: number;
-  goBack: (hops: number) => void;
-  hasGoToLanding: boolean;
-  onGoToLanding: () => void;
+  availableBackSteps: Record<number, boolean>;
+  onGoToStep: (n: number) => void;
+  staffStepUnlocked: boolean;
 }) {
-  // 4·5·6단계는 전부 같은 라우트(/result)라 히스토리 깊이 계산은 4를 상한으로 본다.
-  const routeStep = Math.min(step, 4);
+  const navigate = useNavigate();
 
   return (
     <ul className="flex flex-wrap gap-1 lg:flex-col lg:gap-0.5">
       {PIPELINE_STEPS.map((s) => {
         const isCurrent = s.n === step;
         const isDone = s.n < step;
+        const isStaffUnlock = s.n === 5 && step === 4 && staffStepUnlocked;
 
         let onClick: (() => void) | null = null;
-        if (isDone && s.n === 1) {
-          onClick = hasGoToLanding ? onGoToLanding : null;
-        } else if (isDone && (s.n === 2 || s.n === 3)) {
-          const hops = routeStep - s.n;
-          if (hops > 0 && hops <= historyDepth) onClick = () => goBack(hops);
+        if (isDone && availableBackSteps[s.n]) {
+          onClick = () => onGoToStep(s.n);
+        } else if (isStaffUnlock) {
+          onClick = () => navigate("/staff");
         }
 
         if (onClick) {

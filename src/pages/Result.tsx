@@ -55,7 +55,13 @@ import UiButton from "../components/ui/Button";
 import { eunNeun } from "../lib/josa";
 import { getIndustryStat, getIndustryFundStat } from "../adapters/industryStats";
 import { comparePosition } from "../lib/comparePosition";
-import { useGoToLandingHandler, useProgressStep } from "../components/AppShell";
+import {
+  useGoToApplyHandler,
+  useGoToLandingHandler,
+  useGoToPreviewHandler,
+  useProgressStep,
+  useStaffStepUnlocked,
+} from "../components/AppShell";
 
 interface NavState {
   match?: DetailMatchResult;
@@ -273,11 +279,13 @@ export default function Result() {
   }, [lookupId, retryTick]);
 
   /*
-    우측 패널 단계 — 담당자가 결정하면 **6단계(최종 결정)까지 간다.**
-    예전에는 result만 보고 5로 고정해서, 담당자가 승인·거절을 눌러도 신청자 화면은
-    영원히 "담당자 검토 중"이었다. 6단계는 도달 불가능한 단계였다.
+    우측/좌측 패널 단계 — 결과가 와도 **4단계(모형 계산 및 결과)에 그대로 머문다**(요청 확인).
+    화면(라우트)이 바뀌지 않는데 단계 번호만 5·6으로 앞서가면 "다른 화면으로 넘어갔나?"
+    싶게 헷갈렸다. 대신 결과가 오면 5단계(담당자 검토)를 "이동 가능"으로만 켠다 — 좌측
+    내비에서 그 항목을 누르면 모드 전환의 "담당자"를 누른 것과 같이 `/staff`로 이동한다.
   */
-  useProgressStep(decision ? 6 : result ? 5 : 4);
+  useProgressStep(4);
+  useStaffStepUnlocked(Boolean(result));
 
   async function handleAppeal() {
     if (!result) return;
@@ -324,13 +332,22 @@ export default function Result() {
       state: { prefill: match.query, region: rescoreExtras.region, extras: rescoreExtras },
     });
   }
+  /** 좌측 내비의 "2. 유사 집단 비교" — 통계 비교 화면을 지금 조건으로 다시 그린다 */
+  function goRescoreStats() {
+    if (!match || !rescoreExtras) return;
+    navigate("/preview", {
+      state: { match, region: rescoreExtras.region, extras: rescoreExtras },
+    });
+  }
   /*
-    좌측 내비의 "1. 조건 입력" 핸들러 — 이미 있는 재심사 재구성 로직을 그대로 재사용한다.
-    훅은 조건 없이 매 렌더 호출해야 하므로(rules-of-hooks) 위 정의들과 이 등록을 아래
-    이른 반환(로딩·결과 없음)보다 먼저 둔다. `canRescore`가 대기 중·과거 사례를 이미
-    걸러내므로 별도 조건을 더 얹지 않는다.
+    좌측 내비의 1~3단계 핸들러 — 이미 있는 재심사 재구성 로직을 그대로 재사용한다. 훅은
+    조건 없이 매 렌더 호출해야 하므로(rules-of-hooks) 위 정의들과 이 등록을 아래 이른
+    반환(로딩·결과 없음)보다 먼저 둔다. `canRescore`가 대기 중·과거 사례를 이미 걸러내므로
+    별도 조건을 더 얹지 않는다.
   */
   useGoToLandingHandler(canRescore ? goRescoreConditions : null);
+  useGoToPreviewHandler(canRescore ? goRescoreStats : null);
+  useGoToApplyHandler(canRescore ? goRescoreDetails : null);
 
   // 보여줄 것이 아무것도 없는 경우에만 전면 메시지를 띄운다.
   if (loading && !match) {

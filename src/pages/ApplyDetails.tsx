@@ -44,7 +44,11 @@ import { REGIONS } from "../domain/constants";
 import { SIGUNGU_BY_PROVINCE, combineRegion, hasDistricts } from "../domain/sigunguRegions";
 import { eunNeun } from "../lib/josa";
 import ConfirmScoringModal from "../components/ConfirmScoringModal";
-import { useGoToLandingHandler, useProgressStep } from "../components/AppShell";
+import {
+  useGoToLandingHandler,
+  useGoToPreviewHandler,
+  useProgressStep,
+} from "../components/AppShell";
 import UiInput from "../components/ui/Input";
 import NumericInput from "../components/ui/NumericInput";
 import UiSelect from "../components/ui/Select";
@@ -256,6 +260,15 @@ export default function ApplyDetails() {
     });
   }
   useGoToLandingHandler(match ? goToLandingFromApply : null);
+
+  /** 좌측 내비의 "2. 유사 집단 비교" — 지금까지 고친 값으로 통계 비교를 다시 만든다 */
+  function goToPreviewFromApply() {
+    if (!match) return;
+    navigate("/preview", {
+      state: { match, region: navState.region, extras: extrasFromApplyForm(form) },
+    });
+  }
+  useGoToPreviewHandler(match ? goToPreviewFromApply : null);
 
   if (!match) {
     return (

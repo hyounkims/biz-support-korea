@@ -38,7 +38,7 @@ export const PIPELINE_STEPS: PipelineStep[] = [
   },
   {
     n: 4,
-    label: "모형 계산",
+    label: "모형 계산 및 결과",
     actor: "model",
     desc: "위험도와 등급, 위험 요인을 산출하고 심사 트랙을 배정합니다. 건당 1분 정도 걸립니다.",
   },
