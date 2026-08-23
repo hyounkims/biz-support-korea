@@ -27,7 +27,7 @@ import type {
   ScoringRequest,
 } from "../domain/types";
 import type { ResultOrigin } from "../adapters/resolve";
-import { matchQueryOf, type ScoringExtras } from "../domain/query";
+import { matchQueryOf, matchQueryWithOverrides, type ScoringExtras } from "../domain/query";
 import {
   DECISION_STYLE,
   HUMAN_REVIEW_NOTICE,
@@ -50,7 +50,7 @@ import ScoringWaitPanel from "../components/ScoringWaitPanel";
 import ModelPredictionShell from "../components/ModelPredictionShell";
 import ModelPerformance from "../components/ModelPerformance";
 import { scrollToAnchor } from "../lib/scroll";
-import { extrasFromScoringRequest } from "../domain/applyForm";
+import { bizAgeYearsFromOpenedYm, extrasFromScoringRequest, wonToManwon } from "../domain/applyForm";
 import UiButton from "../components/ui/Button";
 import { eunNeun } from "../lib/josa";
 import { getIndustryStat, getIndustryFundStat } from "../adapters/industryStats";
@@ -179,12 +179,23 @@ export default function Result() {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
 
-    /** nav state가 없을 때(새로고침 등) 저장된 조건으로 비교를 복원한다 */
+    /**
+     * nav state가 없을 때(새로고침·조회번호 직접 입력 등) 저장된 조건으로 비교를 복원한다.
+     * 이때도 밴드 대표값(`matchQueryOf`가 그대로 옮기는 1단계 근사값)이 아니라 실제
+     * 접수된 원금·매출·개업일자로 덮어써야 한다 — 아래 아래(`match`+`rescoreExtras`
+     * effect)와 같은 이유다. `poll()`이 대기 중 3초마다 다시 부르므로 매번 새로 계산해도
+     * 항상 같은 결과라 별도 "한 번만" 방지 장치가 필요 없다.
+     */
     async function restoreMatch(inputQuery?: ScoringRequest) {
       if (!inputQuery) return;
       const q = matchQueryOf(inputQuery);
       if (!q) return;
-      const restored = await getDetailMatch(q);
+      const overridden = matchQueryWithOverrides(q, {
+        bizAgeYears: inputQuery.openedYm ? bizAgeYearsFromOpenedYm(inputQuery.openedYm) : null,
+        salesManwon: inputQuery.salesY1Manwon ?? null,
+        amountManwon: wonToManwon(inputQuery.principalWon ?? null),
+      });
+      const restored = await getDetailMatch(overridden);
       if (!cancelled && restored) setMatch(restored);
     }
 
@@ -318,6 +329,31 @@ export default function Result() {
   const rescoreDone = Boolean(result) || scoreError != null;
   const canRescore = Boolean(rescoreDone && !pending && match && rescoreExtras);
 
+  /**
+   * `match`를 실제 접수된 원금·매출·개업일자로 다시 만든다 — **막 접수하고 넘어온 경우**
+   * (`navState.match`가 있어 위 폴링의 `restoreMatch`가 아예 돌지 않는 경로) 전용이다.
+   * 이걸 안 하면 이 페이지 안의 "통계 비교" 탭도, 좌측 내비 "2. 유사 집단 비교"로
+   * 돌아갔을 때도 1단계의 옛 근사값(예: 희망금액 1천만원)을 그대로 보여준다 — 3단계에서
+   * 고친 값이 반영되지 않는 오류다. ref로 한 번만 막는 이유: `rescoreExtras`는 매 렌더
+   * 새 객체라 그대로 의존성에 넣으면 매번 이 effect가 돌지만(비용은 없다), `setMatch`가
+   * `match`를 바꾸므로 재적용을 막지 않으면 무한 루프가 된다. `restoreMatch` 경로와는
+   * 서로 배타적이라(`navState.match` 유무로 갈린다) 두 곳이 같은 `match`를 놓고
+   * 경합하지 않는다.
+   */
+  const appliedOverrideRef = useRef(false);
+  useEffect(() => {
+    if (appliedOverrideRef.current || !match || !rescoreExtras) return;
+    appliedOverrideRef.current = true;
+    const query = matchQueryWithOverrides(match.query, {
+      bizAgeYears: rescoreExtras.openedYm ? bizAgeYearsFromOpenedYm(rescoreExtras.openedYm) : null,
+      salesManwon: rescoreExtras.salesY1Manwon ?? null,
+      amountManwon: wonToManwon(rescoreExtras.principalWon ?? null),
+    });
+    getDetailMatch(query)
+      .then((updated) => updated && setMatch(updated))
+      .catch(() => {});
+  }, [match, rescoreExtras]);
+
   /** 13개 항목만 고쳐 다시 심사 — 업종·금액·신용평점 등 심사에 들어가는 값이 전부 여기 있다 */
   function goRescoreDetails() {
     if (!match || !rescoreExtras) return;
@@ -332,7 +368,11 @@ export default function Result() {
       state: { prefill: match.query, region: rescoreExtras.region, extras: rescoreExtras },
     });
   }
-  /** 좌측 내비의 "2. 유사 집단 비교" — 통계 비교 화면을 지금 조건으로 다시 그린다 */
+  /**
+   * 좌측 내비의 "2. 유사 집단 비교" — 통계 비교 화면을 지금 조건으로 다시 그린다.
+   * `match`는 위 effect가 이미 실제 접수된 원금·매출·개업일자로 바꿔 둔 뒤라
+   * 그대로 넘기면 된다(다시 계산할 필요 없다).
+   */
   function goRescoreStats() {
     if (!match || !rescoreExtras) return;
     navigate("/preview", {

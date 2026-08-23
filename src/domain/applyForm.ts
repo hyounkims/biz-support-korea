@@ -104,6 +104,11 @@ const RANGE_OF: Partial<Record<ApplyField, FieldRangeKey>> = {
 
 const MANWON = 10_000;
 
+/** 원 → 만원. `null`은 "아직 모른다/못 읽었다"로 그대로 통과시킨다 */
+export function wonToManwon(won: number | null): number | null {
+  return won == null ? null : won / MANWON;
+}
+
 /**
  * 0을 유효값으로 받는 파서. `parseNumber`(`v > 0`)와 의도적으로 다르다 —
  * 상시근로자수 0명을 미입력으로 삼키지 않기 위해서다(설계 §9.3 ⑯).

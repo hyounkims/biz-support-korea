@@ -9,6 +9,7 @@
  * 실제로 `industryKey`가 빠지면 결과 화면에서 비교를 복원할 수 없다.
  */
 import type { MatchQuery, ScoringRequest } from "./types";
+import { bandOfAge, bandOfAmount, bandOfSales } from "./bands";
 
 /**
  * `MatchQuery`에 없지만 스코어링에는 필요한 값들.
@@ -81,6 +82,38 @@ export function scoringRequestOf(q: MatchQuery, extra?: ScoringExtras): ScoringR
  * 화면에는 근거 레벨이 "업종그룹"으로 표기되어 거친 비교임이 드러난다.
  * 둘 다 없으면 기준 집단을 찾을 수 없어 null을 반환한다.
  */
+/**
+ * `MatchQuery`의 업력·연매출·희망금액을 더 정확한 값으로 덮어쓴다.
+ *
+ * `/apply`(3단계)는 1단계 조건(구간 대표값)을 원금·매출·개업일자로 **근사해 미리
+ * 채우고**, 사용자가 정확한 값으로 고치도록 안내한다(`applyForm.ts`의 "프리필은 근사임을
+ * 밝힌다" 참조). 그런데 좌측 내비 "2. 유사 집단 비교"가 그 고친 값을 무시하고 1단계의
+ * 옛 근사값을 그대로 쓰면, 방금 5천만원으로 고친 희망금액이 되돌아간 화면엔 1단계의
+ * 구간 대표값(예: 1천만원)으로 보이는 오류가 난다. 덮어쓸 값이 없으면(아직 그 칸을
+ * 못 봤거나 비어 있으면) 원래 값을 그대로 둔다 — 폼이 덜 채워졌다고 비교가 깨지면 안 된다.
+ */
+export function matchQueryWithOverrides(
+  base: MatchQuery,
+  overrides: {
+    bizAgeYears?: number | null;
+    salesManwon?: number | null;
+    amountManwon?: number | null;
+  },
+): MatchQuery {
+  const { bizAgeYears, salesManwon, amountManwon } = overrides;
+  return {
+    ...base,
+    bizAgeYears: bizAgeYears ?? base.bizAgeYears,
+    salesManwon: salesManwon ?? base.salesManwon,
+    amountManwon: amountManwon ?? base.amountManwon,
+    // 밴드도 새 값에 맞춰 다시 구한다 — 안 그러면 나중에 1단계로 또 돌아갔을 때
+    // "고른 구간"과 "입력한 수치"가 어긋나 헛된 ⚠(구간 불일치) 경고가 뜬다.
+    bizAgeBand: bizAgeYears != null ? bandOfAge(bizAgeYears) : base.bizAgeBand,
+    salesBand: salesManwon != null ? bandOfSales(salesManwon) : base.salesBand,
+    amountBand: amountManwon != null ? bandOfAmount(amountManwon) : base.amountBand,
+  };
+}
+
 export function matchQueryOf(input: ScoringRequest): MatchQuery | null {
   if (!input.fundType) return null;
   if (!input.industryKey && !input.industryGroup) return null;

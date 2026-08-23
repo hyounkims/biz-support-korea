@@ -21,14 +21,17 @@ import {
   loadDetailStats,
   searchIndustryCodes,
 } from "../adapters/taxonomy";
-import { scoringRequestOf, type ScoringExtras } from "../domain/query";
+import { matchQueryWithOverrides, scoringRequestOf, type ScoringExtras } from "../domain/query";
+import { getDetailMatch } from "../adapters/detailStats";
 import {
   APPLY_LABEL,
   bizAgeYearsFromOpenedYm,
   buildPrefill,
   extrasFromApplyForm,
   OPTIONAL_FIELDS,
+  parseNumberAllowZero,
   validateApplyForm,
+  wonToManwon,
   type ApplyErrors,
   type ApplyField,
   type ApplyForm,
@@ -261,11 +264,22 @@ export default function ApplyDetails() {
   }
   useGoToLandingHandler(match ? goToLandingFromApply : null);
 
-  /** 좌측 내비의 "2. 유사 집단 비교" — 지금까지 고친 값으로 통계 비교를 다시 만든다 */
-  function goToPreviewFromApply() {
+  /**
+   * 좌측 내비의 "2. 유사 집단 비교" — 지금까지 이 폼에서 고친 값으로 통계 비교를
+   * 다시 만든다. 그냥 `match`를 그대로 넘기면 1단계의 옛 근사값(예: 희망금액 1천만원)이
+   * 그대로 남아, 방금 이 폼에서 고친 원금·매출·개업일자가 반영되지 않는 오류가 난다.
+   */
+  async function goToPreviewFromApply() {
     if (!match) return;
+    const query = matchQueryWithOverrides(match.query, {
+      bizAgeYears: bizAgeYearsFromOpenedYm(form.openedYm),
+      salesManwon: wonToManwon(parseNumberAllowZero(form.salesY1Won)),
+      amountManwon: wonToManwon(parseNumberAllowZero(form.principalWon)),
+    });
+    // 재계산이 실패해도 이동 자체는 막지 않는다 — 옛 값으로라도 화면을 보여준다.
+    const updated = await getDetailMatch(query).catch(() => null);
     navigate("/preview", {
-      state: { match, region: navState.region, extras: extrasFromApplyForm(form) },
+      state: { match: updated ?? match, region: navState.region, extras: extrasFromApplyForm(form) },
     });
   }
   useGoToPreviewHandler(match ? goToPreviewFromApply : null);
