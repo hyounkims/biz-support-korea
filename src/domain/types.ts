@@ -353,6 +353,13 @@ export interface FundMixEntry {
   bizAgeMean: number;
   salesMean: number;
   amountMean: number;
+  /**
+   * 이 업종그룹×자금유형 조합의 표본이 10건 미만(0건 포함)이라 평균을 화면에 내지
+   * 않는다 — `n`/평균 3개는 의미 없는 placeholder(0)다. 목록에서 아예 빼면 신청자가
+   * 고른 자금유형이 자기 업종에 없는 것처럼 보이므로, **행은 유지하고 수치만 가린다**
+   * (extract.py의 `MIN_N_FUND_MIX`).
+   */
+  insufficientSample?: boolean;
 }
 
 /**

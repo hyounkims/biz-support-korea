@@ -173,7 +173,8 @@ export default function BaselineComparison({
           </div>
           <p className="mb-3 text-xs text-slate-400">
             참고 정보입니다. 자금유형마다 신청 자격 요건이 다르므로, 변경을 검토하실 때는
-            공고문의 지원 대상을 반드시 먼저 확인해 주세요.
+            공고문의 지원 대상을 반드시 먼저 확인해 주세요. 표본이 10건 미만인 자금유형은
+            평균이 왜곡될 수 있어 수치 대신 <strong>표본 부족</strong>으로 표시합니다.
           </p>
           <div className="-mx-5 overflow-x-auto px-5">
             <table className="w-full min-w-[28rem] text-sm">
@@ -204,10 +205,24 @@ export default function BaselineComparison({
                           </span>
                         )}
                       </td>
-                      <td className="py-2 text-right tabular-nums">{f.n.toLocaleString()}</td>
-                      <td className="py-2 text-right tabular-nums">{formatYears(f.bizAgeMean)}</td>
-                      <td className="py-2 text-right tabular-nums">{formatManwon(f.salesMean)}</td>
-                      <td className="py-2 text-right tabular-nums">{formatManwon(f.amountMean)}</td>
+                      {f.insufficientSample ? (
+                        <td className="py-2 text-right text-xs text-slate-400" colSpan={4}>
+                          표본 부족(10건 미만)
+                        </td>
+                      ) : (
+                        <>
+                          <td className="py-2 text-right tabular-nums">{f.n.toLocaleString()}</td>
+                          <td className="py-2 text-right tabular-nums">
+                            {formatYears(f.bizAgeMean)}
+                          </td>
+                          <td className="py-2 text-right tabular-nums">
+                            {formatManwon(f.salesMean)}
+                          </td>
+                          <td className="py-2 text-right tabular-nums">
+                            {formatManwon(f.amountMean)}
+                          </td>
+                        </>
+                      )}
                     </tr>
                   );
                 })}

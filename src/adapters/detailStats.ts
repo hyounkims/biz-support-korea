@@ -17,6 +17,7 @@ import type {
   DimensionCompare,
   DimensionKey,
   DimensionStat,
+  FundMixEntry,
   LeverRecommendation,
   MatchQuery,
 } from "../domain/types";
@@ -246,6 +247,29 @@ function buildRecommendations(
     .slice(0, MAX_RECOMMENDATIONS);
 }
 
+/**
+ * `fundMixByGroup`엔 표본 10건 이상인 자금유형만 있다(extract.py의 `MIN_N_FUND_MIX`,
+ * 신뢰할 수 없는 평균을 보여주지 않으려는 안전장치). 그런데 그대로 쓰면 목록에서 몇
+ * 개가 통째로 빠져, 신청자가 고른 자금유형이 자기 업종에 아예 없는 것처럼 보이거나
+ * (그 항목이 빠진 채로는 "선택" 표시도 뜰 곳이 없다) 총 10개 중 일부만 보이는 이유가
+ * 안 밝혀진다. 빠진 자금유형도 행으로 넣되 `insufficientSample`을 달아, 화면이 수치
+ * 대신 "표본 부족"이라고 말하게 한다 — 안전장치는 그대로 두고 이유만 보여주는 것이다.
+ */
+function withAllFundTypes(mix: FundMixEntry[], allFundTypes: string[]): FundMixEntry[] {
+  const present = new Set(mix.map((f) => f.fundType));
+  const missing: FundMixEntry[] = allFundTypes
+    .filter((name) => !present.has(name))
+    .map((name) => ({
+      fundType: name,
+      n: 0,
+      bizAgeMean: 0,
+      salesMean: 0,
+      amountMean: 0,
+      insufficientSample: true,
+    }));
+  return [...mix, ...missing];
+}
+
 export async function getDetailMatch(query: MatchQuery): Promise<DetailMatchResult | null> {
   const data = await loadDetailStats();
   const baseline = await resolveBaseline(
@@ -274,7 +298,12 @@ export async function getDetailMatch(query: MatchQuery): Promise<DetailMatchResu
     (await resolveIndustryKey(query.industryKey, query.industryGroup)) ?? query.industryKey;
   const group =
     data.industries.find((i) => i.key === resolvedKey)?.group ?? query.industryGroup;
-  const fundMix = group ? (data.fundMixByGroup[group] ?? []) : [];
+  const fundMix = group
+    ? withAllFundTypes(
+        data.fundMixByGroup[group] ?? [],
+        data.fundTypes.map((f) => f.name),
+      )
+    : [];
 
   return {
     query,
