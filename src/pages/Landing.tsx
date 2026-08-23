@@ -471,7 +471,7 @@ export default function Landing() {
             <p className="text-xs text-slate-500">
               아래 3개 항목은 구간을 고르거나 실제 수치를 입력할 수 있습니다.
               <strong> 수치를 넣으면 그 값을 기준으로 비교</strong>하고, 비워두면 회색으로 보이는
-              값과 비슷한 수준의 구간 기본값(실측 중위값)이 쓰입니다.
+              구간 기본값이 그대로 쓰입니다.
             </p>
             <BandWithNumber
               label="업력"

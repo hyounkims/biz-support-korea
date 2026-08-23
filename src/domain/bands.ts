@@ -50,21 +50,26 @@ const AMOUNT_EDGES: BandEdges = [
 ] as const;
 
 /**
- * 밴드별 대표값 — 각 구간의 **실제 중위값**이다(임의의 구간 중앙값이 아니다).
- * 숫자를 입력하지 않은 사용자의 비교 기준으로 쓰이므로 실측이어야 한다.
+ * 밴드별 대표값 — 숫자를 입력하지 않은 사용자의 비교·계산 기준이자 폼 placeholder에
+ * 그대로 노출되는 값이다. **화면에 보이는 값과 실제 계산에 쓰이는 값이 반드시 같아야
+ * 한다** — 한때 화면엔 깔끔한 근사값(예: "2년"), 계산엔 실측 중위값(1.8년)을 따로 썼더니
+ * "2번(유사 집단 비교) 화면에 1번에서 본 값이 아니라 다른 값이 들어간다"는 혼선이
+ * 나왔다(요청 확인). 그래서 앞자리가 딱 떨어지는 근사값 쪽으로 통일했다 — 실측 중위값과는
+ * 미세하게 다르지만(예: 업력 y1_3 실측 1.8년 vs 여기 2년), 화면·비교·심사가 항상 같은
+ * 수치를 말하는 쪽이 우선이다.
  */
 const AGE_REPRESENTATIVE: Record<string, number> = {
-  lt1: 0.7,
-  y1_3: 1.8,
-  y3_7: 4.6,
-  ge7: 11,
+  lt1: 0.5,
+  y1_3: 2,
+  y3_7: 5,
+  ge7: 10,
 };
 
 const SALES_REPRESENTATIVE: Record<string, number> = {
-  lt15k: 8166,
-  k15_30: 21574,
-  k30_70: 44883,
-  ge70: 121823,
+  lt15k: 10000,
+  k15_30: 20000,
+  k30_70: 50000,
+  ge70: 100000,
 };
 
 const AMOUNT_REPRESENTATIVE: Record<string, number> = {
@@ -72,29 +77,6 @@ const AMOUNT_REPRESENTATIVE: Record<string, number> = {
   k2_4: 3000,
   k4_6: 5000,
   ge6k: 7000,
-};
-
-/**
- * 폼 placeholder **화면 힌트 전용** 값 — 실측 중위값(예: 21,574만원)이 아니라 사람이
- * 보기 좋은 근사값이다(사용자 결정: 힌트는 깔끔하게, 계산은 그대로).
- *
- * ⚠ **이 값은 계산에 쓰이지 않는다.** 값을 비워둔 채 제출하면 여전히 `representativeAge`/
- * `representativeSales`(실측 중위값)가 쓰인다 — 그래서 화면 힌트와 실제 비교·심사에 쓰인
- * 값이 미세하게 달라질 수 있다(예: 힌트 "2년" / 실제 계산 1.8년). 희망금액은 대표값 자체가
- * 이미 깔끔한 값이라(1000/3000/5000/7000) 별도 힌트 맵이 없다.
- */
-const AGE_DISPLAY: Record<string, number> = {
-  lt1: 0.5,
-  y1_3: 2,
-  y3_7: 5,
-  ge7: 10,
-};
-
-const SALES_DISPLAY: Record<string, number> = {
-  lt15k: 10000,
-  k15_30: 20000,
-  k30_70: 50000,
-  ge70: 100000,
 };
 
 function bandOf(edges: BandEdges, value: number): string {
@@ -161,16 +143,15 @@ export function bandMismatch(
 /**
  * 폼 placeholder용 문자열. 단위는 입력칸 우측에 따로 붙으므로 여기서는 숫자만 낸다.
  *
- * 업력·연매출은 `*_DISPLAY`(화면용 근사값)를 쓴다 — 비워두고 제출했을 때 실제로 쓰이는
- * 값(`representativeAge`/`representativeSales`, 실측 중위값)과 **다를 수 있다**(위
- * `AGE_DISPLAY` 주석 참조). 희망금액은 대표값 자체가 이미 깔끔해 그대로 쓴다.
+ * `representativeAge`/`representativeSales`를 그대로 쓴다 — 비워두고 제출했을 때 실제로
+ * 쓰이는 값과 화면에 보이는 값이 항상 같아야 하기 때문이다(위 대표값 주석 참조).
  */
 export function placeholderAge(band: string): string {
-  return String(AGE_DISPLAY[band] ?? Math.round(representativeAge(band)));
+  return String(representativeAge(band));
 }
 
 export function placeholderSales(band: string): string {
-  return String(SALES_DISPLAY[band] ?? Math.round(representativeSales(band)));
+  return String(representativeSales(band));
 }
 
 export function placeholderAmount(band: string): string {

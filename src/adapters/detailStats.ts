@@ -255,7 +255,8 @@ export async function getDetailMatch(query: MatchQuery): Promise<DetailMatchResu
   );
   if (!baseline) return null;
 
-  // 숫자를 입력하지 않았으면 밴드 대표값(구간별 실제 중위값)으로 폴백한다.
+  // 숫자를 입력하지 않았으면 밴드 대표값으로 폴백한다 — 폼 placeholder에 보이던 값과
+  // 정확히 같은 수치다(domain/bands.ts 대표값 주석 참조).
   // 신청자용·담당자용 모두 비교 대상은 **신청자가 제출한 조건**이므로 같은 규칙을 쓴다 —
   // 본인이 고른 구간의 대표값이라 지어낸 값이 아니고, 화면에 폴백임이 표기된다.
   const myAge = resolveAge(query.bizAgeYears, query.bizAgeBand);
