@@ -588,7 +588,7 @@ export default function Result() {
           {result.grade && result.thresholdPct != null && (
             <>
               <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
-                <h2 className="mb-3 text-sm font-semibold text-slate-800">위험등급</h2>
+                <h2 className="mb-3 text-base font-bold text-brand-700">위험등급</h2>
                 <RiskSpectrum
                   grade={result.grade}
                   pdPct={result.pdPct}
@@ -616,7 +616,7 @@ export default function Result() {
           {!result.grade &&
             (result.cautionThresholdPct != null && result.riskThresholdPct != null ? (
               <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
-                <h2 className="mb-3 text-sm font-semibold text-slate-800">예측 위험도</h2>
+                <h2 className="mb-3 text-base font-bold text-brand-700">예측 위험도</h2>
                 <RiskThresholdBar
                   pdPct={result.pdPct}
                   cautionThresholdPct={result.cautionThresholdPct}
@@ -644,7 +644,7 @@ export default function Result() {
           )}
 
           <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
-            <h2 className="mb-3 text-sm font-semibold text-slate-800">주요 위험 요인</h2>
+            <h2 className="mb-3 text-base font-bold text-brand-700">주요 위험 요인</h2>
             {/*
               입력하지 않아 모집단 기본값이 쓰인 요인을 밝힌다. 이 안내가 없으면 8개를
               나열해 놓고 절반만 보낸 상태가 개인화된 설명처럼 읽힌다(설계 §9.3 ⑭).

@@ -79,10 +79,8 @@ export default function BaselineComparison({
       {/* 비교 섹션 */}
       <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
         <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-800">
-            {isStaff
-              ? "과거 실행 사례 대비 이 건"
-              : "같은 조건으로 대출받은 분들의 평균 대비 내 조건"}
+          <h2 className={isStaff ? "text-sm font-semibold text-slate-800" : "text-base font-bold text-brand-700"}>
+            {isStaff ? "과거 실행 사례 대비 이 건" : "같은 조건의 평균 대비 내 조건"}
           </h2>
           <span className="text-xs text-slate-500">
             {LEVEL_LABEL[baseline.level]} 기준 · 표본 {baseline.n.toLocaleString()}건
@@ -139,7 +137,7 @@ export default function BaselineComparison({
       {/* 개선 추천 — 최대 2건. 신청자에게 하는 조언이라 담당자 화면에서는 숨긴다 */}
       {!isStaff && recommendations.length > 0 && (
         <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
-          <h2 className="mb-1 text-sm font-semibold text-slate-800">
+          <h2 className="mb-1 text-base font-bold text-brand-700">
             보완하면 좋을 점 {recommendations.length}가지
           </h2>
           <p className="mb-3 text-xs text-slate-400">
@@ -168,7 +166,7 @@ export default function BaselineComparison({
       {fundMix.length > 0 && (
         <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
           <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-800">
+            <h2 className={isStaff ? "text-sm font-semibold text-slate-800" : "text-base font-bold text-brand-700"}>
               내 업종의 자금유형별 신청 현황
             </h2>
             <span className="text-xs text-slate-500">업종그룹 기준</span>

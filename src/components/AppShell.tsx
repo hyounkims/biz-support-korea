@@ -38,6 +38,7 @@ export function useProgressStep(step: number) {
 
 function stepFromPath(pathname: string): number {
   if (pathname.startsWith("/preview")) return 2;
+  if (pathname.startsWith("/apply")) return 3;
   if (pathname.startsWith("/result")) return 4;
   return 1;
 }

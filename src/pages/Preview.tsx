@@ -107,7 +107,7 @@ export default function Preview() {
 
       {/* 다음 단계 */}
       <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
-        <h2 className="text-sm font-semibold text-slate-800">다음 단계</h2>
+        <h2 className="text-base font-bold text-brand-700">다음 단계</h2>
         <p className="mt-1 text-xs leading-relaxed text-slate-500">
           {HUMAN_REVIEW_NOTICE}
         </p>

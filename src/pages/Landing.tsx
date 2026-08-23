@@ -92,6 +92,8 @@ export default function Landing() {
 
   const [cases, setCases] = useState<CuratedCase[]>([]);
   const [loadingCases, setLoadingCases] = useState(true);
+  // 대표 사례 카드는 기본적으로 접어 둔다 — 설명 문단만 먼저 보이고, 눌러야 펼쳐진다.
+  const [casesExpanded, setCasesExpanded] = useState(false);
   // 트랙별 과거 실제 부실률. 못 읽으면 그룹 머리의 수치만 빠진다(만들어내지 않는다).
   const [bands, setBands] = useState<RiskBandShare[] | null>(null);
 
@@ -106,7 +108,8 @@ export default function Landing() {
   const [region, setRegion] = useState(navState.region ?? REGIONS[0]);
 
   // 구간(밴드) + 실제 수치. 비교·추천은 수치 기준, 밴드는 표시·폴백용 (설계 §5.4-(2))
-  const [bizAgeBand, setBizAgeBand] = useState(prefill?.bizAgeBand ?? BIZ_AGE_BANDS[0].key);
+  // 업력 기본 구간은 "1~3년"으로 시작한다 — 창업 극초기(1년 미만) 대신 가장 흔한 구간을 먼저 보여준다.
+  const [bizAgeBand, setBizAgeBand] = useState(prefill?.bizAgeBand ?? "y1_3");
   const [salesBand, setSalesBand] = useState(prefill?.salesBand ?? SALES_BANDS[0].key);
   const [amountBand, setAmountBand] = useState(prefill?.amountBand ?? AMOUNT_BANDS[0].key);
   const [bizAgeInput, setBizAgeInput] = useState(prefill?.bizAgeYears?.toString() ?? "");
@@ -297,7 +300,7 @@ export default function Landing() {
 
       {/* 경로 A: 대표 사례 카드 — 심사 트랙별로 묶는다 */}
       <section className="mb-12">
-        <h2 className="mb-1 text-lg font-semibold text-slate-800">
+        <h2 className="mb-2 text-xl font-bold text-brand-700">
           과거 사례로 살펴보기
         </h2>
         {/*
@@ -308,103 +311,118 @@ export default function Landing() {
           모형이 무엇을 나누는지가 드러나고, 특히 정밀심사 구간 2건의 결말이 갈린다는 사실이
           "정밀심사는 거절이 아니다"를 스스로 증명한다.
         */}
-        <p className="mb-5 text-sm leading-relaxed text-slate-500">
+        <p className="mb-3 text-sm leading-relaxed text-slate-500">
           모두 <strong>실제로 승인·실행된 대출</strong>입니다. 지금 기준으로는 어느 심사 트랙에
           해당하는지, 그리고 실행 후 실제로 어떻게 됐는지를 함께 보여드립니다.
         </p>
-        {loadingCases ? (
-          <p className="text-slate-400">불러오는 중…</p>
-        ) : (
-          <div className="space-y-6">
-            {TRACK_ORDER.map((verdict) => {
-              const group = cases.filter((c) => c.result.verdict === verdict);
-              if (group.length === 0) return null;
-              const t = REVIEW_TRACK_STYLE[verdict];
-              const band = bands?.find((b) => b.verdict === verdict) ?? null;
-              return (
-                <div key={verdict}>
-                  <div className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                    {/*
-                      "(지금 기준)" 태그를 붙이지 않는다 — 바로 위 문단(§9.3 ⑨의 시제 고지:
-                      "지금 기준으로는 어느 심사 트랙에 해당하는지...")이 이미 문장으로
-                      명시하고 있어서 카드 제목 옆 괄호는 같은 뜻의 중복이었다.
-                    */}
-                    <h3 className={`flex items-start text-sm font-bold ${t.text}`}>
-                      {t.pastLabel}
-                      {/*
-                        구간 설명을 제목 옆 문단으로 늘어놓으면 카드 목록보다 위쪽이 길어져
-                        스크롤 없이 카드가 안 보였다. 첨자 아이콘 + 호버로 옮겨 필요할 때만
-                        펼친다(요청 확인: 즉시 표시 — MatchResult.tsx LeverBar와 같은 패턴,
-                        transition 없이 opacity만 토글).
-                      */}
-                      <span className="group relative ml-0.5">
-                        <sup className="cursor-help rounded-full bg-slate-200 px-1 text-[9px] font-bold leading-none text-slate-500">
-                          i
-                        </sup>
-                        <span className="pointer-events-none absolute -top-2 left-1/2 z-10 w-64 -translate-x-1/2 -translate-y-full whitespace-normal rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-normal normal-case leading-relaxed text-white opacity-0 shadow-lg group-hover:opacity-100">
-                          {TRACK_GROUP_NOTE[verdict]}
-                          <span className="absolute left-1/2 top-full h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-slate-900" />
-                        </span>
-                      </span>
-                    </h3>
-                    {/* 부실률은 stats.json 실측 — 없으면 표시하지 않는다 */}
-                    {band && (
-                      <span className="text-xs text-slate-500">
-                        과거 이 구간의 실제 부실률{" "}
-                        <strong className="tabular-nums">{band.defaultPct}%</strong>
-                      </span>
-                    )}
-                  </div>
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {group.map((c) => (
-                      <div
-                        key={c.result.lookupId}
-                        className="flex flex-col items-start gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-slate-300 hover:shadow-md focus-within:border-slate-400"
-                      >
-                        {/* 그룹 머리가 트랙을 말하므로 카드에는 실제 결말과 위험도 수치만 */}
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {c.outcome && (
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                                c.outcome.defaulted
-                                  ? OUTCOME_STYLE.defaulted.badge
-                                  : OUTCOME_STYLE.normal.badge
-                              }`}
-                            >
-                              실제: {c.outcome.label}
+        <button
+          type="button"
+          onClick={() => setCasesExpanded((v) => !v)}
+          aria-expanded={casesExpanded}
+          className="mb-5 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:text-brand-600"
+        >
+          {casesExpanded ? "사례 접기" : "사례 펼쳐보기"}
+          <span
+            aria-hidden
+            className={`inline-block transition-transform ${casesExpanded ? "rotate-180" : ""}`}
+          >
+            ▾
+          </span>
+        </button>
+        {casesExpanded &&
+          (loadingCases ? (
+            <p className="text-slate-400">불러오는 중…</p>
+          ) : (
+            <div className="space-y-6">
+                {TRACK_ORDER.map((verdict) => {
+                  const group = cases.filter((c) => c.result.verdict === verdict);
+                  if (group.length === 0) return null;
+                  const t = REVIEW_TRACK_STYLE[verdict];
+                  const band = bands?.find((b) => b.verdict === verdict) ?? null;
+                  return (
+                    <div key={verdict}>
+                      <div className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+                        {/*
+                          "(지금 기준)" 태그를 붙이지 않는다 — 바로 위 문단(§9.3 ⑨의 시제 고지:
+                          "지금 기준으로는 어느 심사 트랙에 해당하는지...")이 이미 문장으로
+                          명시하고 있어서 카드 제목 옆 괄호는 같은 뜻의 중복이었다.
+                        */}
+                        <h3 className={`flex items-start text-sm font-bold ${t.text}`}>
+                          {t.pastLabel}
+                          {/*
+                            구간 설명을 제목 옆 문단으로 늘어놓으면 카드 목록보다 위쪽이 길어져
+                            스크롤 없이 카드가 안 보였다. 첨자 아이콘 + 호버로 옮겨 필요할 때만
+                            펼친다(요청 확인: 즉시 표시 — MatchResult.tsx LeverBar와 같은 패턴,
+                            transition 없이 opacity만 토글).
+                          */}
+                          <span className="group relative ml-0.5">
+                            <sup className="cursor-help rounded-full bg-slate-200 px-1 text-[9px] font-bold leading-none text-slate-500">
+                              i
+                            </sup>
+                            <span className="pointer-events-none absolute -top-2 left-1/2 z-10 w-64 -translate-x-1/2 -translate-y-full whitespace-normal rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-normal normal-case leading-relaxed text-white opacity-0 shadow-lg group-hover:opacity-100">
+                              {TRACK_GROUP_NOTE[verdict]}
+                              <span className="absolute left-1/2 top-full h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-slate-900" />
                             </span>
-                          )}
-                          <span className="text-xs tabular-nums text-slate-400">
-                            예측 위험도 {c.result.pdPct}%
                           </span>
-                        </div>
-                        <Link
-                          to={`/result/${c.result.lookupId}`}
-                          className="flex w-full flex-1 flex-col gap-3 focus:outline-none"
-                        >
-                          <p className="text-sm leading-relaxed text-slate-700">{c.storyLine}</p>
-                          <span className="mt-auto flex w-full items-center justify-between gap-2 text-xs text-slate-400">
-                            {/* 업종명이 길어 두 줄로 흘러 '자세히'와 어긋나 보이므로 한 줄로 자른다 */}
-                            <span className="min-w-0 truncate">
-                              {c.result.industryName} ·{" "}
-                              {c.result.amountManwon.toLocaleString()}만원
-                            </span>
-                            <span className="shrink-0 font-semibold text-slate-600">자세히 →</span>
+                        </h3>
+                        {/* 부실률은 stats.json 실측 — 없으면 표시하지 않는다 */}
+                        {band && (
+                          <span className="text-xs text-slate-500">
+                            과거 이 구간의 실제 부실률{" "}
+                            <strong className="tabular-nums">{band.defaultPct}%</strong>
                           </span>
-                        </Link>
+                        )}
                       </div>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
+                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {group.map((c) => (
+                          <div
+                            key={c.result.lookupId}
+                            className="flex flex-col items-start gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-left transition hover:border-slate-300 hover:shadow-md focus-within:border-slate-400"
+                          >
+                            {/* 그룹 머리가 트랙을 말하므로 카드에는 실제 결말과 위험도 수치만 */}
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {c.outcome && (
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
+                                    c.outcome.defaulted
+                                      ? OUTCOME_STYLE.defaulted.badge
+                                      : OUTCOME_STYLE.normal.badge
+                                  }`}
+                                >
+                                  실제: {c.outcome.label}
+                                </span>
+                              )}
+                              <span className="text-xs tabular-nums text-slate-400">
+                                예측 위험도 {c.result.pdPct}%
+                              </span>
+                            </div>
+                            <Link
+                              to={`/result/${c.result.lookupId}`}
+                              className="flex w-full flex-1 flex-col gap-3 focus:outline-none"
+                            >
+                              <p className="text-sm leading-relaxed text-slate-700">{c.storyLine}</p>
+                              <span className="mt-auto flex w-full items-center justify-between gap-2 text-xs text-slate-400">
+                                {/* 업종명이 길어 두 줄로 흘러 '자세히'와 어긋나 보이므로 한 줄로 자른다 */}
+                                <span className="min-w-0 truncate">
+                                  {c.result.industryName} ·{" "}
+                                  {c.result.amountManwon.toLocaleString()}만원
+                                </span>
+                                <span className="shrink-0 font-semibold text-slate-600">자세히 →</span>
+                              </span>
+                            </Link>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+            </div>
+          ))}
       </section>
 
       {/* 경로 B: 조건 입력 폼 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6">
-        <h2 className="mb-1 text-lg font-semibold text-slate-800">내 조건으로 체험하기</h2>
+        <h2 className="mb-2 text-xl font-bold text-brand-700">내 조건으로 체험하기</h2>
         <p className="mb-5 text-sm text-slate-500">
           조건을 입력하면 <strong>같은 업종·자금유형으로 대출받은 분들의 평균과 비교</strong>한
           <strong> 가상 결과</strong>를 보여드립니다. 심사는 걸리지 않으니 조건을 바꿔가며 얼마든지
@@ -453,7 +471,7 @@ export default function Landing() {
             <p className="text-xs text-slate-500">
               아래 3개 항목은 구간을 고르거나 실제 수치를 입력할 수 있습니다.
               <strong> 수치를 넣으면 그 값을 기준으로 비교</strong>하고, 비워두면 회색으로 보이는
-              구간 기본값이 그대로 쓰입니다.
+              값과 비슷한 수준의 구간 기본값(실측 중위값)이 쓰입니다.
             </p>
             <BandWithNumber
               label="업력"
