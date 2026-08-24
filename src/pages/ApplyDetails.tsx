@@ -335,8 +335,7 @@ export default function ApplyDetails() {
         <Card title="신용평점">
           <p className="mb-3 text-xs leading-relaxed text-slate-500">
             두 점수는 나이스평가정보·한국기업데이터 등 신용조회 서비스나 거래 은행에서 무료로
-            확인하실 수 있습니다. <strong>모르시면 비워 두셔도 됩니다</strong> — 하나만
-            입력하면 나머지 칸도 같은 값으로 처리되고, 둘 다 비우면 0점으로 처리됩니다.
+            확인하실 수 있습니다.
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
             <NumField
