@@ -72,6 +72,19 @@ body {
   background: #f8fafc;
   color: #0f172a;
   -webkit-font-smoothing: antialiased;
+  /*
+   * 한글은 브라우저 기본값(word-break: normal)에서 음절 사이 아무 데서나 줄바꿈된다 —
+   * 영어처럼 스페이스에서만 끊기지 않는다. `keep-all`로 그 기본 동작을 막아 **띄어쓰기
+   * 단위로만** 줄바꿈되게 한다. 상속되는 속성이라 여기 한 번만 적어 두면 새로 추가하는
+   * 화면·컴포넌트도 따로 클래스를 붙이지 않아도 똑같이 적용된다(요청 확인).
+   *
+   * `overflow-wrap: break-word`를 짝으로 둔다 — keep-all은 "스페이스에서만 끊는다"는
+   * 뜻이라, 스페이스가 전혀 없는 아주 긴 토큰(긴 조회번호·URL·해시값 등)은 그대로 두면
+   * 컨테이너를 뚫고 넘친다. 표처럼 이미 `min-w`·가로 스크롤로 개별 처리해 둔 곳은
+   * 영향이 없고, 안전망이 없던 일반 본문 텍스트에만 의미가 있다.
+   */
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 #root {
