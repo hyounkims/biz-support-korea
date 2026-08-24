@@ -272,15 +272,7 @@ export function extrasFromScoringRequest(req: ScoringRequest): ScoringExtras {
   };
 }
 
-export type ApplyErrors = Partial<Record<ApplyField, string>> & {
-  /**
-   * CB·SOHO 신용평점을 **둘 다** 비웠을 때만 쓴다 — 개별 칸(`creditScore`/`sohoScore`)
-   * 밑에 각각 붙이지 않고, "신용평점" 카드 제목 바로 아래 한 번만 보여준다. 각 칸의
-   * 범위 오류(너무 크다/작다)는 그대로 `creditScore`/`sohoScore` 키를 쓴다 — 이 키와
-   * 절대 동시에 값이 있지 않다(하나라도 채웠으면 이 검사 자체가 안 돈다).
-   */
-  creditScorePair?: string;
-};
+export type ApplyErrors = Partial<Record<ApplyField, string>>;
 
 /** 숫자 한 칸 검증 — 범위는 데이터(`fieldRanges`)에서 온다 */
 function checkNumber(raw: string, label: string, range: FieldRange): string | null {
@@ -336,13 +328,6 @@ export function validateApplyForm(
     if (msg) e[field] = msg;
   }
 
-  // CB·SOHO 신용평점은 **개별로는 선택**이지만 **둘 다 비우는 것은 막는다** — 두 값이
-  // 모두 없으면 모형 서버가 치명적 오류를 낸다(요청 확인). 하나만 있으면 제출 시
-  // 나머지 칸에도 그 값을 그대로 채운다(`extrasFromApplyForm` 참조).
-  if (form.creditScore.trim() === "" && form.sohoScore.trim() === "") {
-    e.creditScorePair = "CB신용평점 또는 SOHO신용평점 중 하나는 반드시 입력해 주세요.";
-  }
-
   const ymMsg = checkOpenedYm(form.openedYm, today);
   if (ymMsg) e.openedYm = ymMsg;
 
@@ -394,13 +379,13 @@ export function extrasFromApplyForm(form: ApplyForm): ScoringExtras {
   return {
     region: form.region,
     /*
-      `validateApplyForm`이 둘 다 비우는 것은 막으므로 여기 도달하면 최소 하나는 있다.
-      하나만 입력했으면 **나머지 칸에도 그 값을 그대로 채워 보낸다** — 둘 다 null이면
-      모형 서버가 치명적 오류를 내기 때문이다(요청 확인). 둘 다 입력했으면 각자 값
-      그대로 보낸다(서로 건드리지 않는다).
+      둘 다 선택 입력이다. 하나만 입력했으면 **나머지 칸에도 그 값을 그대로 채워
+      보낸다**(요청 확인) — 둘 다 입력했으면 각자 값 그대로 보낸다(서로 건드리지
+      않는다). **둘 다 비웠으면 null이 아니라 0을 보낸다** — null을 보내면 모형
+      서버가 치명적 오류를 내기 때문이다(요청 확인).
     */
-    creditScore: creditScore ?? sohoScore ?? null,
-    sohoScore: sohoScore ?? creditScore ?? null,
+    creditScore: creditScore ?? sohoScore ?? 0,
+    sohoScore: sohoScore ?? creditScore ?? 0,
     industryCode: form.industryCode.trim(),
     principalWon: num(form.principalWon),
     salesY1Manwon: num(form.salesY1Won) / MANWON,

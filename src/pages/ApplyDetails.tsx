@@ -194,20 +194,20 @@ export default function ApplyDetails() {
   }, [salesY2Enabled, salesY3Enabled]);
 
   /*
-    매출액 변동성(재작년·3년 전)은 모형 12개 입력 중 예측에 큰 영향을 주는 항목이다
-    (`pipeline.ts`의 `defaultedFactors`와 같은 필드). 선택 입력이라 그냥 넘어가면
+    신용평점·매출액 변동성(재작년·3년 전)은 모형 12개 입력 중 예측에 큰 영향을 주는
+    항목이다(`pipeline.ts`의 `defaultedFactors`와 같은 필드). 선택 입력이라 그냥 넘어가면
     "비워도 된다"는 안내만 보고 지나치기 쉬워서, 제출 확인 팝업에서 한 번 더 짚어 준다.
     작년 매출(salesY1Won)은 필수 입력이라 여기 도달했으면 항상 채워져 있다.
 
     업력이 짧아 재작년·3년 전 매출칸이 비활성화된 경우는 뺀다 — 사용자가 놓친 게 아니라
     아예 입력할 수 없는 값이라 "그래도 진행하시겠습니까"로 되물을 대상이 아니다.
 
-    CB·SOHO 신용평점은 여기 넣지 않는다 — `validateApplyForm`이 둘 다 빈 채로는 이
-    화면에 도달하지 못하게 막으므로, 여기 도달했으면 둘 중 하나는 이미 채워져 있고
-    나머지도 그 값으로 자동 처리된다(`extrasFromApplyForm`). "입력하지 않으셨습니다"라고
-    되물으면 사실과 다르다.
+    신용평점은 둘 다 비워도 제출할 수 있다(둘 다 비우면 0점으로 보낸다,
+    `extrasFromApplyForm` 참조) — 그래도 둘 다 안 채웠으면 여기서 짚어 준다.
   */
-  const missingFactors = (["salesY2Won", "salesY3Won"] as const)
+  const missingFactors = (
+    ["creditScore", "sohoScore", "salesY2Won", "salesY3Won"] as const
+  )
     .filter((f) => form[f].trim() === "")
     .filter((f) => (f === "salesY2Won" ? salesY2Enabled : true))
     .filter((f) => (f === "salesY3Won" ? salesY3Enabled : true))
@@ -327,26 +327,17 @@ export default function ApplyDetails() {
 
       <div className="mt-4 space-y-4">
         {/*
-          CB·SOHO 신용평점 — 개별로는 선택이지만 **둘 다 비우면 안 된다**(모형 서버가
-          치명적 오류를 낸다, 요청 확인). 하나만 알면 그 칸만 채우면 되고, 제출 시
-          나머지 칸도 같은 값으로 자동 처리된다(`extrasFromApplyForm` 참조).
+          CB·SOHO 신용평점 — 둘 다 선택 입력이다. 하나만 알면 그 칸만 채우면 되고, 제출
+          시 나머지 칸도 같은 값으로 자동 처리된다(`extrasFromApplyForm` 참조). 둘 다
+          비우면 null이 아니라 0점으로 보낸다 — null을 보내면 모형 서버가 치명적 오류를
+          내기 때문이다(요청 확인).
         */}
-        <Card title="신용평점" required>
-          {/*
-            항상 마운트해 둔다(조건부로 넣지 않는다) — `handleReview`의 스크롤은 setErrors
-            직후 같은 틱에 querySelector로 이 data-field를 찾는데, 오류일 때만 마운트하면
-            첫 제출 시엔 아직 DOM에 없어 스크롤이 조용히 안 먹는다(두 번째 제출부터만
-            동작하는 버그가 된다).
-          */}
-          <div data-field="creditScorePair">
-            <p className="mb-3 text-xs leading-relaxed text-slate-500">
-              두 점수는 나이스평가정보·한국기업데이터 등 신용조회 서비스나 거래 은행에서 무료로
-              확인하실 수 있습니다. <strong>CB·SOHO 중 하나는 반드시 입력해야 합니다</strong>
-            </p>
-            {errors.creditScorePair && (
-              <p className="mb-3 text-xs font-medium text-rose-600">{errors.creditScorePair}</p>
-            )}
-          </div>
+        <Card title="신용평점">
+          <p className="mb-3 text-xs leading-relaxed text-slate-500">
+            두 점수는 나이스평가정보·한국기업데이터 등 신용조회 서비스나 거래 은행에서 무료로
+            확인하실 수 있습니다. <strong>모르시면 비워 두셔도 됩니다</strong> — 하나만
+            입력하면 나머지 칸도 같은 값으로 처리되고, 둘 다 비우면 0점으로 처리됩니다.
+          </p>
           <div className="grid gap-4 sm:grid-cols-2">
             <NumField
               field="creditScore"
@@ -354,7 +345,6 @@ export default function ApplyDetails() {
               onChange={set}
               error={errors.creditScore}
               unit="점"
-              // hint="1,000점 척도"
             />
             <NumField
               field="sohoScore"
@@ -362,7 +352,6 @@ export default function ApplyDetails() {
               onChange={set}
               error={errors.sohoScore}
               unit="점"
-              // hint="소상공인 전용 평점으로 1,000점 척도입니다. 둘 중 하나만 입력하면 나머지도 같은 값으로 처리됩니다."
             />
           </div>
         </Card>
@@ -673,21 +662,10 @@ export default function ApplyDetails() {
   );
 }
 
-function Card({
-  title,
-  required = false,
-  children,
-}: {
-  title: string;
-  /** 카드 안의 개별 항목이 아니라 **카드 전체**가 하나의 필수 조건일 때(예: CB·SOHO 중 하나) */
-  required?: boolean;
-  children: React.ReactNode;
-}) {
+function Card({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5">
-      <h2 className="mb-4 text-xl font-bold text-brand-700">
-        {title} {required && <span className="text-rose-500">*</span>}
-      </h2>
+      <h2 className="mb-4 text-xl font-bold text-brand-700">{title}</h2>
       {children}
     </section>
   );
