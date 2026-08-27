@@ -32,7 +32,8 @@ import TrackBadge from "../components/TrackBadge";
 import ModelModeBadge from "../components/ModelModeBadge";
 import BaselineComparison from "../components/BaselineComparison";
 import { surnameOnly } from "../lib/mask";
-import { matchQueryOf } from "../domain/query";
+import { matchQueryOf, matchQueryWithOverrides } from "../domain/query";
+import { bizAgeYearsFromOpenedYm, wonToManwon } from "../domain/applyForm";
 import { getDetailMatch } from "../adapters/detailStats";
 import type { DetailMatchResult } from "../domain/types";
 
@@ -87,11 +88,30 @@ export default function StaffNewApplicationDetail() {
       if (cancelled) return;
       setRow(r);
       setLoading(false);
-      // 신청자 입력값으로 과거 사례 대비 위치를 계산한다 — 심사 결과가 없어도 가능하다.
-      // 수치를 안 넣고 구간만 골랐으면 구간 대표값으로 비교한다 — **신청자 본인이 고른 구간**이라
-      // 대표값을 쓰는 것이 정당하다(화면에 "구간 대표값으로 비교"로 표기된다).
-      const q = r?.inputQuery ? matchQueryOf(r.inputQuery) : null;
-      if (q) getDetailMatch(q).then(setMatch);
+      /*
+        신청자 입력값으로 과거 사례 대비 위치를 계산한다 — 심사 결과가 없어도 가능하다.
+        수치를 안 넣고 구간만 골랐으면 구간 대표값으로 비교한다 — **신청자 본인이 고른 구간**이라
+        대표값을 쓰는 것이 정당하다(화면에 "구간 대표값으로 비교"로 표기된다).
+
+        다만 `/apply`에서 확정한 실제 원금·매출·개업일자가 있으면 그 값을 우선한다 —
+        `matchQueryOf`가 그대로 옮기는 1단계 근사값(amountManwon 등)은 `/apply` 흐름에서는
+        아예 비어 있는 경우가 대부분이라(Result.tsx의 같은 보정 참조), 그대로 두면 "희망금액
+        구간만 선택"이었던 1단계 대표값(예: 1,000만원)이 실제 접수 원금(예: 1억원)인 것처럼
+        비교 막대에 뜬다.
+      */
+      if (r?.inputQuery) {
+        const q = matchQueryOf(r.inputQuery);
+        if (q) {
+          const overridden = matchQueryWithOverrides(q, {
+            bizAgeYears: r.inputQuery.openedYm
+              ? bizAgeYearsFromOpenedYm(r.inputQuery.openedYm)
+              : null,
+            salesManwon: r.inputQuery.salesY1Manwon ?? null,
+            amountManwon: wonToManwon(r.inputQuery.principalWon ?? null),
+          });
+          getDetailMatch(overridden).then(setMatch);
+        }
+      }
       if (r?.status === "pending") {
         timer = setTimeout(poll, 3000);
       }
