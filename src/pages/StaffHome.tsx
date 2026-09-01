@@ -46,6 +46,7 @@ export default function StaffHome() {
   const [keyword, setKeyword] = useState("");
   const [stage, setStage] = useState<StageFilter>("all");
   const [track, setTrack] = useState<TrackFilter>("all");
+  const [page, setPage] = useState(1);
 
   const load = useCallback(() => {
     setLoading(true);
@@ -96,6 +97,16 @@ export default function StaffHome() {
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, keyword, stage, track]);
+
+  // 필터가 바뀌면 1페이지로 되돌린다 — 안 그러면 이전 필터의 뒷페이지에 그대로 머물러
+  // "이 조건에 맞는 건이 없습니다"로 보일 수 있다(실제로는 앞쪽에 있는데).
+  useEffect(() => {
+    setPage(1);
+  }, [keyword, stage, track]);
+
+  const PAGE_SIZE = 50;
+  const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pageItems = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   /**
    * 트랙별 건수 — **리스트 실측**이다. stats.json의 과거 비중(74.9/10.5/14.6%)이 아니다.
@@ -387,7 +398,7 @@ export default function StaffHome() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filtered.map((i) => {
+                {pageItems.map((i) => {
                   const d = displayOf(i);
                   const badge = STAGE_BADGE[i.stage];
                   return (
@@ -450,6 +461,37 @@ export default function StaffHome() {
                 })}
               </tbody>
             </table>
+          </div>
+        )}
+
+        {/* 페이지네이션 — 접수분이 쌓일수록 표 전체를 한 번에 그리면 느려진다. 50건씩 끊는다 */}
+        {!loading && filtered.length > PAGE_SIZE && (
+          <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-sm text-slate-500">
+            <span>
+              {filtered.length.toLocaleString()}건 중 {(page - 1) * PAGE_SIZE + 1}–
+              {Math.min(page * PAGE_SIZE, filtered.length).toLocaleString()}
+            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page <= 1}
+                className="rounded-md border border-slate-200 px-2.5 py-1 font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                이전
+              </button>
+              <span className="tabular-nums">
+                {page} / {pageCount}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPage((p) => Math.min(pageCount, p + 1))}
+                disabled={page >= pageCount}
+                className="rounded-md border border-slate-200 px-2.5 py-1 font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                다음
+              </button>
+            </div>
           </div>
         )}
       </section>
