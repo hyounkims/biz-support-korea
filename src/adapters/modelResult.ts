@@ -115,6 +115,18 @@ const RISK_LABEL_TO_VERDICT: Record<string, Verdict> = {
 };
 
 /**
+ * "주요 위험 요인"(신청자)/"변수 기여도"(담당자) 막대에서 감출 요인명.
+ *
+ * 과세구분은 서버 계산에는 들어가지만 우리가 실제 값을 연동하지 않아 **항상 "미등록"으로
+ * 고정 전송된다** — 계산 자체는 서버가 하므로 위험 점수에는 그 영향이 남아 있지만, 화면에
+ * 보여주면 신청자의 실제 세무 상태를 반영한 것처럼 보인다(요청 확인). DB에 저장된
+ * `result`에 이 요인이 실려 올 수도, 안 올 수도 있어 화면 쪽(ReasonBars)이 아니라 여기서
+ * 걸러야 신청자·담당자 두 화면(둘 다 이 함수가 만든 `reasons`를 그대로 쓴다) 모두에
+ * 일관되게 반영된다.
+ */
+const HIDDEN_REASON_NAMES = new Set(["과세구분"]);
+
+/**
  * `shap_top3` → `Reason[]`("주요 위험 요인" 막대).
  *
  * ## 왜 이제야 매핑하는가
@@ -152,7 +164,7 @@ function mapShapTop3(raw: unknown): Reason[] {
         : typeof e.feature === "string"
           ? e.feature
           : null;
-    if (!name) return [];
+    if (!name || HIDDEN_REASON_NAMES.has(name)) return [];
 
     const shap = typeof e.mean_shap_value === "number" ? e.mean_shap_value : null;
     if (shap == null) return [];
@@ -175,6 +187,14 @@ function mapShapTop3(raw: unknown): Reason[] {
     ];
   });
 }
+
+/**
+ * counterfactual 비교표에서 감출 요인의 raw 컬럼명("factor_N_key"에 오는 값).
+ *
+ * 총납입대상원금(대출 원금)은 DB result에 실려 올 수도 안 올 수도 있는데, 나올 경우
+ * 신청자·담당자 모두에게 불필요한 정보라 요청에 따라 뺀다(과세구분과는 별개 사유).
+ */
+const HIDDEN_COUNTERFACTUAL_KEYS = new Set(["총납입대상원금"]);
 
 /**
  * `opendata_CF`(counterfactual 비교, factor_1~3 평면 구조) → `CounterfactualInfo`.
@@ -200,6 +220,7 @@ function mapOpendataCF(raw: unknown): CounterfactualInfo | undefined {
     if (!key || !nameKo || !directionKo || effectScore == null || !explanationKo || !interpretationKo) {
       return [];
     }
+    if (HIDDEN_COUNTERFACTUAL_KEYS.has(key)) return [];
     return [
       {
         key,
