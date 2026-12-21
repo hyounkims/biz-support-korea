@@ -16,6 +16,20 @@ const ko = {
   appealNotice:
     "이의제기 접수는 실서비스에서 제공되는 기능입니다. 체험판에서는 절차 안내만 제공됩니다.",
   industryUnset: "(업종 미지정)",
+  errMissingInfo: (fields: string) =>
+    `추가 정보 없이 접수된 건입니다. 다시 신청해 주세요.${fields ? ` (없는 항목: ${fields})` : ""}`,
+  errModelAuth: "모형 서버 인증에 실패했습니다(토큰 확인 필요).",
+  errModelRejected: (code: string, body: string) =>
+    `모형 서버가 요청을 거부했습니다 (${code})${body ? `: ${body}` : ""}`,
+  errModelServer: (code: string, body: string) =>
+    `모형 서버 오류 (${code})${body ? `: ${body}` : ""}`,
+  errModelCallFailed: (detail: string) => `모형 서버 호출 실패${detail ? `: ${detail}` : ""}`,
+  errModelJobNotFound:
+    "모형 서버에서 작업을 찾을 수 없습니다(만료되었거나 접수되지 않았습니다). 다시 신청해 주세요.",
+  errModelInference: (code: string, msg: string) =>
+    `모형 추론 실패 (${code})${msg ? `: ${msg}` : ""}`,
+  errModelTimeout: "모형 서버 응답을 오래 기다렸지만 결과를 받지 못했습니다. 다시 신청해 주세요.",
+  errGeneric: "심사를 완료하지 못했습니다. 다시 신청해 주세요.",
 };
 
 const en: typeof ko = {
@@ -36,6 +50,21 @@ const en: typeof ko = {
   appealNotice:
     "Filing an appeal is available in the live service. The demo only shows the procedure.",
   industryUnset: "(industry not set)",
+  errMissingInfo: (fields) =>
+    `The application was received without required information. Please apply again.${fields ? ` (missing: ${fields})` : ""}`,
+  errModelAuth: "Authentication with the model server failed (check the token).",
+  errModelRejected: (code, body) =>
+    `The model server rejected the request (${code})${body ? `: ${body}` : ""}`,
+  errModelServer: (code, body) =>
+    `Model server error (${code})${body ? `: ${body}` : ""}`,
+  errModelCallFailed: (detail) => `Could not reach the model server${detail ? `: ${detail}` : ""}`,
+  errModelJobNotFound:
+    "The job was not found on the model server (it may have expired or was never received). Please apply again.",
+  errModelInference: (code, msg) =>
+    `Model inference failed (${code})${msg ? `: ${msg}` : ""}`,
+  errModelTimeout:
+    "The model server took too long to respond and no result was received. Please apply again.",
+  errGeneric: "The review could not be completed. Please apply again.",
 };
 
 export const adaptersDict = { ko, en };

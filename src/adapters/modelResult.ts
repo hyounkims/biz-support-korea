@@ -23,7 +23,8 @@
  * 트랙을 배정하게 된다. 그럴 때는 경계 구간(일반심사)으로 두고 서버가 준 라벨 원문을 함께
  * 표기한다.
  */
-import { pick } from "../i18n/lang";
+import { getLang, pick } from "../i18n/lang";
+import { tr } from "../i18n/glossary";
 import { adaptersDict } from "../i18n/dict/adapters";
 import type { CaseResult, CounterfactualInfo, Reason, Verdict } from "../domain/types";
 
@@ -128,6 +129,22 @@ const RISK_LABEL_TO_VERDICT: Record<string, Verdict> = {
  */
 const HIDDEN_REASON_NAMES = new Set(["과세구분"]);
 
+/** en 화면용 요인명 — 한국어 feature를 용어집으로 옮기고, 못 옮기면 서버가 준 factor_name을 쓴다 */
+function localizeFactorName(featureKey: string | null, name: string): string {
+  if (featureKey) {
+    const t = tr(featureKey);
+    if (t !== featureKey) return t;
+  }
+  return tr(name);
+}
+
+/** en 화면용 값 텍스트 — "0점" → "0 pts", 미등록/정보 없음 등 고정 라벨은 영어로 */
+function localizeValueText(v: string): string {
+  const m = /^(-?[\d.,]+)점$/.exec(v);
+  if (m) return `${m[1]} pts`;
+  return tr(v);
+}
+
 /**
  * `shap_top3` → `Reason[]`("주요 위험 요인" 막대).
  *
@@ -178,14 +195,18 @@ function mapShapTop3(raw: unknown): Reason[] {
       값 텍스트를 함께 보여준다 — "CB신용평점"만 있으면 신청자가 자기 값이 뭐였는지 모른다.
       서버가 이미 사람이 읽을 형태로 준다("미등록", "820" 등).
     */
-    const valueText =
+    const rawValueText =
       typeof e.input_value_text === "string" && e.input_value_text !== ""
         ? e.input_value_text
         : null;
+    // 열거 가능한 라벨은 result_en이 오기 전에도 영어로 보이게 클라이언트 용어집으로 옮긴다.
+    const en = getLang() === "en";
+    const valueText = rawValueText && en ? localizeValueText(rawValueText) : rawValueText;
+    const label = en ? localizeFactorName(featureKey, name) : name;
 
     return [
       {
-        text: valueText ? `${name} (${valueText})` : name,
+        text: valueText ? `${label} (${valueText})` : label,
         // pdPct와 같이 소수 둘째 자리로 맞춘다(화면이 toFixed(2)로 찍는다).
         impactPp: Math.round(shap * 100 * 100) / 100,
       },

@@ -47,7 +47,7 @@ import {
   placeholderSales,
 } from "../domain/bands";
 import { useProgressStep } from "../components/AppShell";
-import { pick } from "../i18n/lang";
+import { getLang, pick } from "../i18n/lang";
 import { tr } from "../i18n/glossary";
 import { applicantDict } from "../i18n/dict/applicant";
 
@@ -448,7 +448,7 @@ export default function Landing() {
               value={industryGroup}
               options={groups.map((g) => ({
                 key: g.key,
-                label: `${tr(g.label)} ${t.nCases(g.n.toLocaleString())}`,
+                label: `${tr(g.label)} ${t.nCases(g.n.toLocaleString(numLocale()))}`,
               }))}
               onChange={(v) => {
                 // 사용자가 업종을 직접 바꾼 시점 = 복원 대상이 더 이상 유효하지 않은 시점
@@ -461,7 +461,7 @@ export default function Landing() {
               value={industryKey}
               options={industries.map((i) => ({
                 key: i.key,
-                label: `${tr(i.name)} ${t.nCases(i.n.toLocaleString())}`,
+                label: `${tr(i.name)} ${t.nCases(i.n.toLocaleString(numLocale()))}`,
               }))}
               onChange={setIndustryKey}
             />
@@ -550,6 +550,11 @@ export default function Landing() {
       </section>
     </div>
   );
+}
+
+/** 표시용 숫자 로캘 — en은 OS 로캘과 무관하게 en-US, ko는 기존 동작(기본 로캘) 유지 */
+function numLocale(): string | undefined {
+  return getLang() === "en" ? "en-US" : undefined;
 }
 
 function Select({
@@ -645,6 +650,23 @@ function BandWithNumber({
             value={numberValue}
             onChange={(e) => onNumberChange(e.target.value)}
             placeholder={placeholder}
+            // 브라우저 기본 검증 말풍선은 OS/브라우저 언어로 나와 언어팩을 우회한다 — 우리 사전 문구로 바꾼다
+            onInvalid={(e) => {
+              const el = e.currentTarget;
+              const v = el.validity;
+              el.setCustomValidity(
+                v.badInput
+                  ? t.valBadInput
+                  : v.valueMissing
+                    ? t.valRequired
+                    : v.rangeUnderflow
+                      ? t.valMin(el.min)
+                      : v.stepMismatch
+                        ? t.valStep(step)
+                        : "",
+              );
+            }}
+            onInput={(e) => e.currentTarget.setCustomValidity("")}
             className="w-full rounded-lg border border-slate-300 bg-white py-2.5 pl-3 pr-14 text-sm focus:border-slate-500 focus:outline-none"
           />
           <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">

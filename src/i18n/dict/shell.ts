@@ -1,4 +1,5 @@
 const ko = {
+  docTitle: "AI 소상공인 금융지원 의사결정 체험",
   homeTitle: "처음 화면(설명)으로",
   brand1: "소상공인",
   brand2: "금융지원 체험",
@@ -30,6 +31,7 @@ const ko = {
 };
 
 const en: typeof ko = {
+  docTitle: "Small Business Financial Support – AI Review Trial",
   homeTitle: "Back to the start page",
   brand1: "Small Business",
   brand2: "Finance Trial",

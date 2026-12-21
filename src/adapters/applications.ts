@@ -18,6 +18,7 @@
 import type { CaseResult, ScoringRequest } from "../domain/types";
 import { supabase } from "./supabaseClient";
 import { getLang, pick, type Lang } from "../i18n/lang";
+import { tr } from "../i18n/glossary";
 import { adaptersDict } from "../i18n/dict/adapters";
 import {
   isStoredTipaResult,
@@ -99,9 +100,57 @@ function isMissingDecisionColumn(message: string | undefined): boolean {
   return !!message && message.includes("decision");
 }
 
+const HANGUL = /[ᄀ-ᇿ㄰-㆏가-힯]/;
+
+/** 꼬리(서버 본문·코드)에 한글이 남으면 버린다 — en 화면에 한국어를 내보내지 않는다 */
+function enTail(s: string): string {
+  const t = s.trim();
+  if (!HANGUL.test(t)) return t;
+  const translated = tr(t);
+  return HANGUL.test(translated) ? "" : translated;
+}
+
+/**
+ * 서버가 new_applications.error_message에 적은 한국어 고정 문구를 언어에 맞게 바꾼다.
+ * ko는 원문 그대로. en은 알려진 문구를 영어로(코드·서버 본문 꼬리는 보존), 모르는 한국어는
+ * 일반 영어 문장으로 대체한다 — 한글이 en 결과에 남지 않는다.
+ */
+export function localizeErrorMessage(msg: string, lang: Lang): string {
+  if (lang !== "en") return msg;
+  const d = adaptersDict.en;
+  let out: string | null = null;
+  let m: RegExpMatchArray | null;
+  if (!HANGUL.test(msg)) {
+    out = msg;
+  } else if ((m = msg.match(/^추가 정보 없이 접수된 건입니다\. 다시 신청해 주세요\.(?: \(없는 항목: ([\s\S]*)\))?$/))) {
+    const fields = (m[1] ?? "")
+      .split(",")
+      .map((f) => enTail(f))
+      .filter(Boolean)
+      .join(", ");
+    out = d.errMissingInfo(fields);
+  } else if (/^모형 서버 인증에 실패했습니다/.test(msg)) {
+    out = d.errModelAuth;
+  } else if ((m = msg.match(/^모형 서버가 요청을 거부했습니다 \(([^)]*)\)(?:: ([\s\S]*))?$/))) {
+    out = d.errModelRejected(m[1], enTail(m[2] ?? ""));
+  } else if ((m = msg.match(/^모형 서버 오류 \(([^)]*)\)(?:: ([\s\S]*))?$/))) {
+    out = d.errModelServer(m[1], enTail(m[2] ?? ""));
+  } else if ((m = msg.match(/^모형 서버 호출 실패(?:: ([\s\S]*))?$/))) {
+    out = d.errModelCallFailed(enTail(m[1] ?? ""));
+  } else if (/^모형 서버에서 작업을 찾을 수 없습니다/.test(msg)) {
+    out = d.errModelJobNotFound;
+  } else if ((m = msg.match(/^모형 추론 실패 \(([^)]*)\)(?:: ([\s\S]*))?$/))) {
+    out = d.errModelInference(m[1], enTail(m[2] ?? ""));
+  } else if (/^모형 서버 응답을 오래 기다렸지만/.test(msg)) {
+    out = d.errModelTimeout;
+  }
+  return out != null && !HANGUL.test(out) ? out : d.errGeneric;
+}
+
 /**
  * 언어에 맞는 result·오류 메시지를 고른다. en에서 result_en이 없으면 한국어 원문으로
- * 폴백하되, 완료(done) 상태면 translationPending=true로 알린다.
+ * 폴백하되, 완료(done) 상태면 translationPending=true로 알린다. 오류 메시지는 en에서
+ * 영문 사본이 없거나 한글이 남아 있으면 알려진 문구를 영어로 바꿔 내보낸다.
  */
 export function pickLocalizedRow(
   d: Record<string, unknown>,
@@ -113,9 +162,10 @@ export function pickLocalizedRow(
   const en = d.result_en ?? null;
   const enErr = (d.error_message_en as string | null) ?? null;
   const hasEn = en != null;
+  const errSrc = enErr != null && !HANGUL.test(enErr) ? enErr : (koErr ?? enErr);
   return {
     result: hasEn ? en : ko,
-    errorMessage: enErr ?? koErr,
+    errorMessage: errSrc == null ? null : localizeErrorMessage(errSrc, "en"),
     translationPending: !hasEn && d.status === "done",
   };
 }

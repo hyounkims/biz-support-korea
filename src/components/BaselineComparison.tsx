@@ -23,6 +23,7 @@ import type {
   StatLevel,
 } from "../domain/types";
 import { formatManwon, formatYears } from "../lib/format";
+import { dimensionLabel, recommendationText } from "../adapters/detailStats";
 import { pick } from "../i18n/lang";
 import { tr } from "../i18n/glossary";
 import { resultPartsDict } from "../i18n/dict/resultParts";
@@ -132,7 +133,9 @@ export default function BaselineComparison({
             {t.recNote}
           </p>
           <ol className="space-y-3">
-            {recommendations.map((r, i) => (
+            {recommendations.map((r, i) => {
+              const text = recommendationText(r, match);
+              return (
               <li
                 key={r.kind}
                 className="flex items-start gap-3 rounded-lg border border-slate-100 bg-slate-50 p-3"
@@ -141,11 +144,12 @@ export default function BaselineComparison({
                   {i + 1}
                 </span>
                 <div>
-                  <p className="text-sm font-medium text-slate-800">{r.title}</p>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-600">{r.detail}</p>
+                  <p className="text-sm font-medium text-slate-800">{text.title}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">{text.detail}</p>
                 </div>
               </li>
-            ))}
+              );
+            })}
           </ol>
         </section>
       )}
@@ -243,7 +247,7 @@ function CompareRow({
     return (
       <div>
         <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-          <span className="text-sm text-slate-700">{d.label}</span>
+          <span className="text-sm text-slate-700">{dimensionLabel(d.dimension)}</span>
           <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-500">
             {t.noInfo}
           </span>
@@ -271,7 +275,7 @@ function CompareRow({
     <div>
       <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
         <span className="text-sm text-slate-700">
-          {d.label}
+          {dimensionLabel(d.dimension)}
           {d.isFallback && (
             <span className="ml-1.5 text-xs text-slate-400">{t.repValue}</span>
           )}

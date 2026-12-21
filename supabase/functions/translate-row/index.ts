@@ -104,7 +104,7 @@ async function translateRow(db: Db, row: Row): Promise<void> {
     .from("new_applications")
     .update({
       result_en: resultEn,
-      error_message_en: row.error_message === null ? null : (map[row.error_message] ?? row.error_message),
+      error_message_en: row.error_message === null ? null : (map[row.error_message] ?? null),
       translation_status: "done",
       translated_at: new Date().toISOString(),
     })

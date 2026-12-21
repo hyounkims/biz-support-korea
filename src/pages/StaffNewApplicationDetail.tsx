@@ -31,7 +31,7 @@ import CounterfactualCard from "../components/CounterfactualCard";
 import TrackBadge from "../components/TrackBadge";
 import ModelModeBadge from "../components/ModelModeBadge";
 import BaselineComparison from "../components/BaselineComparison";
-import { pick } from "../i18n/lang";
+import { getLang, pick } from "../i18n/lang";
 import { tr } from "../i18n/glossary";
 import { staffDetailDict } from "../i18n/dict/staffDetail";
 import { surnameOnly } from "../lib/mask";
@@ -86,6 +86,7 @@ export default function StaffNewApplicationDetail() {
     if (!lookupId) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
+    let translationDeadline: number | null = null;
 
     async function poll() {
       const r = await getApplicationRow(lookupId!);
@@ -118,6 +119,10 @@ export default function StaffNewApplicationDetail() {
       }
       if (r?.status === "pending") {
         timer = setTimeout(poll, 3000);
+      } else if (r?.translationPending && getLang() === "en") {
+        // 번역 대기 중에는 3초마다, 최대 2분까지만 다시 읽는다
+        translationDeadline ??= Date.now() + 120_000;
+        if (Date.now() < translationDeadline) timer = setTimeout(poll, 3000);
       }
     }
     poll();
@@ -259,7 +264,7 @@ export default function StaffNewApplicationDetail() {
         <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
           <strong>{t.unknownBandStrong}</strong>
           {t.unknownBandPre}
-          <span className="font-mono">{row.unknownBand}</span>
+          <span className="font-mono">{tr(row.unknownBand)}</span>
           {t.unknownBandPost}
         </p>
       )}
@@ -331,6 +336,11 @@ export default function StaffNewApplicationDetail() {
         <ScoringStatusCard row={row} />
       ) : (
       <>
+      {row.translationPending && getLang() === "en" && (
+        <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          {t.translationPending}
+        </p>
+      )}
       {/* 신청정보 요약 (모델 결과 기준) */}
       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
         <Field label={t.fApplicant} value={surnameOnly(c.maskedName)} />
