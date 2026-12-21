@@ -9,6 +9,8 @@ import {
 } from "./constants";
 import { APPLY_LABEL, validateApplyForm } from "./applyForm";
 import { setLang } from "../i18n/lang";
+import { tr } from "../i18n/glossary";
+import { MODEL_FACTORS, contributionsAsReasons } from "./pipeline";
 import type { Verdict } from "./types";
 
 // 수정 전 ko 출력을 캡처한 스냅샷
@@ -148,5 +150,19 @@ describe("constants function getters follow the runtime language", () => {
     setLang("en");
     setLang("ko");
     for (const g of getters) expect(g()).toMatch(hangul);
+  });
+});
+
+describe("MODEL_FACTORS names are translated in en", () => {
+  afterEach(() => setLang("ko"));
+
+  it("every factor name has no Hangul via tr() and the data key stays Korean", () => {
+    setLang("en");
+    for (const f of MODEL_FACTORS) {
+      expect(f.name).toMatch(/[\u3131-\u318E\uAC00-\uD7A3]/);
+      expect(tr(f.name)).not.toMatch(/[\u3131-\u318E\uAC00-\uD7A3]/);
+    }
+    const reasons = contributionsAsReasons(Object.fromEntries(MODEL_FACTORS.map((f) => [f.name, 1])));
+    for (const r of reasons) expect(r.text).not.toMatch(/[\u3131-\u318E\uAC00-\uD7A3]/);
   });
 });

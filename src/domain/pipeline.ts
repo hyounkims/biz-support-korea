@@ -8,6 +8,7 @@
 import type { ScoringRequest } from "./types";
 import { pick } from "../i18n/lang";
 import { domainDict } from "../i18n/dict/domain";
+import { tr } from "../i18n/glossary";
 
 /** 누가 하는 단계인지 — 화면에서 아이콘·색으로 구분한다 */
 export type StepActor = "web" | "model" | "human";
@@ -182,6 +183,6 @@ export function contributionsAsReasons(
   contributions: Record<string, number>,
 ): { text: string; impactPp: number }[] {
   return MODEL_FACTORS.filter((f) => f.name in contributions)
-    .map((f) => ({ text: f.name, impactPp: contributions[f.name] }))
+    .map((f) => ({ text: tr(f.name), impactPp: contributions[f.name] }))
     .sort((a, b) => Math.abs(b.impactPp) - Math.abs(a.impactPp));
 }
