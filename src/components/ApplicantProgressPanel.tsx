@@ -7,38 +7,26 @@
  */
 import { MODEL_FACTORS, PIPELINE_STEPS, type StepActor } from "../domain/pipeline";
 import Tooltip from "./ui/Tooltip";
+import { pick } from "../i18n/lang";
+import { resultPartsDict } from "../i18n/dict/resultParts";
 
 /**
  * 각 단계를 **누가** 하는가. 배지 자체는 상시 노출한다 — "어느 단계가 사람인지"가 이
  * 패널의 존재 이유이기 때문이다(설계 §1.1-4). 배지가 무슨 뜻인지 모르겠다는 피드백이 있어
  * 설명만 호버로 덧붙인다(가리는 게 아니라 보태는 것).
  */
-const ACTOR_BADGE: Record<
-  StepActor,
-  { label: string; className: string; hint: string }
-> = {
-  web: {
-    label: "화면",
-    className: "bg-slate-100 text-slate-500",
-    hint: "이 웹 화면에서 처리되는 단계입니다. 입력하신 내용을 정리해 보여 주기만 하고 심사에 관여하지 않습니다.",
-  },
-  model: {
-    label: "모형",
-    className: "bg-indigo-100 text-indigo-700",
-    hint: "통계 모형이 자동으로 계산하는 단계입니다. 결과는 담당자가 참고하는 자료이며, 이 단계에서 지원 여부가 정해지지 않습니다.",
-  },
-  human: {
-    label: "사람",
-    className: "bg-emerald-100 text-emerald-700",
-    hint: "담당자가 직접 하는 단계입니다. 서류를 확인하고 최종 결정을 내리는 것은 사람입니다.",
-  },
+const ACTOR_CLASS: Record<StepActor, string> = {
+  web: "bg-slate-100 text-slate-500",
+  model: "bg-indigo-100 text-indigo-700",
+  human: "bg-emerald-100 text-emerald-700",
 };
 
 export default function ApplicantProgressPanel({ step }: { step: number }) {
+  const t = pick(resultPartsDict).progress;
   return (
     <div className="space-y-6">
       <section>
-        <h2 className="mb-3 text-sm font-bold text-slate-900">진행 상황</h2>
+        <h2 className="mb-3 text-sm font-bold text-slate-900">{t.heading}</h2>
         <ol className="space-y-0">
           {PIPELINE_STEPS.map((s, i) => {
             const done = s.n < step;
@@ -85,12 +73,12 @@ export default function ApplicantProgressPanel({ step }: { step: number }) {
                       </span>
                     </Tooltip>
                     {/* 배지는 감추지 않는다 — 설명만 호버로 보탠다 */}
-                    <Tooltip content={ACTOR_BADGE[s.actor].hint}>
+                    <Tooltip content={t.actors[s.actor].hint}>
                       <span
                         tabIndex={0}
-                        className={`cursor-help rounded px-1.5 py-0.5 text-[10px] font-semibold focus:outline-none focus:ring-2 focus:ring-slate-400 ${ACTOR_BADGE[s.actor].className}`}
+                        className={`cursor-help rounded px-1.5 py-0.5 text-[10px] font-semibold focus:outline-none focus:ring-2 focus:ring-slate-400 ${ACTOR_CLASS[s.actor]}`}
                       >
-                        {ACTOR_BADGE[s.actor].label}
+                        {t.actors[s.actor].label}
                       </span>
                     </Tooltip>
                   </div>
@@ -104,16 +92,16 @@ export default function ApplicantProgressPanel({ step }: { step: number }) {
           })}
         </ol>
         <p className="mt-1 rounded-lg bg-emerald-50 px-3 py-2 text-xs leading-relaxed text-emerald-800">
-          마지막 두 단계는 <strong>사람이 합니다.</strong> 모형 결과는 담당자가 참고하는
-          자료이며, 지원 여부를 시스템이 결정하지 않습니다.
+          {t.humanPre}
+          <strong>{t.humanStrong}</strong>
+          {t.humanPost}
         </p>
       </section>
 
       <section>
-        <h2 className="mb-1 text-sm font-bold text-slate-900">모형이 보는 것</h2>
+        <h2 className="mb-1 text-sm font-bold text-slate-900">{t.factorsHead}</h2>
         <p className="mb-2.5 text-xs leading-relaxed text-slate-500">
-          신용점수 하나로 판단하지 않고 아래 8가지를 함께 봅니다. 각 요인이 결과에 얼마나
-          영향을 줬는지는 결과 화면에서 확인할 수 있습니다.
+          {t.factorsNote}
         </p>
         {/*
           8개 요인의 **이름**은 상시 노출한다 — 화면이 8개를 약속하고 실제로 그만큼 보내는지
@@ -134,7 +122,7 @@ export default function ApplicantProgressPanel({ step }: { step: number }) {
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs text-slate-400">각 요인에 마우스를 올리면 설명이 나옵니다.</p>
+        <p className="mt-2 text-xs text-slate-400">{t.hoverHint}</p>
       </section>
     </div>
   );

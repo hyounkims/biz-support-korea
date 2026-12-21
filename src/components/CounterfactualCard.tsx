@@ -13,9 +13,18 @@
  * rose(위험 증가) 텍스트 색만 재사용하고 새 배지 색은 만들지 않는다.
  */
 import type { CounterfactualInfo } from "../domain/types";
+import { pick } from "../i18n/lang";
+import { tr } from "../i18n/glossary";
+import { resultPartsDict } from "../i18n/dict/resultParts";
 
+/** 방향 문구가 위험 감소인지. 영어 결과(result_en)는 번역문이므로 영어 표현도 받는다 */
 function directionTone(directionKo: string): "up" | "down" {
-  return directionKo.includes("낮") ? "down" : "up";
+  return /낮|lower|decreas|reduc/i.test(directionKo) ? "down" : "up";
+}
+
+/** "보완점" 판정 — 로직 값은 한국어, 영어 결과에서는 번역문("Improvement point")이 온다 */
+function isImprovement(interpretationKo: string): boolean {
+  return interpretationKo === "보완점" || /improvement/i.test(interpretationKo);
 }
 
 export default function CounterfactualCard({
@@ -25,12 +34,13 @@ export default function CounterfactualCard({
   counterfactual: CounterfactualInfo | undefined;
   variant?: "applicant" | "staff";
 }) {
+  const t = pick(resultPartsDict).cf;
   if (!counterfactual) return null;
   const isStaff = variant === "staff";
 
   const factors = isStaff
     ? counterfactual.factors
-    : counterfactual.factors.filter((f) => f.interpretationKo === "보완점");
+    : counterfactual.factors.filter((f) => isImprovement(f.interpretationKo));
 
   if (factors.length === 0) return null;
 
@@ -43,15 +53,13 @@ export default function CounterfactualCard({
             : "mb-1 text-xl font-bold text-brand-700"
         }
       >
-        {isStaff ? "Counterfactual 비교 (보완점 · 참고 요인)" : "이렇게 하면 나아질 수 있어요"}
+        {isStaff ? t.staffTitle : t.appTitle}
       </h2>
       {isStaff ? (
         <p className="mb-3 text-xs leading-relaxed text-slate-500">
           {counterfactual.tableExplanationKo || counterfactual.comparisonScopeKo}
           {counterfactual.fallbackUsed && (
-            <span className="ml-1 text-slate-400">
-              (동일 업종·지역 비교군이 없어 전체로 확대)
-            </span>
+            <span className="ml-1 text-slate-400">{t.staffFallback}</span>
           )}
         </p>
       ) : (
@@ -66,16 +74,16 @@ export default function CounterfactualCard({
         <p className="mb-3 text-xs leading-relaxed text-slate-500">
           {counterfactual.fallbackUsed ? (
             <>
-              양호 판정을 받은 회원과 비교했을 때 바꿀 수 있는 항목 중 영향이 큰 순서입니다.{" "}
+              {t.appFallbackLead}
               <span className="text-slate-400">
-                다만 <strong>같은 업종·지역에서는 비교할 회원을 찾지 못해 전체 회원으로 범위를
-                넓혀</strong> 비교했습니다 — 업종·지역 사정이 다를 수 있으니 참고로만 봐 주세요.
+                {t.appFallbackPre}
+                <strong>{t.appFallbackStrong}</strong>
+                {t.appFallbackPost}
               </span>
             </>
           ) : (
             <>
-              같은 업종·지역에서 양호 판정을 받은 회원과 비교했을 때, 바꿀 수 있는 항목 중
-              영향이 큰 순서입니다.
+              {t.appNormal}
             </>
           )}
         </p>
@@ -84,7 +92,7 @@ export default function CounterfactualCard({
       <ul className="space-y-3">
         {factors.map((f) => {
           const tone = directionTone(f.directionKo);
-          const isTip = f.interpretationKo === "보완점";
+          const isTip = isImprovement(f.interpretationKo);
           return (
             <li
               key={f.key}
@@ -93,20 +101,20 @@ export default function CounterfactualCard({
               }`}
             >
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-semibold text-slate-800">{f.nameKo}</span>
+                <span className="text-sm font-semibold text-slate-800">{tr(f.nameKo)}</span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
                     isTip ? "bg-brand-100 text-brand-700" : "bg-slate-100 text-slate-500"
                   }`}
                 >
-                  {f.interpretationKo}
+                  {tr(f.interpretationKo)}
                 </span>
                 <span
                   className={`text-xs font-medium ${
                     tone === "down" ? "text-emerald-600" : "text-rose-600"
                   }`}
                 >
-                  {f.directionKo} · {Math.abs(f.effectScore).toFixed(1)}점
+                  {f.directionKo} · {t.score(Math.abs(f.effectScore).toFixed(1))}
                 </span>
               </div>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{f.explanationKo}</p>
@@ -117,7 +125,8 @@ export default function CounterfactualCard({
 
       {isStaff && counterfactual.comparisonLabelKo && (
         <p className="mt-3 text-xs text-slate-400">
-          비교 대상: {counterfactual.comparisonLabelKo}
+          {t.compareTo}
+          {counterfactual.comparisonLabelKo}
         </p>
       )}
     </section>

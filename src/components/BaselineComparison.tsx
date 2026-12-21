@@ -23,20 +23,12 @@ import type {
   StatLevel,
 } from "../domain/types";
 import { formatManwon, formatYears } from "../lib/format";
+import { pick } from "../i18n/lang";
+import { tr } from "../i18n/glossary";
+import { resultPartsDict } from "../i18n/dict/resultParts";
 
-const LEVEL_LABEL: Record<StatLevel, string> = {
-  detailFund: "세부업종 × 자금유형",
-  detail: "세부업종",
-  groupFund: "업종그룹 × 자금유형",
-  group: "업종그룹",
-};
-
-/** 세부업종×자금유형보다 거친 단위로 폴백된 이유 안내 */
-const LEVEL_FALLBACK_NOTE: Partial<Record<StatLevel, string>> = {
-  detail: "선택한 자금유형은 이 업종에서 표본이 적어 세부업종 전체로 비교했습니다.",
-  groupFund: "선택한 세부업종의 표본이 적어 업종그룹 단위로 비교했습니다.",
-  group: "선택한 세부업종·자금유형 조합의 표본이 적어 업종그룹 전체로 비교했습니다.",
-};
+/** 세부업종×자금유형보다 거친 단위로 폴백된 이유 안내는 dict.baseline.fallbackNotes (detailFund는 없음) */
+const FALLBACK_LEVELS: readonly StatLevel[] = ["detail", "groupFund", "group"];
 
 function formatValue(dimension: DimensionKey, v: number): string {
   return dimension === "bizAge" ? formatYears(v) : formatManwon(v);
@@ -54,12 +46,6 @@ const TONE_STYLE = {
   bad: { bar: "bg-rose-400", text: "text-rose-600", chip: "bg-rose-100 text-rose-700" },
 } as const;
 
-const TONE_WORD: Record<"good" | "neutral" | "bad", string> = {
-  good: "평균보다 유리",
-  neutral: "평균과 비슷",
-  bad: "평균보다 불리",
-};
-
 export default function BaselineComparison({
   match,
   variant = "applicant",
@@ -67,8 +53,11 @@ export default function BaselineComparison({
   match: DetailMatchResult;
   variant?: "applicant" | "staff";
 }) {
+  const t = pick(resultPartsDict).baseline;
   const { baseline, dimensions, recommendations, fundMix, query } = match;
-  const fallbackNote = LEVEL_FALLBACK_NOTE[baseline.level];
+  const fallbackNote = FALLBACK_LEVELS.includes(baseline.level)
+    ? t.fallbackNotes[baseline.level as "detail" | "groupFund" | "group"]
+    : undefined;
   const isStaff = variant === "staff";
   // 전례 범위를 벗어난 차원 수 — 담당자가 가장 먼저 볼 신호
   const outsideCount = dimensions.filter((d) => d.withinPrecedent === false).length;
@@ -80,14 +69,14 @@ export default function BaselineComparison({
       <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
         <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className={isStaff ? "text-sm font-semibold text-slate-800" : "text-xl font-bold text-brand-700"}>
-            {isStaff ? "과거 실행 사례 대비 이 건" : "같은 조건의 평균 대비 내 조건"}
+            {isStaff ? t.staffTitle : t.appTitle}
           </h2>
           <span className="text-xs text-slate-500">
-            {LEVEL_LABEL[baseline.level]} 기준 · 표본 {baseline.n.toLocaleString()}건
+            {t.levelLine(t.levels[baseline.level], baseline.n.toLocaleString())}
           </span>
         </div>
         <p className="mb-4 text-xs text-slate-400">
-          {query.industryName} · {query.fundType}
+          {tr(query.industryName)} · {tr(query.fundType)}
         </p>
 
         {fallbackNote && (
@@ -106,11 +95,9 @@ export default function BaselineComparison({
             }`}
           >
             <strong>
-              {judgedCount}개 조건 중 {outsideCount}개가 과거 실행 전례 범위 밖
+              {t.staffSummary(judgedCount, outsideCount)}
             </strong>
-            {outsideCount === 0
-              ? " — 세 조건 모두 과거에 실행된 범위 안에 있습니다."
-              : " — 해당 조건은 과거 실행 사례에서도 드물었던 수준입니다."}
+            {outsideCount === 0 ? t.staffAllIn : t.staffSomeOut}
           </div>
         )}
 
@@ -121,15 +108,16 @@ export default function BaselineComparison({
         </div>
 
         <p className="mt-4 text-xs leading-relaxed text-slate-400">
-          평균은 규모가 큰 일부 사업체 때문에 실제 중간값보다 높게 나옵니다 — 그래서 중위값을
-          함께 표시합니다. 중위값은 "딱 중간에 있는 분"의 값이라 체감에 더 가깝습니다.
+          {t.avgNote}
         </p>
         {isStaff && (
           <p className="mt-2 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-500">
-            <strong>전례 한계</strong>는 과거 실행 사례에서 이 조건이 가장 불리했던 수준(하위·상위
-            5% 지점)입니다. 이 자료는 <strong>실행된 대출만</strong> 모은 것이므로{" "}
-            <strong>"이 선을 넘으면 거절된다"는 뜻이 아닙니다</strong> — 거절된 신청은 원천에
-            없습니다. 전례가 있었는지만 말해 줍니다.
+            <strong>{t.precStrong1}</strong>
+            {t.precText1}
+            <strong>{t.precStrong2}</strong>
+            {t.precText2}
+            <strong>{t.precStrong3}</strong>
+            {t.precText3}
           </p>
         )}
       </section>
@@ -138,10 +126,10 @@ export default function BaselineComparison({
       {!isStaff && recommendations.length > 0 && (
         <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
           <h2 className="mb-1 text-xl font-bold text-brand-700">
-            보완하면 좋을 점 {recommendations.length}가지
+            {t.recTitle(recommendations.length)}
           </h2>
           <p className="mb-3 text-xs text-slate-400">
-            평균과 차이가 큰 순서입니다. 차이가 10% 안쪽인 항목은 표시하지 않습니다.
+            {t.recNote}
           </p>
           <ol className="space-y-3">
             {recommendations.map((r, i) => (
@@ -167,24 +155,24 @@ export default function BaselineComparison({
         <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
           <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
             <h2 className={isStaff ? "text-sm font-semibold text-slate-800" : "text-xl font-bold text-brand-700"}>
-              내 업종의 자금유형별 신청 현황
+              {t.fundTitle}
             </h2>
-            <span className="text-xs text-slate-500">업종그룹 기준</span>
+            <span className="text-xs text-slate-500">{t.fundBasis}</span>
           </div>
           <p className="mb-3 text-xs text-slate-400">
-            참고 정보입니다. 자금유형마다 신청 자격 요건이 다르므로, 변경을 검토하실 때는
-            공고문의 지원 대상을 반드시 먼저 확인해 주세요. 표본이 10건 미만인 자금유형은
-            평균이 왜곡될 수 있어 수치 대신 <strong>표본 부족</strong>으로 표시합니다.
+            {t.fundNotePre}
+            <strong>{t.fundNoteStrong}</strong>
+            {t.fundNotePost}
           </p>
           <div className="-mx-5 overflow-x-auto px-5">
             <table className="w-full min-w-[28rem] text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-left text-xs text-slate-500">
-                  <th className="pb-2 font-medium">자금유형</th>
-                  <th className="pb-2 text-right font-medium">건수</th>
-                  <th className="pb-2 text-right font-medium">평균 업력</th>
-                  <th className="pb-2 text-right font-medium">평균 연매출</th>
-                  <th className="pb-2 text-right font-medium">평균 신청금액</th>
+                  <th className="pb-2 font-medium">{t.thFund}</th>
+                  <th className="pb-2 text-right font-medium">{t.thCount}</th>
+                  <th className="pb-2 text-right font-medium">{t.thAge}</th>
+                  <th className="pb-2 text-right font-medium">{t.thSales}</th>
+                  <th className="pb-2 text-right font-medium">{t.thAmount}</th>
                 </tr>
               </thead>
               <tbody>
@@ -198,16 +186,16 @@ export default function BaselineComparison({
                       }`}
                     >
                       <td className="py-2 pr-2">
-                        {f.fundType}
+                        {tr(f.fundType)}
                         {isMine && (
                           <span className="ml-1.5 rounded bg-slate-900 px-1.5 py-0.5 text-xs text-white">
-                            선택
+                            {t.selected}
                           </span>
                         )}
                       </td>
                       {f.insufficientSample ? (
                         <td className="py-2 text-right text-xs text-slate-400" colSpan={4}>
-                          표본 부족(10건 미만)
+                          {t.fewSample}
                         </td>
                       ) : (
                         <>
@@ -246,6 +234,7 @@ function CompareRow({
   d: DimensionCompare;
   showPrecedent?: boolean;
 }) {
+  const t = pick(resultPartsDict).baseline;
   const tone = toneOf(d);
   const style = TONE_STYLE[tone];
 
@@ -256,14 +245,16 @@ function CompareRow({
         <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
           <span className="text-sm text-slate-700">{d.label}</span>
           <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium text-slate-500">
-            원천에 정보 없음
+            {t.noInfo}
           </span>
         </div>
         <div className="h-3.5 w-full rounded bg-slate-100" aria-hidden />
         <p className="mt-1 text-xs text-slate-400">
-          집단 평균 {formatValue(d.dimension, d.stat.mean)} · 전례 한계{" "}
-          {formatValue(d.dimension, d.precedentLimit)} (표본 {d.stat.n.toLocaleString()}건) —
-          이 건은 값이 없어 비교할 수 없습니다.
+          {t.missingLine(
+            formatValue(d.dimension, d.stat.mean),
+            formatValue(d.dimension, d.precedentLimit),
+            d.stat.n.toLocaleString(),
+          )}
         </p>
       </div>
     );
@@ -282,7 +273,7 @@ function CompareRow({
         <span className="text-sm text-slate-700">
           {d.label}
           {d.isFallback && (
-            <span className="ml-1.5 text-xs text-slate-400">(구간 대표값으로 비교)</span>
+            <span className="ml-1.5 text-xs text-slate-400">{t.repValue}</span>
           )}
         </span>
         <span className="flex items-baseline gap-2">
@@ -297,11 +288,11 @@ function CompareRow({
                   : "bg-rose-100 text-rose-700"
               }`}
             >
-              {d.withinPrecedent ? "전례 범위 내" : "전례 범위 밖"}
+              {d.withinPrecedent ? t.inPrecedent : t.outPrecedent}
             </span>
           )}
           <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${style.chip}`}>
-            {TONE_WORD[tone]}
+            {t.toneWord[tone]}
             {d.verdict !== "near" && ` ${d.diffPct > 0 ? "+" : ""}${d.diffPct.toFixed(0)}%`}
           </span>
         </span>
@@ -337,24 +328,24 @@ function CompareRow({
       <p className="mt-1 text-xs text-slate-500">
         <span className="inline-flex items-center gap-1">
           <span className="inline-block h-2.5 w-0.5 bg-slate-800" aria-hidden />
-          평균 {formatValue(d.dimension, d.stat.mean)}
+          {t.mean}{formatValue(d.dimension, d.stat.mean)}
         </span>
         <span className="mx-2 text-slate-300">|</span>
         <span className="inline-flex items-center gap-1">
           <span className="inline-block h-2.5 w-0.5 bg-slate-400" aria-hidden />
-          중위값 {formatValue(d.dimension, d.stat.median)}
+          {t.median}{formatValue(d.dimension, d.stat.median)}
         </span>
         {showPrecedent && (
           <>
             <span className="mx-2 text-slate-300">|</span>
             <span className="inline-flex items-center gap-1">
               <span className="inline-block h-2.5 w-0.5 bg-rose-500" aria-hidden />
-              전례 한계 {formatValue(d.dimension, d.precedentLimit)}
+              {t.limit}{formatValue(d.dimension, d.precedentLimit)}
             </span>
           </>
         )}
         {/* 차원마다 유효 표본이 다르다 — 연매출은 원천 결측이 17.9% */}
-        <span className="ml-2 text-slate-400">(표본 {d.stat.n.toLocaleString()}건)</span>
+        <span className="ml-2 text-slate-400">{t.sampleN(d.stat.n.toLocaleString())}</span>
       </p>
     </div>
   );
