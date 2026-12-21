@@ -33,9 +33,9 @@ import type { ResultOrigin } from "../adapters/resolve";
 import { matchQueryOf, matchQueryWithOverrides, type ScoringExtras } from "../domain/query";
 import {
   DECISION_STYLE,
-  HUMAN_REVIEW_NOTICE,
+  humanReviewNotice,
   OUTCOME_STYLE,
-  PAST_CASE_NOTICE,
+  pastCaseNotice,
   REVIEW_TRACK_STYLE,
 } from "../domain/constants";
 import { composeTrackNotice } from "../domain/notice";
@@ -595,7 +595,7 @@ export default function Result() {
                 )}
                 <span className="text-xs text-slate-500">{t.lookupNo(result.lookupId)}</span>
               </div>
-              <p className="mt-3 text-sm leading-relaxed text-slate-700">{PAST_CASE_NOTICE}</p>
+              <p className="mt-3 text-sm leading-relaxed text-slate-700">{pastCaseNotice()}</p>
               {outcome && (
                 <p className="mt-3 rounded-lg bg-white/70 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
                   {outcome.modelAgreed ? t.modelAgreed : t.modelDisagreed}
@@ -662,7 +662,7 @@ export default function Result() {
               {!decision && (
                 <p className="mt-3 flex gap-2 rounded-lg bg-white/70 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
                   <span aria-hidden>👤</span>
-                  <span>{HUMAN_REVIEW_NOTICE}</span>
+                  <span>{humanReviewNotice()}</span>
                 </p>
               )}
             </section>
