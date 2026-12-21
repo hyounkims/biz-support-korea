@@ -340,6 +340,7 @@ insert into public.translation_memory (ko, en, source) values
 ('기어 및 동력전달장치 제조업', 'Gear and power transmission device manufacturing', 'glossary'),
 ('기억장치 제조업', 'Storage device manufacturing', 'glossary'),
 ('기장군', 'Gijang-gun', 'glossary'),
+('기존이력', 'Past fund history', 'glossary'),
 ('기체 여과기 제조업', 'Gas filter manufacturing', 'glossary'),
 ('기체 펌프 및 압축기 제조업', 'Gas pump and compressor manufacturing', 'glossary'),
 ('기체연료 및 관련제품 도매업', 'Gaseous fuel and related product wholesale', 'glossary'),
@@ -499,11 +500,11 @@ insert into public.translation_memory (ko, en, source) values
 ('기타 축산업', 'Other livestock farming', 'glossary'),
 ('기타 측정, 시험, 항해, 제어 및 정밀기기 제조업', 'Other measuring, testing, navigation, control and precision instrument manufacturing', 'glossary'),
 ('기타 콘크리트 제품 및 유사제품 제조업', 'Other concrete and similar product manufacturing', 'glossary'),
-('기타 토목시설물 건설업', 'Other civil engineering construction', 'glossary'),
-('기타 통신 판매업', 'Other mail-order retail', 'glossary')
+('기타 토목시설물 건설업', 'Other civil engineering construction', 'glossary')
 on conflict (ko) do update set en = excluded.en, source = 'glossary';
 
 insert into public.translation_memory (ko, en, source) values
+('기타 통신 판매업', 'Other mail-order retail', 'glossary'),
 ('기타 특수목적용 기계 제조업', 'Other special-purpose machinery manufacturing', 'glossary'),
 ('기타 특정 상품 중개업', 'Other specific goods brokerage', 'glossary'),
 ('기타 판유리 가공품 제조업', 'Other processed flat glass manufacturing', 'glossary'),
@@ -631,6 +632,7 @@ insert into public.translation_memory (ko, en, source) values
 ('마포구', 'Mapo-gu', 'glossary'),
 ('만화 출판업', 'Comic book publishing', 'glossary'),
 ('매니저업', 'Talent management', 'glossary'),
+('매출변동성', 'Sales volatility', 'glossary'),
 ('매트리스 및 침대 제조업', 'Mattress and bed manufacturing', 'glossary'),
 ('맥아 및 맥주 제조업', 'Malt and beer manufacturing', 'glossary'),
 ('면류, 마카로니 및 유사식품 제조업', 'Noodle, macaroni and similar food manufacturing', 'glossary'),
@@ -807,6 +809,7 @@ insert into public.translation_memory (ko, en, source) values
 ('상품 종합 도매업', 'General merchandise wholesale', 'glossary'),
 ('상품 종합 중개업', 'General merchandise brokerage', 'glossary'),
 ('상환방법', 'Repayment method', 'glossary'),
+('상환부담', 'Repayment burden', 'glossary'),
 ('생맥주 전문점', 'Draft beer pubs', 'glossary'),
 ('생물 살균?살충제 및 식물보호제 제조업', 'Biological disinfectant, insecticide and plant protection product manufacturing', 'glossary'),
 ('생활용 가구 도매업', 'Household furniture wholesale', 'glossary'),
@@ -946,8 +949,10 @@ insert into public.translation_memory (ko, en, source) values
 ('신선, 냉동 및 기타 수산물 도매업', 'Fresh, frozen and other seafood wholesale', 'glossary'),
 ('신선, 냉동 및 기타 수산물 소매업', 'Fresh, frozen and other seafood retail', 'glossary'),
 ('신안군', 'Sinan-gun', 'glossary'),
+('신용점수', 'Credit score', 'glossary'),
 ('실내 경기장 운영업', 'Indoor arena operation', 'glossary'),
 ('실행적용금리', 'Applied interest rate', 'glossary'),
+('씬파일러보정', 'Thin-file adjustment', 'glossary'),
 ('아산시', 'Asan-si', 'glossary'),
 ('아스팔트 콘크리트 및 혼합제품 제조업', 'Asphalt concrete and mixed product manufacturing', 'glossary'),
 ('아이스크림 및 기타 식용빙과류 제조업', 'Ice cream and other edible ice product manufacturing', 'glossary'),
@@ -983,6 +988,7 @@ insert into public.translation_memory (ko, en, source) values
 ('어망 및 기타 끈 가공품 제조업', 'Fishing net and other cord product manufacturing', 'glossary'),
 ('어업 관련 서비스업', 'Fishing-related services', 'glossary'),
 ('얼음 제조업', 'Ice manufacturing', 'glossary'),
+('업력', 'Years in business', 'glossary'),
 ('업력개월', 'Business age (months)', 'glossary'),
 ('업종', 'Industry', 'glossary'),
 ('에너지 저장장치 제조업', 'Energy storage device manufacturing', 'glossary'),
@@ -997,16 +1003,16 @@ insert into public.translation_memory (ko, en, source) values
 ('연료, 광물, 1차 금속, 비료 및 화학제품 중개업', 'Fuel, minerals, primary metal, fertilizer and chemical brokerage', 'glossary'),
 ('연료용 가스 제조 및 배관공급업', 'Fuel gas manufacturing and pipeline supply', 'glossary'),
 ('연마재 제조업', 'Abrasives manufacturing', 'glossary'),
-('연사 및 가공사 제조업', 'Twisted and processed yarn manufacturing', 'glossary'),
+('연사 및 가공사 제조업', 'Twisted and processed yarn manufacturing', 'glossary')
+on conflict (ko) do update set en = excluded.en, source = 'glossary';
+
+insert into public.translation_memory (ko, en, source) values
 ('연성 및 기타 인쇄회로기판 제조업', 'Flexible and other printed circuit board manufacturing', 'glossary'),
 ('연수구', 'Yeonsu-gu', 'glossary'),
 ('연제구', 'Yeonje-gu', 'glossary'),
 ('열간 압연 및 압출 제품 제조업', 'Hot rolled and extruded product manufacturing', 'glossary'),
 ('염료, 안료 및 관련제품 도매업', 'Dye, pigment and related product wholesale', 'glossary'),
-('염료, 조제 무기안료, 유연제 및 기타 착색제 제조업', 'Dye, prepared inorganic pigment, tanning agent and other colorant manufacturing', 'glossary')
-on conflict (ko) do update set en = excluded.en, source = 'glossary';
-
-insert into public.translation_memory (ko, en, source) values
+('염료, 조제 무기안료, 유연제 및 기타 착색제 제조업', 'Dye, prepared inorganic pigment, tanning agent and other colorant manufacturing', 'glossary'),
 ('영광군', 'Yeonggwang-gun', 'glossary'),
 ('영덕군', 'Yeongdeok-gun', 'glossary'),
 ('영도구', 'Yeongdo-gu', 'glossary'),
@@ -1160,6 +1166,7 @@ insert into public.translation_memory (ko, en, source) values
 ('임차', 'Leased', 'glossary'),
 ('자가', 'Owned', 'glossary'),
 ('자가 소비를 위한 가사 서비스 활동', 'Domestic services for own consumption', 'glossary'),
+('자금유형', 'Fund type', 'glossary'),
 ('자동차 구조 및 장치 변경업', 'Automobile structure and equipment modification', 'glossary'),
 ('자동차 내장용 신품 전기?전자? 정밀 기기 판매업', 'New car in-vehicle electrical, electronic and precision device sales', 'glossary'),
 ('자동차 세차업', 'Car washing', 'glossary'),
@@ -1499,17 +1506,17 @@ insert into public.translation_memory (ko, en, source) values
 ('펄프 제조업', 'Pulp manufacturing', 'glossary'),
 ('페인트, 창호 및 기타 건설자재 소매업', 'Paint, window and other construction material retail', 'glossary'),
 ('편조원단 제조업', 'Knitted fabric manufacturing', 'glossary'),
-('편조의복 제조업', 'Knitted clothing manufacturing', 'glossary'),
+('편조의복 제조업', 'Knitted clothing manufacturing', 'glossary')
+on conflict (ko) do update set en = excluded.en, source = 'glossary';
+
+insert into public.translation_memory (ko, en, source) values
 ('평창군', 'Pyeongchang-gun', 'glossary'),
 ('평택시', 'Pyeongtaek-si', 'glossary'),
 ('포장 및 충전업', 'Packaging and filling', 'glossary'),
 ('포장용 플라스틱 성형용기 제조업', 'Plastic molded packaging container manufacturing', 'glossary'),
 ('포천시', 'Pocheon-si', 'glossary'),
 ('포털 및 기타 인터넷 정보매개 서비스업', 'Portals and other internet information intermediary services', 'glossary'),
-('포항시', 'Pohang-si', 'glossary')
-on conflict (ko) do update set en = excluded.en, source = 'glossary';
-
-insert into public.translation_memory (ko, en, source) values
+('포항시', 'Pohang-si', 'glossary'),
 ('폴리스티렌 발포 성형제품 제조업', 'Expanded polystyrene molded product manufacturing', 'glossary'),
 ('표구처리업', 'Picture framing and mounting', 'glossary'),
 ('표면 가공 목재 및 특정 목적용 제재목 제조업', 'Surface-treated and special-purpose lumber manufacturing', 'glossary'),
