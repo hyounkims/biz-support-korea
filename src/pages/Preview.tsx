@@ -14,7 +14,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { DetailMatchResult } from "../domain/types";
-import { HUMAN_REVIEW_NOTICE } from "../domain/constants";
+import { humanReviewNotice } from "../domain/constants";
 import {
   getIntakeGate,
   MINUTES_PER_CASE,
@@ -120,7 +120,7 @@ export default function Preview() {
       <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="text-xl font-bold text-brand-700">{t.nextStep}</h2>
         <p className="mt-1 text-xs leading-relaxed text-slate-500">
-          {HUMAN_REVIEW_NOTICE}
+          {humanReviewNotice()}
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <button
