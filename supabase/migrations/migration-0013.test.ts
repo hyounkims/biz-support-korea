@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const sql = readFileSync(new URL("./0013_translation_columns.sql", import.meta.url), "utf8");
+const sql = readFileSync(new URL("./0013_translation_columns.sql", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 describe("migration 0013", () => {
   it("adds columns idempotently", () => {

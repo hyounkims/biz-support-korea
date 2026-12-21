@@ -668,5 +668,21 @@
   "상시근로자수": "Regular employees",
   "상시근로자 수": "Regular employees",
   "미등록": "Not registered",
-  "정보 없음": "No information"
+  "정보 없음": "No information",
+  "보완점": "Improvement point",
+  "참고 요인": "Reference factor",
+  "유지 장점": "Strength to keep",
+  "위험을 낮춤": "Lowers risk",
+  "위험을 높임": "Raises risk",
+  "현재 값이 위험을 높임": "Current value raises risk",
+  "현재 값이 위험을 낮춤": "Current value lowers risk",
+  "양호": "Good",
+  "주의": "Caution",
+  "위험": "High risk",
+  "양호 판정 비교회원": "Comparison member rated Good",
+  "위험 판정 비교회원": "Comparison member rated High risk",
+  "동일 업종·지역 내 공통 비교회원 한 명": "One common comparison member in the same industry and region",
+  "동일 업종·지역 비교를 우선하고, 공통 후보가 없어 전체 회원으로 확대": "Same industry and region first; widened to all members as no common candidate was found",
+  "동일 업종·지역 비교를 우선하고, 후보가 없는 모델은 전체 회원으로 확대": "Same industry and region first; models without a candidate widened to all members",
+  "동일 업종·지역 내 비교": "Compared within the same industry and region"
 }

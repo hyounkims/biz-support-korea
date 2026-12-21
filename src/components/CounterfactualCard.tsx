@@ -57,7 +57,7 @@ export default function CounterfactualCard({
       </h2>
       {isStaff ? (
         <p className="mb-3 text-xs leading-relaxed text-slate-500">
-          {counterfactual.tableExplanationKo || counterfactual.comparisonScopeKo}
+          {tr(counterfactual.tableExplanationKo || counterfactual.comparisonScopeKo)}
           {counterfactual.fallbackUsed && (
             <span className="ml-1 text-slate-400">{t.staffFallback}</span>
           )}
@@ -114,7 +114,7 @@ export default function CounterfactualCard({
                     tone === "down" ? "text-emerald-600" : "text-rose-600"
                   }`}
                 >
-                  {f.directionKo} · {t.score(Math.abs(f.effectScore).toFixed(1))}
+                  {tr(f.directionKo)} · {t.score(Math.abs(f.effectScore).toFixed(1))}
                 </span>
               </div>
               <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{f.explanationKo}</p>
@@ -126,7 +126,7 @@ export default function CounterfactualCard({
       {isStaff && counterfactual.comparisonLabelKo && (
         <p className="mt-3 text-xs text-slate-400">
           {t.compareTo}
-          {counterfactual.comparisonLabelKo}
+          {tr(counterfactual.comparisonLabelKo)}
         </p>
       )}
     </section>

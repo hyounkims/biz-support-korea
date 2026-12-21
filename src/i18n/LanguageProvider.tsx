@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { detectLang, getLang, setLang as setModuleLang, type Lang } from "./lang";
+import { detectLang, getLang, pick, setLang as setModuleLang, type Lang } from "./lang";
+import { shellDict } from "./dict/shell";
 
 export function withLangParam(search: string, lang: Lang): string {
   const p = new URLSearchParams(search);
@@ -35,6 +36,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     document.documentElement.lang = lang;
+    document.title = pick(shellDict).docTitle;
   }, [lang]);
 
   const setLang = useCallback(

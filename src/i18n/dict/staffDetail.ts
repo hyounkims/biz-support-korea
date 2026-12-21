@@ -12,6 +12,7 @@ const ko = {
   statusPending: "심사 중",
   intro: (date: string) =>
     `이 건은 체험 화면에서 사용자가 직접 접수한 신규 신청입니다. 접수일시는 ${date} 입니다.`,
+  translationPending: "영문 번역을 준비하는 동안 한국어 원문을 보여 드립니다.",
   unknownBandStrong: "모형이 준 위험 구간을 심사 트랙으로 확정하지 못했습니다",
   unknownBandPre: " (서버 값: ",
   unknownBandPost:
@@ -106,6 +107,7 @@ const en: typeof ko = {
   statusPending: "Under review",
   intro: (date: string) =>
     `This is a new application submitted by a user on the demo screen. It was received on ${date}.`,
+  translationPending: "Showing the original Korean while the English translation is prepared.",
   unknownBandStrong: "The model's risk band could not be matched to a review track",
   unknownBandPre: " (server value: ",
   unknownBandPost:

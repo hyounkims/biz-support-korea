@@ -172,77 +172,102 @@ function myValuePhrase(
   return d.isFallback ? t.selectedBand(bandLabel) : t.yourValue(format(d.myValue));
 }
 
-function buildRecommendations(
+/** 현재 언어의 차원 라벨 — 렌더 시점에 호출한다(라우터 state에 저장된 문자열은 언어 전환 후 낡는다) */
+export function dimensionLabel(key: DimensionKey): string {
+  return DIMENSION_LABEL[key];
+}
+
+type RecContext = Pick<DetailMatchResult, "dimensions" | "baseline" | "query">;
+
+/**
+ * 추천 1건의 제목·본문을 **현재 언어로** 만든다. 매치 객체에는 숫자·키만 믿고 쓰며,
+ * `LeverRecommendation.title/detail`은 계산 시점 언어로 굳어 있으므로 화면은 이 함수를 쓴다.
+ */
+export function recommendationText(
+  rec: Pick<LeverRecommendation, "kind">,
+  ctx: RecContext,
+): { title: string; detail: string } {
+  const { dimensions, baseline, query } = ctx;
+  const byKey = new Map(dimensions.map((d) => [d.dimension, d]));
+  const t = pick(domainDict).detail;
+
+  if (rec.kind === "documents") {
+    // 업력은 단기간에 바꿀 수 없는 값이라 "늘리세요"가 실행 가능한 조언이 아니다.
+    // 그래서 업력 부족은 서류 준비 추천으로 흡수한다.
+    const age = byKey.get("bizAge");
+    return {
+      title: t.ageTitle,
+      detail: age
+        ? t.ageDetail(
+            formatYears(baseline.bizAgeYears.mean),
+            formatYears(baseline.bizAgeYears.median),
+            myValuePhrase(age, ageBandLabel(query.bizAgeBand), formatYears),
+          )
+        : "",
+    };
+  }
+
+  if (rec.kind === "sales") {
+    const sales = byKey.get("sales");
+    return {
+      title: t.salesTitle,
+      detail: sales
+        ? t.salesDetail(
+            formatManwon(baseline.salesManwon.mean),
+            formatManwon(baseline.salesManwon.median),
+            myValuePhrase(sales, salesBandLabel(query.salesBand), formatManwon),
+          )
+        : "",
+    };
+  }
+
+  const sales = byKey.get("sales");
+  const amount = byKey.get("amount");
+  if (!amount) return { title: t.amountTitle, detail: "" };
+  // 상환부담 비율은 두 값이 **모두 실제 입력**일 때만 제시한다 —
+  // 구간 대표값끼리 나눈 비율을 "귀하의 비율"로 말할 수는 없다.
+  const groupRatio = burdenRatioPct(baseline.amountManwon.mean, baseline.salesManwon.mean);
+  const myRatio =
+    sales?.myValue != null &&
+    amount.myValue != null &&
+    !sales.isFallback &&
+    !amount.isFallback
+      ? burdenRatioPct(amount.myValue, sales.myValue)
+      : null;
+  let ratioNote = "";
+  if (myRatio != null && groupRatio != null) {
+    ratioNote =
+      t.ratioNote(myRatio.toFixed(0), groupRatio.toFixed(0)) + (myRatio <= groupRatio ? t.ratioLow : "");
+  }
+  return {
+    title: t.amountTitle,
+    detail: t.amountDetail(
+      formatManwon(baseline.amountManwon.mean),
+      formatManwon(baseline.amountManwon.median),
+      myValuePhrase(amount, amountBandLabel(query.amountBand), formatManwon),
+      ratioNote,
+    ),
+  };
+}
+
+export function buildRecommendations(
   dimensions: DimensionCompare[],
   baseline: DetailStat,
   query: MatchQuery,
 ): LeverRecommendation[] {
   const byKey = new Map(dimensions.map((d) => [d.dimension, d]));
+  const ctx: RecContext = { dimensions, baseline, query };
   const candidates: LeverRecommendation[] = [];
-  const t = pick(domainDict).detail;
-
-  const age = byKey.get("bizAge");
-  if (age && age.shortfallPct > 0) {
-    // 업력은 단기간에 바꿀 수 없는 값이라 "늘리세요"가 실행 가능한 조언이 아니다.
-    // 그래서 업력 부족은 서류 준비 추천으로 흡수한다.
-    candidates.push({
-      kind: "documents",
-      title: t.ageTitle,
-      detail: t.ageDetail(
-        formatYears(baseline.bizAgeYears.mean),
-        formatYears(baseline.bizAgeYears.median),
-        myValuePhrase(age, ageBandLabel(query.bizAgeBand), formatYears),
-      ),
-      shortfallPct: age.shortfallPct,
-    });
-  }
-
-  const sales = byKey.get("sales");
-  if (sales && sales.shortfallPct > 0) {
-    candidates.push({
-      kind: "sales",
-      title: t.salesTitle,
-      detail: t.salesDetail(
-        formatManwon(baseline.salesManwon.mean),
-        formatManwon(baseline.salesManwon.median),
-        myValuePhrase(sales, salesBandLabel(query.salesBand), formatManwon),
-      ),
-      shortfallPct: sales.shortfallPct,
-    });
-  }
-
-  const amount = byKey.get("amount");
-  if (amount && amount.shortfallPct > 0) {
-    // 상환부담 비율은 두 값이 **모두 실제 입력**일 때만 제시한다 —
-    // 구간 대표값끼리 나눈 비율을 "귀하의 비율"로 말할 수는 없다.
-    const groupRatio = burdenRatioPct(
-      baseline.amountManwon.mean,
-      baseline.salesManwon.mean,
-    );
-    const myRatio =
-      sales?.myValue != null &&
-      amount.myValue != null &&
-      !sales.isFallback &&
-      !amount.isFallback
-        ? burdenRatioPct(amount.myValue, sales.myValue)
-        : null;
-    let ratioNote = "";
-    if (myRatio != null && groupRatio != null) {
-      ratioNote =
-        t.ratioNote(myRatio.toFixed(0), groupRatio.toFixed(0)) + (myRatio <= groupRatio ? t.ratioLow : "");
+  const add = (kind: LeverRecommendation["kind"], dim: DimensionKey) => {
+    const d = byKey.get(dim);
+    if (d && d.shortfallPct > 0) {
+      // title/detail은 호환용 스냅샷 — 화면은 recommendationText()로 다시 만든다.
+      candidates.push({ kind, ...recommendationText({ kind }, ctx), shortfallPct: d.shortfallPct });
     }
-    candidates.push({
-      kind: "amount",
-      title: t.amountTitle,
-      detail: t.amountDetail(
-        formatManwon(baseline.amountManwon.mean),
-        formatManwon(baseline.amountManwon.median),
-        myValuePhrase(amount, amountBandLabel(query.amountBand), formatManwon),
-        ratioNote,
-      ),
-      shortfallPct: amount.shortfallPct,
-    });
-  }
+  };
+  add("documents", "bizAge");
+  add("sales", "sales");
+  add("amount", "amount");
 
   return candidates
     .sort((a, b) => b.shortfallPct - a.shortfallPct)
