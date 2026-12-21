@@ -9,6 +9,9 @@
  * localStorage는 쓰지 않는다(설계 §11).
  */
 import { useEffect, useRef, useState } from "react";
+import { getLang, pick } from "../i18n/lang";
+import { tr } from "../i18n/glossary";
+import { resultDict } from "../i18n/dict/result";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { resolveCase } from "../adapters/resolve";
 import {
@@ -52,7 +55,6 @@ import ModelPerformance from "../components/ModelPerformance";
 import { scrollToAnchor } from "../lib/scroll";
 import { bizAgeYearsFromOpenedYm, extrasFromScoringRequest, wonToManwon } from "../domain/applyForm";
 import UiButton from "../components/ui/Button";
-import { eunNeun } from "../lib/josa";
 import { getIndustryStat, getIndustryFundStat } from "../adapters/industryStats";
 import { comparePosition } from "../lib/comparePosition";
 import {
@@ -78,12 +80,15 @@ export default function Result() {
   const location = useLocation();
   const navigate = useNavigate();
   const navState = (location.state as NavState | null) ?? {};
+  const t = pick(resultDict);
 
   const [result, setResult] = useState<CaseResult | null>(null);
   // 비교 결과는 nav state에서 먼저 받는다 — 접수 성공/실패와 무관하게 항상 존재한다.
   const [match, setMatch] = useState<DetailMatchResult | null>(navState.match ?? null);
   const [loading, setLoading] = useState(Boolean(lookupId));
   const [pending, setPending] = useState(false);
+  // 영어 번역이 아직 준비 중인 결과(원문을 보여 주는 중)
+  const [translationPending, setTranslationPending] = useState(false);
   const [pendingSince, setPendingSince] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   // 과거 실행 건인지 체험 접수건인지 — 라벨을 고르는 기준이다(설계 §9.3 ⑨)
@@ -178,6 +183,17 @@ export default function Result() {
 
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
+    // 번역 대기 중 재조회는 최대 2분까지만 — 처음 본 시각에서 센다
+    let translationDeadline: number | null = null;
+    const TRANSLATION_POLL_MS = 3000;
+    const TRANSLATION_MAX_MS = 120_000;
+    /** 번역이 아직이면 3초마다 다시 읽는다 */
+    function scheduleTranslationPoll(pendingFlag: boolean) {
+      if (!pendingFlag || getLang() !== "en") return;
+      translationDeadline ??= Date.now() + TRANSLATION_MAX_MS;
+      if (Date.now() >= translationDeadline) return;
+      timer = setTimeout(poll, TRANSLATION_POLL_MS);
+    }
 
     /**
      * nav state가 없을 때(새로고침·조회번호 직접 입력 등) 저장된 조건으로 비교를 복원한다.
@@ -224,6 +240,9 @@ export default function Result() {
         setInputQuery(outcome.inputQuery ?? null);
         setRegionFallbackApplied(Boolean(outcome.regionFallbackApplied));
         if (!navState.match) void restoreMatch(outcome.inputQuery);
+        const tp = (outcome as { translationPending?: boolean }).translationPending === true;
+        setTranslationPending(tp && getLang() === "en");
+        scheduleTranslationPoll(tp);
       } else if (outcome.kind === "pending") {
         setPending(true);
         // 다음 폴에서 결과가 오면 "기다리다 도착했다"로 판단할 근거
@@ -270,6 +289,9 @@ export default function Result() {
         setRegionFallbackApplied(Boolean(outcome.regionFallbackApplied));
         setInputQuery(outcome.inputQuery ?? null);
         if (!navState.match) void restoreMatch(outcome.inputQuery);
+        const tp = (outcome as { translationPending?: boolean }).translationPending === true;
+        setTranslationPending(tp && getLang() === "en");
+        scheduleTranslationPoll(tp);
       } else {
         if (wasPendingRef.current) {
           wasPendingRef.current = false;
@@ -302,7 +324,7 @@ export default function Result() {
     if (!result) return;
     const res = await stubStateAdapter.submitAppeal({
       lookupId: result.lookupId,
-      reasonText: "(체험판) 이의제기 절차 안내 요청",
+      reasonText: t.appealReason,
     });
     setAppealMsg(res.message);
   }
@@ -391,14 +413,14 @@ export default function Result() {
 
   // 보여줄 것이 아무것도 없는 경우에만 전면 메시지를 띄운다.
   if (loading && !match) {
-    return <CenterMsg>불러오는 중…</CenterMsg>;
+    return <CenterMsg>{t.loading}</CenterMsg>;
   }
   if (notFound && !match) {
     return (
       <CenterMsg>
-        결과를 찾을 수 없습니다.{" "}
+        {t.notFoundMsg}{" "}
         <button onClick={() => navigate("/start")} className="underline">
-          처음으로
+          {t.toStart}
         </button>
       </CenterMsg>
     );
@@ -426,17 +448,17 @@ export default function Result() {
   const displayQueue = serverQueuePos ?? queueRank;
   const tabs = tabsFor(isPastCase);
   // 과거 건으로 진입했는데 통계 탭이 골라져 있으면(직전 화면의 상태) 첫 탭으로 되돌린다
-  const activeTab = tabs.some((t) => t.key === tab) ? tab : "model";
+  const activeTab = tabs.some((tb) => tb.key === tab) ? tab : "model";
   // 등급·기준선은 과거 사례에만 있다. 없으면 그 조각을 빼고 만든다(notice.ts와 같은 규칙).
   const measureLine = result
     ? [
-        `예측 위험도 ${result.pdPct.toFixed(2)}%`,
-        result.grade ? `${result.grade}등급` : null,
-        result.riskPercentile != null ? `전체 상위 ${result.riskPercentile.toFixed(1)}%` : null,
-        result.thresholdPct != null ? `허용 기준선 ${result.thresholdPct.toFixed(1)}%` : null,
+        t.measure.pd(result.pdPct.toFixed(2)),
+        result.grade ? t.measure.grade(result.grade) : null,
+        result.riskPercentile != null ? t.measure.percentile(result.riskPercentile.toFixed(1)) : null,
+        result.thresholdPct != null ? t.measure.threshold(result.thresholdPct.toFixed(1)) : null,
       ]
         .filter(Boolean)
-        .join(" · ")
+        .join(t.measure.sep)
     : "";
 
   return (
@@ -451,22 +473,27 @@ export default function Result() {
           onClick={() => navigate("/start")}
           className="text-sm text-slate-400 hover:text-slate-600"
         >
-          ← 처음으로
+          {t.backToStart}
         </button>
       </div>
 
       {/* 접수 안내 / 접수 실패 안내 */}
       {navState.applied && lookupId && (
         <div className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-          신규 신청이 접수되었습니다. 조회번호{" "}
-          <strong className="font-mono">{lookupId}</strong>로 언제든 이 결과를 다시 확인할 수
-          있습니다. (체험판 심사입니다)
+          {t.appliedNoticePre} <strong className="font-mono">{lookupId}</strong>
+          {t.appliedNoticePost}
         </div>
       )}
 
       {regionFallbackApplied && (
         <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-700">
-          입력하신 사업장소재지로는 예측이 어려워 소재지 범위를 전체로 넓혀 다시 조회했습니다.
+          {t.regionFallback}
+        </div>
+      )}
+
+      {translationPending && (
+        <div className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2 text-xs text-slate-600">
+          {t.translationPending}
         </div>
       )}
 
@@ -477,11 +504,11 @@ export default function Result() {
       */}
       {result && (
         <dl className="mb-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
-          <Field label="업종" value={result.industryName} />
-          <Field label="소재지" value={result.region} />
-          <Field label="자금유형" value={result.fundType} />
-          <Field label="신청일" value={result.appliedDate} />
-          <Field label="신청금액" value={`${result.amountManwon.toLocaleString()}만원`} />
+          <Field label={t.field.industry} value={tr(result.industryName)} />
+          <Field label={t.field.region} value={tr(result.region)} />
+          <Field label={t.field.fundType} value={tr(result.fundType)} />
+          <Field label={t.field.appliedDate} value={result.appliedDate} />
+          <Field label={t.field.amount} value={t.manwon(result.amountManwon)} />
         </dl>
       )}
 
@@ -501,19 +528,19 @@ export default function Result() {
         role="tablist"
         className="mb-4 flex gap-1 rounded-2xl border border-slate-200 bg-slate-50 p-1"
       >
-        {tabs.map((t) => {
-          const hint = tabHint(t.key, { pending, pollStopped });
+        {tabs.map((tb) => {
+          const hint = tabHint(tb.key, { pending, pollStopped });
           return (
             <button
-              key={t.key}
+              key={tb.key}
               role="tab"
-              aria-selected={activeTab === t.key}
+              aria-selected={activeTab === tb.key}
               onClick={() => {
                 // 탭 패널이 `hidden` 토글이라 세 탭이 스크롤을 공유한다 — 탭 바로 올려 준다.
-                goToTab(t.key);
+                goToTab(tb.key);
               }}
               className={`flex-1 rounded-lg px-2 py-2 text-sm font-medium transition ${
-                activeTab === t.key
+                activeTab === tb.key
                   ? "bg-white text-slate-900 shadow-sm"
                   : "text-slate-500 hover:text-slate-700"
               }`}
@@ -524,7 +551,7 @@ export default function Result() {
                   {hint?.busy && (
                     <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-brand-500" />
                   )}
-                  {t.label}
+                  {tb.label}
                 </span>
                 {hint && (
                   <span className={`text-[11px] font-normal ${hint.className}`}>{hint.text}</span>
@@ -563,17 +590,15 @@ export default function Result() {
                         : OUTCOME_STYLE.normal.badge
                     }`}
                   >
-                    실제: {outcome.label}
+                    {t.actual(outcome.label)}
                   </span>
                 )}
-                <span className="text-xs text-slate-500">조회번호 {result.lookupId}</span>
+                <span className="text-xs text-slate-500">{t.lookupNo(result.lookupId)}</span>
               </div>
               <p className="mt-3 text-sm leading-relaxed text-slate-700">{PAST_CASE_NOTICE}</p>
               {outcome && (
                 <p className="mt-3 rounded-lg bg-white/70 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
-                  {outcome.modelAgreed
-                    ? "모형이 본 위험도와 실제 결말이 같은 방향이었던 건입니다."
-                    : "모형이 본 위험도와 실제 결말이 어긋난 건입니다 — 모형은 참고 자료일 뿐이고, 그래서 최종 결정은 담당자가 직접 합니다."}
+                  {outcome.modelAgreed ? t.modelAgreed : t.modelDisagreed}
                 </p>
               )}
             </section>
@@ -590,12 +615,12 @@ export default function Result() {
                   <span
                     className={`rounded-full px-3 py-1 text-sm font-bold ${DECISION_STYLE[decision].badge}`}
                   >
-                    담당자 결정: {DECISION_LABEL[decision]}
+                    {t.staffDecision(DECISION_LABEL[decision])}
                   </span>
                 ) : (
                   <TrackBadge verdict={result.verdict} mode="new" showHint />
                 )}
-                <span className="text-xs text-slate-500">조회번호 {result.lookupId}</span>
+                <span className="text-xs text-slate-500">{t.lookupNo(result.lookupId)}</span>
               </div>
               {/*
                 **모형이 생성한 `noticeText`는 렌더하지 않는다.** 원문에
@@ -607,17 +632,15 @@ export default function Result() {
               {decision ? (
                 <>
                   <p className="mt-3 text-sm leading-relaxed text-slate-700">
-                    담당자가 서류와 사업 상황을 직접 확인하고 내린 결정입니다.
+                    {t.staffDecisionBody}
                   </p>
                   {/*
                     트랙과 결정이 어긋난 건은 그 사실을 말한다 — 대표 사례의 modelAgreed
                     문구와 같은 취지다. "모형은 참고 자료일 뿐"이 문구가 아니라 사례로 드러난다.
                   */}
                   <p className="mt-2 rounded-lg bg-white/70 px-3 py-2.5 text-xs leading-relaxed text-slate-600">
-                    모형은 이 건을 <strong>{v.track}</strong> 트랙으로 보았고
-                    {decisionMatchesTrack(result.verdict, decision)
-                      ? ", 담당자 결정도 같은 방향이었습니다."
-                      : ", 담당자 결정은 그와 다른 방향이었습니다 — 모형이 보지 못한 사정이 있었다는 뜻입니다."}
+                    {t.modelSawPre} <strong>{v.track}</strong> {t.modelSawPost}
+                    {decisionMatchesTrack(result.verdict, decision) ? t.decisionSame : t.decisionDiff}
                   </p>
                   <p className="mt-2 text-xs tabular-nums text-slate-500">{measureLine}</p>
                 </>
@@ -653,7 +676,7 @@ export default function Result() {
           {result.grade && result.thresholdPct != null && (
             <>
               <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
-                <h2 className="mb-3 text-xl font-bold text-brand-700">위험등급</h2>
+                <h2 className="mb-3 text-xl font-bold text-brand-700">{t.riskGrade}</h2>
                 <RiskSpectrum
                   grade={result.grade}
                   pdPct={result.pdPct}
@@ -662,9 +685,9 @@ export default function Result() {
               </section>
 
               <section className="mt-4 grid grid-cols-2 gap-3">
-                <Stat label="예측 위험도" value={`${result.pdPct.toFixed(2)}%`} />
+                <Stat label={t.predictedRisk} value={`${result.pdPct.toFixed(2)}%`} />
                 <Stat
-                  label="허용 기준선 대비"
+                  label={t.vsThreshold}
                   value={`${result.pdPct - result.thresholdPct >= 0 ? "+" : ""}${(
                     result.pdPct - result.thresholdPct
                   ).toFixed(2)}%p`}
@@ -681,7 +704,7 @@ export default function Result() {
           {!result.grade &&
             (result.cautionThresholdPct != null && result.riskThresholdPct != null ? (
               <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
-                <h2 className="mb-3 text-xl font-bold text-brand-700">예측 위험도</h2>
+                <h2 className="mb-3 text-xl font-bold text-brand-700">{t.predictedRisk}</h2>
                 <RiskThresholdBar
                   pdPct={result.pdPct}
                   cautionThresholdPct={result.cautionThresholdPct}
@@ -690,11 +713,11 @@ export default function Result() {
               </section>
             ) : (
               <section className="mt-4 grid grid-cols-2 gap-3">
-                <Stat label="예측 위험도" value={`${result.pdPct.toFixed(2)}%`} />
+                <Stat label={t.predictedRisk} value={`${result.pdPct.toFixed(2)}%`} />
                 {result.riskPercentile != null && (
                   <Stat
-                    label="전체에서의 위치"
-                    value={`상위 ${result.riskPercentile.toFixed(1)}%`}
+                    label={t.positionOverall}
+                    value={t.topPct(result.riskPercentile.toFixed(1))}
                   />
                 )}
               </section>
@@ -709,7 +732,7 @@ export default function Result() {
           )}
 
           <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
-            <h2 className="mb-3 text-xl font-bold text-brand-700">주요 위험 요인</h2>
+            <h2 className="mb-3 text-xl font-bold text-brand-700">{t.keyFactors}</h2>
             {/*
               입력하지 않아 모집단 기본값이 쓰인 요인을 밝힌다. 이 안내가 없으면 8개를
               나열해 놓고 절반만 보낸 상태가 개인화된 설명처럼 읽힌다(설계 §9.3 ⑭).
@@ -717,10 +740,9 @@ export default function Result() {
             */}
             {defaulted.length > 0 && (
               <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
-                <strong>{defaulted.join(" · ")}</strong>
-                {eunNeun(defaulted[defaulted.length - 1]).slice(-1)} 입력하지 않으셔서 전체
-                신청자의 중앙값으로 계산됐습니다. 심사를 다시 받으실 때 채우시면 이 요인들도
-                본인 값으로 반영됩니다.
+                {t.defaultedPre}
+                <strong>{defaulted.map((d) => tr(d)).join(" · ")}</strong>
+                {t.defaultedTail(defaulted[defaulted.length - 1])}
               </p>
             )}
             {/*
@@ -732,28 +754,28 @@ export default function Result() {
               <>
                 <ReasonBars reasons={result.reasons} />
                 <p className="mt-3 text-xs text-slate-400">
-                  빨강 = 위험 증가 요인, 파랑 = 위험 감소(긍정) 요인 ·{" "}
-                  <strong>%p</strong>(퍼센트포인트) = 그 요인이 예측 위험도를 올리거나 내린 폭
+                  {t.legendPre}
+                  <strong>{t.legendPp}</strong>
+                  {t.legendPost}
                 </p>
               </>
             ) : (
               <p className="text-xs leading-relaxed text-slate-500">
-                이 건은 모형 서버가 요인별 기여도를 함께 보내지 않아 표시할 항목이 없습니다.
-                위의 예측 위험도와 아래 비교 결과는 그대로 확인하실 수 있습니다.
+                {t.noReasons}
               </p>
             )}
             {/* 모형이 낸 8개 기여도 전체 — 위 3건은 이 값을 절대값 순으로 자른 것이다 */}
             {result.contributions && (
               <details className="mt-4 border-t border-slate-100 pt-3">
                 <summary className="cursor-pointer text-xs font-medium text-slate-500 hover:text-slate-700">
-                  모형이 본 8개 요인 전체 보기
+                  {t.allFactors}
                 </summary>
                 <div className="mt-3">
                   <ReasonBars reasons={contributionsAsReasons(result.contributions)} />
                   <p className="mt-3 text-xs leading-relaxed text-slate-400">
-                    위 3건은 이 8개를 영향이 큰 순으로 자른 것입니다.{" "}
-                    <strong>0.00%p는 정보가 없다는 뜻이 아니라</strong> 그 요인이 이 건의
-                    위험도를 올리지도 내리지도 않았다는 뜻입니다.
+                    {t.allFactorsNote1}
+                    <strong>{t.allFactorsNoteStrong}</strong>
+                    {t.allFactorsNote2}
                   </p>
                 </div>
               </details>
@@ -803,7 +825,7 @@ export default function Result() {
             <BaselineComparison match={match} />
           ) : (
             <p className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
-              비교할 입력 조건을 찾지 못했습니다. 조건 입력부터 다시 진행해 주세요.
+              {t.noMatch}
             </p>
           )}
         </div>
@@ -814,14 +836,16 @@ export default function Result() {
         {stats ? (
           <>
             <p className="mb-4 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-xs leading-relaxed text-slate-600">
-              이 모형이 <strong>과거에 얼마나 맞았는지</strong>를 그대로 보여드립니다. 아래
-              수치는 실제로 승인·실행된 {stats.total.toLocaleString()}건이 이후 어떻게 됐는지를
-              집계한 것입니다 — 심사 결과 분포가 아닙니다.
+              {t.perfIntroPre}
+              <strong>{t.perfIntroStrong}</strong>
+              {t.perfIntroMid}
+              {t.perfIntroCount(stats.total.toLocaleString())}
+              {t.perfIntroPost}
             </p>
             <ModelPerformance s={stats} />
           </>
         ) : (
-          <p className="text-slate-400">불러오는 중…</p>
+          <p className="text-slate-400">{t.loading}</p>
         )}
       </div>
 
@@ -836,20 +860,18 @@ export default function Result() {
       {canRescore && (
         <section className="mt-4 rounded-2xl border border-brand-200 bg-brand-50 p-5">
           <h2 className="text-sm font-semibold text-slate-800">
-            {scoreError ? "다시 심사받기" : "조건을 바꿔 다시 심사받기"}
+            {scoreError ? t.rescoreTitleError : t.rescoreTitle}
           </h2>
           <p className="mt-1 text-xs leading-relaxed text-slate-600">
-            {scoreError
-              ? "이번에 입력하신 내용이 그대로 채워진 채 열립니다. 값을 확인·수정한 뒤 다시 접수하실 수 있습니다."
-              : "이번에 입력하신 내용이 그대로 채워진 채 열립니다. 고치고 싶은 값만 바꾸면 됩니다"}
-            {!scoreError && " — 심사는 새 조회번호로 다시 접수됩니다."}
+            {scoreError ? t.rescoreDescError : t.rescoreDesc}
+            {!scoreError && t.rescoreDescNew}
           </p>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <UiButton onClick={goRescoreDetails} size="lg">
-              입력값 고쳐서 다시 심사 →
+              {t.rescoreDetails}
             </UiButton>
             <UiButton onClick={goRescoreConditions} variant="secondary" size="lg">
-              업력·매출 조건부터 다시
+              {t.rescoreConditions}
             </UiButton>
           </div>
         </section>
@@ -857,30 +879,30 @@ export default function Result() {
 
       {/* 다음 행동 */}
       <section className="mt-4 grid gap-3 sm:grid-cols-3">
-        <ActionCard title="재신청 안내" desc="조건 변경 후 다시 확인할 수 있습니다.">
+        <ActionCard title={t.actions.reapplyTitle} desc={t.actions.reapplyDesc}>
           <button
             /* 지난 입력을 들고 갈 수 있으면 그렇게 한다 — state 없이 보내면 전부 날아간다 */
             onClick={() => (canRescore ? goRescoreConditions() : navigate("/start"))}
             className="text-sm font-semibold text-slate-700 hover:underline"
           >
-            다른 조건으로 →
+            {t.actions.reapplyBtn}
           </button>
         </ActionCard>
-        <ActionCard title="결과 설명서" desc="트랙 배정 근거를 문서로 확인합니다.">
+        <ActionCard title={t.actions.explainTitle} desc={t.actions.explainDesc}>
           <button
             onClick={() => window.print()}
             className="text-sm font-semibold text-slate-700 hover:underline"
           >
-            인쇄/저장 →
+            {t.actions.explainBtn}
           </button>
         </ActionCard>
-        <ActionCard title="이의제기 접수" desc="결과에 이의가 있으면 접수합니다.">
+        <ActionCard title={t.actions.appealTitle} desc={t.actions.appealDesc}>
           <button
             onClick={handleAppeal}
             disabled={!result}
             className="text-sm font-semibold text-slate-700 hover:underline disabled:text-slate-300 disabled:hover:no-underline"
           >
-            이의제기 →
+            {t.actions.appealBtn}
           </button>
         </ActionCard>
       </section>
@@ -898,31 +920,25 @@ export default function Result() {
       <footer className="mt-8 rounded-lg bg-slate-100 px-4 py-4 text-xs leading-relaxed text-slate-500">
         {isPastCase ? (
           <>
-            <strong>이 건은 과거에 승인·실행된 대출입니다.</strong> 화면의 심사 트랙은 모형이
-            사후에 다시 평가해 지금 기준으로 환산한 구간이고, 함께 표시된 결말은 실행 이후
-            실제로 관측된 사실입니다. 당시 심사가 이 트랙 체계로 이뤄진 것은 아니며, 어떤
-            판정이 있었는지는 이 데이터에 들어 있지 않습니다.
+            <strong>{t.footerPastStrong}</strong>
+            {t.footerPast}
           </>
         ) : decision ? (
           <>
-            <strong>이 결과는 담당자가 직접 내린 결정입니다.</strong> 모형이 배정한 심사
-            트랙은 담당자가 참고한 자료 중 하나였습니다. 결정에 대해 설명을 요구하고 이의를
-            제기할 권리가 있습니다.
+            <strong>{t.footerDecisionStrong}</strong>
+            {t.footerDecision}
           </>
         ) : (
           <>
-            <strong>모형은 지원 여부를 결정하지 않습니다.</strong> 모형이 하는 일은 담당자가
-            어느 정도로 자세히 볼지를 나누는 것(신속 / 일반 / 정밀 심사)이고, 승인·거절은
-            담당자가 서류를 직접 확인한 뒤 결정합니다. 정밀심사는 거절이 아니며, 신속심사도
-            승인 확정이 아닙니다.
+            <strong>{t.footerModelStrong}</strong>
+            {t.footerModel}
           </>
         )}
         <br />
         <br />
-        본 화면은 체험용이며 실제 심사 결과가 아닙니다. 비교에 쓰인 통계는{" "}
-        <strong>실제로 승인·실행된 대출만 모은 것</strong>으로 거절된 신청은 포함되지 않으며,
-        표시된 비교·추천은 통계적 경향을 보여주는 것이라 심사 결과를 예측·보장하지 않습니다.
-        신청인은 심사 결과에 대해 설명을 요구하고 이의를 제기할 권리가 있습니다.
+        {t.footerCommonPre}
+        <strong>{t.footerCommonStrong}</strong>
+        {t.footerCommonPost}
       </footer>
     </div>
   );
@@ -945,15 +961,16 @@ type TabKey = "model" | "stats" | "perf";
  * 매긴 **평가**다. 같은 라벨을 쓰면 과거 건이 지금 예측된 것처럼 읽힌다(§9.3 ⑨와 같은 부류).
  */
 function tabsFor(isPastCase: boolean): { key: TabKey; label: string }[] {
+  const t = pick(resultDict);
   return isPastCase
     ? [
-        { key: "model", label: "모형 평가" },
-        { key: "perf", label: "모형 성능" },
+        { key: "model", label: t.tabs.pastModel },
+        { key: "perf", label: t.tabs.perf },
       ]
     : [
-        { key: "model", label: "모델링 예측" },
-        { key: "stats", label: "통계 비교" },
-        { key: "perf", label: "모형 성능" },
+        { key: "model", label: t.tabs.model },
+        { key: "stats", label: t.tabs.stats },
+        { key: "perf", label: t.tabs.perf },
       ];
 }
 
@@ -968,13 +985,14 @@ function tabHint(
   s: { pending: boolean; pollStopped: boolean },
 ): { text: string; className: string; busy?: boolean } | null {
   if (!s.pending) return null;
+  const t = pick(resultDict);
   if (key === "model") {
     return s.pollStopped
-      ? { text: "응답 지연", className: "text-orange-600" }
-      : { text: "계산 중", className: "text-brand-600", busy: true };
+      ? { text: t.hint.stalled, className: "text-orange-600" }
+      : { text: t.hint.computing, className: "text-brand-600", busy: true };
   }
   // ②③은 정적 데이터라 심사와 무관하게 항상 채워져 있다(설계 §7.1의 핵심 제약).
-  return { text: "지금 볼 수 있어요", className: "text-slate-400" };
+  return { text: t.hint.available, className: "text-slate-400" };
 }
 
 /** 담당자 결정 배지 색 — 트랙 색과 구분되게 둔다(결정은 트랙이 아니다) */
@@ -1004,18 +1022,19 @@ function ScoringStatusBanner({
   error: string | null;
   notFound: boolean;
 }) {
+  const t = pick(resultDict);
   if (error) {
     return (
       <div className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-4 text-sm text-rose-700">
-        심사 중 오류가 발생했습니다: {error}
+        {t.scoreError(error)}
       </div>
     );
   }
   return (
     <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-4 text-sm text-slate-600">
       {notFound
-        ? "심사 결과를 찾을 수 없습니다. 통계 비교 탭은 그대로 확인하실 수 있습니다."
-        : "심사 결과 없이 통계 비교만 표시합니다."}
+        ? t.statusNotFound
+        : t.statusNoResult}
     </div>
   );
 }
@@ -1076,6 +1095,7 @@ function IndustryComparisonSection({
   fundType: string;
   pdPct: number;
 }) {
+  const t = pick(resultDict);
   const [mode, setMode] = useState<"industry" | "industryFund">("industry");
   const [industryStat, setIndustryStat] = useState<DistributionStat | null>(null);
   const [fundStat, setFundStat] = useState<DistributionStat | null>(null);
@@ -1101,7 +1121,7 @@ function IndustryComparisonSection({
     <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-bold text-brand-700">
-          위험도 분포에서 내 위치
+          {t.positionTitle}
         </h2>
         <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
           <button
@@ -1110,7 +1130,7 @@ function IndustryComparisonSection({
               mode === "industry" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
             }`}
           >
-            업종 단위
+            {t.byIndustry}
           </button>
           <button
             onClick={() => setMode("industryFund")}
@@ -1118,9 +1138,9 @@ function IndustryComparisonSection({
             className={`rounded-md px-2.5 py-1 font-medium disabled:opacity-40 ${
               mode === "industryFund" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
             }`}
-            title={!fundStat ? "이 자금유형은 표본이 적어 업종 단위만 제공됩니다" : ""}
+            title={!fundStat ? t.fewSamples : ""}
           >
-            업종+자금유형 단위
+            {t.byIndustryFund}
           </button>
         </div>
       </div>
