@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { composeTrackNotice, trackNoticeText } from "./notice";
-import { REVIEW_TRACK_STYLE } from "./constants";
+import {
+  humanReviewNotice,
+  humanReviewTooltip,
+  pastCaseNotice,
+  pastTrackQualifier,
+  REVIEW_TRACK_STYLE,
+} from "./constants";
 import { APPLY_LABEL, validateApplyForm } from "./applyForm";
 import { setLang } from "../i18n/lang";
 import type { Verdict } from "./types";
@@ -122,5 +128,25 @@ describe("notice", () => {
     const e = validateApplyForm({ ...empty, employeeCount: "x", principalWon: "5000000000", salesY1Won: "-1", openedYm: "209901", industryCode: "12" }, ranges, []);
     expect(Object.keys(e).length).toBeGreaterThan(3);
     expect(JSON.stringify(e)).not.toMatch(HANGUL);
+  });
+});
+
+describe("constants function getters follow the runtime language", () => {
+  const hangul = /[\u3131-\u318E\uAC00-\uD7A3]/;
+  const getters = [pastTrackQualifier, pastCaseNotice, humanReviewTooltip, humanReviewNotice];
+  afterEach(() => setLang("ko"));
+
+  it("en is Hangul-free after toggle", () => {
+    setLang("en");
+    for (const g of getters) {
+      expect(g().length).toBeGreaterThan(0);
+      expect(g()).not.toMatch(hangul);
+    }
+  });
+
+  it("ko is Korean after toggling back", () => {
+    setLang("en");
+    setLang("ko");
+    for (const g of getters) expect(g()).toMatch(hangul);
   });
 });
