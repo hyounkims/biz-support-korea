@@ -11,8 +11,11 @@ import { useEffect, useState } from "react";
 import { staticStatsAdapter } from "../adapters/stats";
 import type { Stats } from "../domain/stats";
 import ModelPerformance, { buildStatsCsv } from "../components/ModelPerformance";
+import { pick } from "../i18n/lang";
+import { staffDict } from "../i18n/dict/staff";
 
 export default function StaffStats() {
+  const t = pick(staffDict);
   const [s, setS] = useState<Stats | null>(null);
 
   useEffect(() => {
@@ -37,16 +40,15 @@ export default function StaffStats() {
     <div className="mx-auto max-w-5xl px-4 py-6">
       <header className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900">모니터링 통계</h1>
+          <h1 className="text-xl font-bold text-slate-900">{t.statsTitle}</h1>
           <p className="text-xs text-slate-400">
-            과거 실행 이력 전수 집계 · client_results{" "}
-            {s ? `${s.total.toLocaleString()}건` : ""} — 전부 승인·실행된 건
+            {t.statsSub(s ? t.statsCountUnit(s.total.toLocaleString()) : "")}
           </p>
         </div>
       </header>
 
       {!s ? (
-        <p className="text-slate-400">불러오는 중…</p>
+        <p className="text-slate-400">{t.loading}</p>
       ) : (
         <ModelPerformance s={s} onExportCsv={exportCsv} />
       )}

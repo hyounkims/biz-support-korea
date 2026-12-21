@@ -15,9 +15,11 @@
 import type { Stats } from "../domain/stats";
 import type { Verdict } from "../domain/types";
 import { InfoTip } from "./ui/Tooltip";
+import { pick } from "../i18n/lang";
+import { staffDict } from "../i18n/dict/staff";
 import {
   GRADE_COLOR,
-  PAST_TRACK_QUALIFIER,
+  pastTrackQualifier,
   REVIEW_TRACK_STYLE,
 } from "../domain/constants";
 
@@ -35,21 +37,22 @@ export default function ModelPerformance({
   /** CSV 내보내기 — 담당자 화면에만 준다(신청자에게는 필요 없다) */
   onExportCsv?: () => void;
 }) {
+  const t = pick(staffDict);
   return (
         <div className="space-y-4">
           {/* KPI — 성능 자리에는 판별력을 둔다 */}
           <div className={`grid grid-cols-2 gap-3 ${onExportCsv ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
-            <Kpi label="과거 실행 건수" value={s.total.toLocaleString()} />
+            <Kpi label={t.kpiTotal} value={s.total.toLocaleString()} />
             <Kpi
-              label="실제 부실률"
+              label={t.kpiDefault}
               value={`${s.actualDefault.pct}%`}
-              sub={`${s.actualDefault.count.toLocaleString()}건`}
+              sub={t.kpiCases(s.actualDefault.count.toLocaleString())}
               tone="bad"
             />
             <Kpi
-              label="부실 판별력"
+              label={t.kpiCapture}
               value={`${s.riskCapture.defaultSharePct}%`}
-              sub={`상위 ${s.riskCapture.topBandPct}% 구간이 포함`}
+              sub={t.kpiCaptureSub(s.riskCapture.topBandPct)}
               tone="good"
             />
             {onExportCsv && (
@@ -58,22 +61,22 @@ export default function ModelPerformance({
                   onClick={onExportCsv}
                   className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-50"
                 >
-                  통계 CSV 내보내기
+                  {t.exportStatsCsv}
                 </button>
               </div>
             )}
           </div>
 
           {/* 월별 실측 부실률 추이 */}
-          <Card title="월별 실측 부실률 추이">
+          <Card title={t.trendTitle}>
             <TrendChart trend={s.trend} />
             <p className="mt-3 text-xs leading-relaxed text-slate-400">
-              그 달에 실행된 건이 이후 실제로 부실이 된 비율입니다. 이전에는 월별 자동처리 비중을
-              보여줬는데, 컷이 전체 분포로 고정돼 있어 그 달의 위험 구성만 반영하는 값이었습니다.
+              {t.trendNote1}
               <br />
-              실행 건이 {TREND_MIN_COUNT}건 미만인 달은 값이 크게 튀어 제외했습니다(
-              {s.trend.length - s.trend.filter((t) => t.count >= TREND_MIN_COUNT).length}개월).
-              최근 실행 건은 관측 기간이 짧아 부실이 아직 드러나지 않았을 수 있습니다.
+              {t.trendNote2(
+                TREND_MIN_COUNT,
+                s.trend.length - s.trend.filter((x) => x.count >= TREND_MIN_COUNT).length,
+              )}
             </p>
           </Card>
 
@@ -83,7 +86,7 @@ export default function ModelPerformance({
               42,655건은 전부 실행된 건이라 판정이 나뉜 적이 없고, 트랙은 사후 환산이다
               (설계 §9.3 ⑨).
             */}
-            <Card title={`심사 트랙별 실제 부실률 (${PAST_TRACK_QUALIFIER} 환산)`}>
+            <Card title={t.trackCardTitle(pastTrackQualifier())}>
               <div className="space-y-3">
                 {s.riskBands.map((b) => (
                   <div key={b.verdict} className="space-y-1">
@@ -91,13 +94,13 @@ export default function ModelPerformance({
                       <span className="text-slate-700">
                         {REVIEW_TRACK_STYLE[b.verdict].track}
                         <span className="ml-1 text-xs text-slate-400">
-                          {b.count.toLocaleString()}건 ({b.pct}%)
+                          {t.trackBarCount(b.count.toLocaleString(), b.pct)}
                         </span>
                       </span>
                       <span
                         className={`font-semibold tabular-nums ${REVIEW_TRACK_STYLE[b.verdict].text}`}
                       >
-                        부실률 {b.defaultPct}%
+                        {t.trackBarDefault(b.defaultPct)}
                       </span>
                     </div>
                     {/* 막대는 부실률 기준 — 구간 비중이 아니라 위험도를 보여주는 게 목적이다 */}
@@ -111,49 +114,50 @@ export default function ModelPerformance({
                 ))}
               </div>
               <p className="mt-3 text-xs leading-relaxed text-slate-400">
-                전부 승인·실행된 건이므로 판정 분포는 없습니다. 트랙은 모형이 사후에 다시
-                평가해 <strong>지금 기준으로 환산</strong>한 구간이고(당시 이 절차로 심사된 것이
-                아닙니다), 막대는 그 구간의 <strong>실제 부실률</strong>입니다. 부실률 격차가
-                트랙을 나누는 근거입니다.
+                {t.trackCardNote1} <strong>{t.trackCardNoteStrong1}</strong>
+                {t.trackCardNote2} <strong>{t.trackCardNoteStrong2}</strong>
+                {t.trackCardNote3}
               </p>
             </Card>
 
             {/* 등급 분포 */}
-            <Card title="등급 분포">
+            <Card title={t.gradeTitle}>
               <GradeBars gradeDist={s.gradeDist} />
             </Card>
           </div>
 
           {/* calibration */}
-          <Card title="등급별 예측 부도확률 vs 실측 부실률 (Calibration)">
+          <Card title={t.calTitle}>
             <Calibration points={s.calibration} />
             {/* 차트 "읽는 법" 안내 — 고지가 아니라 조작·해석 설명이라 호버로 접는다.
                 아래 제외 개월 수·정책 변수 문구는 고지라 접지 않는다(설계 §1.1-4) */}
             <p className="mt-3 text-xs text-slate-400">
-              이 그래프 읽는 법
+              {t.calHelpLead}
               <InfoTip
-                label="Calibration 그래프 읽는 법"
-                content="등급이 낮아질수록(A→E) 실측 부실률이 단조 증가하면 모델이 위험을 올바르게 서열화하고 있음을 뜻합니다. 막대에 마우스를 올리면 등급별 표본 수와 예측·실측 값이 나옵니다."
+                label={t.calHelpLabel}
+                content={t.calHelpBody}
               />
             </p>
           </Card>
 
           {/* 정책 변수 — 성능 지표가 아니므로 KPI에서 내려 별도로 표기한다 */}
-          <Card title="운영 정책 변수">
+          <Card title={t.policyTitle}>
             <p className="text-sm tabular-nums text-slate-700">
-              신속심사 비중 <strong>{trackPct(s, "자동승인")}</strong>
-              <span className="ml-1 text-xs font-normal text-slate-400">(목표 70% 이상)</span>
+              {t.fastShareLabel} <strong>{trackPct(s, "자동승인")}</strong>
+              <span className="ml-1 text-xs font-normal text-slate-400">{t.fastTarget}</span>
               <span className="ml-2 text-xs font-normal text-slate-500">
-                — 인력을 정밀심사 {trackPct(s, "자동거절")}에 집중합니다.
+                {t.fastFocus(trackPct(s, "자동거절"))}
               </span>
             </p>
             <p className="mt-1 text-xs tabular-nums text-slate-400">
-              참고 · 경계 구간(일반심사) 밖 비중 {s.policyCutRate}%
+              {t.policyRef(s.policyCutRate)}
             </p>
             <p className="mt-2 text-xs leading-relaxed text-slate-500">
-              두 값 모두 <strong>허용 기준선을 어디에 두느냐로 정해지는 정책 변수</strong>이며
-              모형 성능 지표가 아닙니다. 기준선을 옮기면 비중도 함께 움직입니다. 모형 성능 근거는
-              위의 <strong>부실 판별력</strong>과 <strong>calibration</strong>입니다.
+              {t.policyNote1} <strong>{t.policyNoteStrong1}</strong>
+              {t.policyNote2} <strong>{t.policyNoteStrong2}</strong>
+              {t.policyNoteAnd}
+              <strong>{t.policyNoteStrong3}</strong>
+              {t.policyNoteEnd}
             </p>
           </Card>
         </div>
@@ -162,27 +166,28 @@ export default function ModelPerformance({
 
 /** 통계 CSV — 담당자 화면에서만 호출한다 */
 export function buildStatsCsv(s: Stats): string {
-  const lines: string[] = ["구분,항목,값"];
-  lines.push(`요약,과거 실행 건수,${s.total}`);
-    lines.push(`요약,실제 부실,${s.actualDefault.count}(${s.actualDefault.pct}%)`);
-    lines.push(`요약,폐업,${s.closedBusiness.count}(${s.closedBusiness.pct}%)`);
+  const t = pick(staffDict);
+  const lines: string[] = [t.csvStatsHeader];
+  lines.push(`${t.csvSummary},${t.csvTotal},${s.total}`);
+    lines.push(`${t.csvSummary},${t.csvActualDefault},${s.actualDefault.count}(${s.actualDefault.pct}%)`);
+    lines.push(`${t.csvSummary},${t.csvClosed},${s.closedBusiness.count}(${s.closedBusiness.pct}%)`);
     lines.push(
-      `요약,위험도 높음 구간의 부실 포함률(%),${s.riskCapture.defaultSharePct} (상위 ${s.riskCapture.topBandPct}%)`,
+      `${t.csvSummary},${t.csvCapture},${s.riskCapture.defaultSharePct} ${t.csvCaptureTop(s.riskCapture.topBandPct)}`,
     );
     const fast = s.riskBands.find((b) => b.verdict === "자동승인");
-    if (fast) lines.push(`요약,정책 변수 - 신속심사 비중(%),${fast.pct}`);
-    lines.push(`요약,정책 변수 - 경계 구간(일반심사) 밖 비중(%),${s.policyCutRate}`);
+    if (fast) lines.push(`${t.csvSummary},${t.csvFastShare},${fast.pct}`);
+    lines.push(`${t.csvSummary},${t.csvOutsideShare},${s.policyCutRate}`);
     s.riskBands.forEach((b) =>
       lines.push(
         // CSV 헤더·행에도 "지금 기준"을 넣는다 — 발표 자료에 옮겨 갈 문자열이다
-        `심사 트랙별 실제 부실률(${PAST_TRACK_QUALIFIER} 환산),${REVIEW_TRACK_STYLE[b.verdict].track},${b.count}건(${b.pct}%) 부실률 ${b.defaultPct}%`,
+        `${t.csvTrackHeader(pastTrackQualifier())},${REVIEW_TRACK_STYLE[b.verdict].track},${t.csvTrackRow(b.count, b.pct, b.defaultPct)}`,
       ),
     );
-    s.gradeDist.forEach((g) => lines.push(`등급분포,${g.grade},${g.count}`));
+    s.gradeDist.forEach((g) => lines.push(`${t.csvGradeDist},${g.grade},${g.count}`));
     s.calibration.forEach((c) =>
-      lines.push(`calibration,${c.grade},예측 ${c.predPd}% / 실측 ${c.actualPd}%`),
+      lines.push(`calibration,${c.grade},${t.csvCalPred(c.predPd, c.actualPd)}`),
     );
-    s.trend.forEach((t) => lines.push(`월별 실측 부실률,${t.month},${t.defaultPct}%`));
+    s.trend.forEach((x) => lines.push(`${t.csvTrend},${x.month},${x.defaultPct}%`));
     return lines.join("\r\n");
 }
 
@@ -198,6 +203,7 @@ export function buildStatsCsv(s: Stats): string {
 const TREND_MIN_COUNT = 50;
 
 function TrendChart({ trend: allTrend }: { trend: Stats["trend"] }) {
+  const tt = pick(staffDict);
   const trend = allTrend.filter((t) => t.count >= TREND_MIN_COUNT);
   const W = 720;
   const H = 200;
@@ -237,7 +243,7 @@ function TrendChart({ trend: allTrend }: { trend: Stats["trend"] }) {
           strokeDasharray="4 3"
         />
         <text x={W - P - 76} y={avgY - 4} fontSize="10" fill="#0f172a">
-          전체 평균 {avg.toFixed(1)}%
+          {tt.trendAvg(avg.toFixed(1))}
         </text>
         {/* 추이선 — 부실률이므로 위로 갈수록 나쁘다 */}
         <polyline points={points} fill="none" stroke="#e11d48" strokeWidth="2" />
@@ -256,7 +262,7 @@ function TrendChart({ trend: allTrend }: { trend: Stats["trend"] }) {
             <circle cx={xs(i)} cy={ys(t.defaultPct)} r={2.5} fill="#e11d48" />
             <circle cx={xs(i)} cy={ys(t.defaultPct)} r={9} fill="transparent">
               <title>
-                {`${t.month} · 부실률 ${t.defaultPct}% · 실행 ${t.count.toLocaleString()}건`}
+                {tt.trendPointTitle(t.month, t.defaultPct, t.count.toLocaleString())}
               </title>
             </circle>
           </g>
@@ -310,6 +316,7 @@ function GradeBars({ gradeDist }: { gradeDist: Stats["gradeDist"] }) {
 }
 
 function Calibration({ points }: { points: Stats["calibration"] }) {
+  const t = pick(staffDict);
   const max = Math.max(...points.flatMap((p) => [p.predPd, p.actualPd]), 1);
   return (
     <div>
@@ -323,7 +330,7 @@ function Calibration({ points }: { points: Stats["calibration"] }) {
           */
           <div
             key={p.grade}
-            title={`${p.grade}등급 · 표본 ${p.count.toLocaleString()}건 · 예측 ${p.predPd}% / 실측 ${p.actualPd}%`}
+            title={t.calBarTitle(p.grade, p.count.toLocaleString(), p.predPd, p.actualPd)}
             className="flex h-full flex-1 items-end justify-center gap-1"
           >
             <Bar value={p.predPd} max={max} className="bg-slate-400" />
@@ -344,10 +351,10 @@ function Calibration({ points }: { points: Stats["calibration"] }) {
       </div>
       <div className="mt-3 flex gap-4 text-xs text-slate-500">
         <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-slate-400" /> 예측 부도확률
+          <span className="h-2.5 w-2.5 rounded-full bg-slate-400" /> {t.calLegendPred}
         </span>
         <span className="flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" /> 실측 부실률
+          <span className="h-2.5 w-2.5 rounded-full bg-indigo-500" /> {t.calLegendActual}
         </span>
       </div>
     </div>

@@ -8,8 +8,11 @@
 import { useEffect, useState } from "react";
 import { NavLink, useLocation } from "react-router-dom";
 import { getReviewList, summarize, type ReviewSummary } from "../adapters/staff";
+import { pick } from "../i18n/lang";
+import { staffDict } from "../i18n/dict/staff";
 
 export default function StaffContextPanel() {
+  const t = pick(staffDict);
   const { pathname } = useLocation();
   const [summary, setSummary] = useState<ReviewSummary | null>(null);
   const [failed, setFailed] = useState(false);
@@ -35,26 +38,26 @@ export default function StaffContextPanel() {
     <div className="space-y-6">
       <section>
         <div className="mb-2 flex items-baseline justify-between gap-2">
-          <h2 className="text-sm font-bold text-slate-900">결정 대기</h2>
+          <h2 className="text-sm font-bold text-slate-900">{t.ctxAwaiting}</h2>
           <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700">
-            실시간
+            {t.ctxRealtime}
           </span>
         </div>
         {failed ? (
-          <p className="text-xs text-slate-400">불러오지 못했습니다.</p>
+          <p className="text-xs text-slate-400">{t.ctxFailed}</p>
         ) : (
           <>
             <p className="text-3xl font-bold tabular-nums text-slate-900">
               {summary ? summary.awaitingReview : "–"}
-              <span className="ml-1 text-sm font-medium text-slate-400">건</span>
+              <span className="ml-1 text-sm font-medium text-slate-400">{t.ctxUnit}</span>
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              모형 결과가 도착해 지금 판단할 수 있는 건입니다.
+              {t.ctxAwaitingNote}
             </p>
             <dl className="mt-3 space-y-1 text-sm">
-              <Row label="심사 중" value={summary?.scoring} tone="warn" />
-              <Row label="결정 완료" value={summary?.decided} tone="good" />
-              <Row label="전체 접수" value={summary?.total} />
+              <Row label={t.stageScoring} value={summary?.scoring} tone="warn" />
+              <Row label={t.stageDecided} value={summary?.decided} tone="good" />
+              <Row label={t.totalReceived} value={summary?.total} />
             </dl>
           </>
         )}
@@ -62,21 +65,21 @@ export default function StaffContextPanel() {
 
       {summary && summary.decided > 0 && (
         <section>
-          <h2 className="mb-2 text-sm font-bold text-slate-900">결정 내역</h2>
+          <h2 className="mb-2 text-sm font-bold text-slate-900">{t.ctxDecisions}</h2>
           <dl className="space-y-1 text-sm">
-            <Row label="승인 확정" value={summary.byDecision.approved} tone="good" />
-            <Row label="거절 확정" value={summary.byDecision.rejected} tone="bad" />
-            <Row label="보류" value={summary.byDecision.held} />
+            <Row label={t.ctxApproved} value={summary.byDecision.approved} tone="good" />
+            <Row label={t.ctxRejected} value={summary.byDecision.rejected} tone="bad" />
+            <Row label={t.ctxHeld} value={summary.byDecision.held} />
           </dl>
         </section>
       )}
 
       <section>
-        <h2 className="mb-2 text-sm font-bold text-slate-900">바로가기</h2>
+        <h2 className="mb-2 text-sm font-bold text-slate-900">{t.ctxShortcuts}</h2>
         <ul className="space-y-1">
           {[
-            { to: "/staff", label: "검토 리스트", end: true },
-            { to: "/staff/stats", label: "모니터링 통계" },
+            { to: "/staff", label: t.ctxLinkList, end: true },
+            { to: "/staff/stats", label: t.ctxLinkStats },
           ].map((l) => (
             <li key={l.to}>
               <NavLink
@@ -98,8 +101,8 @@ export default function StaffContextPanel() {
       </section>
 
       <p className="text-xs leading-relaxed text-slate-400">
-        과거 실행 사례(42,655건)는 처리 대상이 아니라 <strong>비교군</strong>입니다. 건 상세에서
-        검토 중인 건과 견주어 보여드립니다.
+        {t.ctxPastLead} <strong>{t.ctxPastStrong}</strong>
+        {t.ctxPastTail}
       </p>
     </div>
   );
@@ -114,6 +117,7 @@ function Row({
   value: number | undefined;
   tone?: "warn" | "good" | "bad";
 }) {
+  const t = pick(staffDict);
   const color =
     tone === "warn"
       ? "text-amber-600"
@@ -127,7 +131,7 @@ function Row({
       <dt className="text-xs text-slate-500">{label}</dt>
       <dd className={`font-semibold tabular-nums ${color}`}>
         {value ?? "–"}
-        <span className="ml-0.5 text-xs font-normal text-slate-400">건</span>
+        <span className="ml-0.5 text-xs font-normal text-slate-400">{t.ctxUnit}</span>
       </dd>
     </div>
   );

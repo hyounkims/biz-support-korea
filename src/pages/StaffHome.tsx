@@ -19,26 +19,55 @@ import { staticStatsAdapter } from "../adapters/stats";
 import type { Stats } from "../domain/stats";
 import type { Verdict } from "../domain/types";
 import { amountBandLabel } from "../domain/bands";
-import { DECISION_STYLE, PAST_TRACK_QUALIFIER, REVIEW_TRACK_STYLE } from "../domain/constants";
+import { DECISION_STYLE, pastTrackQualifier, REVIEW_TRACK_STYLE } from "../domain/constants";
 import TrackBadge from "../components/TrackBadge";
 import { InfoTip } from "../components/ui/Tooltip";
 import ModelModeBadge from "../components/ModelModeBadge";
+import { pick } from "../i18n/lang";
+import { tr } from "../i18n/glossary";
+import { staffDict } from "../i18n/dict/staff";
 
 type StageFilter = "all" | ReviewStage;
 /** 트랙 필터 — 트랙을 도입한 목적이 "인력을 정밀심사에 집중"이라 골라 볼 수 있어야 한다 */
 type TrackFilter = "all" | Verdict;
 
 const STAGE_BADGE: Record<ReviewStage, { label: string; className: string }> = {
-  scoring: { label: "심사 중", className: "bg-amber-100 text-amber-700" },
+  scoring: {
+    get label() {
+      return pick(staffDict).stageScoring;
+    },
+    className: "bg-amber-100 text-amber-700",
+  },
   // 기다리면 되는 건("심사 중")과 색을 다르게 준다 — 같은 배지였을 때 3.4일 된 건이
   // 방금 접수한 건과 구분되지 않았다
-  stalled: { label: "응답 지연", className: "bg-orange-200 text-orange-900" },
-  scoreError: { label: "심사 오류", className: "bg-rose-100 text-rose-700" },
-  awaitingReview: { label: "결정 대기", className: "bg-indigo-100 text-indigo-700" },
-  decided: { label: "결정 완료", className: "bg-emerald-100 text-emerald-700" },
+  stalled: {
+    get label() {
+      return pick(staffDict).stageStalled;
+    },
+    className: "bg-orange-200 text-orange-900",
+  },
+  scoreError: {
+    get label() {
+      return pick(staffDict).stageScoreError;
+    },
+    className: "bg-rose-100 text-rose-700",
+  },
+  awaitingReview: {
+    get label() {
+      return pick(staffDict).stageAwaitingReview;
+    },
+    className: "bg-indigo-100 text-indigo-700",
+  },
+  decided: {
+    get label() {
+      return pick(staffDict).stageDecided;
+    },
+    className: "bg-emerald-100 text-emerald-700",
+  },
 };
 
 export default function StaffHome() {
+  const t = pick(staffDict);
   const navigate = useNavigate();
   const [items, setItems] = useState<ReviewItem[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
@@ -65,19 +94,19 @@ export default function StaffHome() {
   function displayOf(i: ReviewItem) {
     if (i.result) {
       return {
-        industry: i.result.industryName,
-        region: i.result.region,
-        amount: `${i.result.amountManwon.toLocaleString()}만원`,
+        industry: tr(i.result.industryName),
+        region: tr(i.result.region),
+        amount: t.amountManwon(i.result.amountManwon),
         fromInput: false,
       };
     }
     const q = i.inputQuery;
     return {
-      industry: q?.industryName ?? q?.industryKey ?? "-",
-      region: q?.region ?? "-",
+      industry: tr(q?.industryName ?? q?.industryKey ?? "-"),
+      region: tr(q?.region ?? "-"),
       amount:
         q?.amountManwon != null
-          ? `${q.amountManwon.toLocaleString()}만원`
+          ? t.amountManwon(q.amountManwon)
           : q?.amountBand
             ? amountBandLabel(q.amountBand)
             : "-",
@@ -121,19 +150,7 @@ export default function StaffHome() {
   }, [items]);
 
   function exportCsv() {
-    const header = [
-      "신청번호",
-      "접수일시",
-      "단계",
-      "담당자 결정",
-      "업종",
-      "소재지",
-      "금액",
-      "예측PD(%)",
-      "등급",
-      "심사 트랙",
-      "값 출처",
-    ];
+    const header = t.csvHeader;
     const rows = filtered.map((i) => {
       const d = displayOf(i);
       return [
@@ -147,7 +164,7 @@ export default function StaffHome() {
         i.result ? i.result.pdPct.toFixed(2) : "",
         i.result?.grade ?? "",
         i.result ? REVIEW_TRACK_STYLE[i.result.verdict].newLabel : "",
-        d.fromInput ? "신청자 입력값" : "모형 결과",
+        d.fromInput ? t.csvFromInput : t.csvFromModel,
       ];
     });
     const csv = [header, ...rows]
@@ -177,9 +194,9 @@ export default function StaffHome() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-6">
       <header className="mb-6 border-b border-slate-200 pb-4">
-        <h1 className="text-xl font-bold text-slate-900">소상공인 금융지원 심사 운영</h1>
+        <h1 className="text-xl font-bold text-slate-900">{t.homeTitle}</h1>
         <p className="text-xs text-slate-400">
-          {new Date().toLocaleDateString("ko-KR")} · 심사지원부
+          {new Date().toLocaleDateString(t.dateLocale)} · {t.homeDept}
         </p>
       </header>
 
@@ -191,9 +208,9 @@ export default function StaffHome() {
       {/* ① 처리 현황 — 이 리스트(접수분) 실시간 */}
       <section>
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-800">처리 현황</h2>
+          <h2 className="text-sm font-semibold text-slate-800">{t.statusTitle}</h2>
           <span className="text-xs text-slate-400">
-            체험 화면에서 접수된 건 · 실시간 · 눌러서 리스트 거르기
+            {t.statusSub}
           </span>
         </div>
         {/*
@@ -203,34 +220,34 @@ export default function StaffHome() {
         */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
           <Metric
-            label="전체 접수"
+            label={t.totalReceived}
             value={summary.total}
             active={stage === "all"}
             onSelect={() => setStage("all")}
           />
           <Metric
-            label="결정 대기"
+            label={t.stageAwaitingReview}
             value={summary.awaitingReview}
             tone="info"
             active={stage === "awaitingReview"}
             onSelect={() => setStage("awaitingReview")}
           />
           <Metric
-            label="심사 중"
+            label={t.stageScoring}
             value={summary.scoring}
             tone="warn"
             active={stage === "scoring"}
             onSelect={() => setStage("scoring")}
           />
           <Metric
-            label="응답 지연"
+            label={t.stageStalled}
             value={summary.stalled}
             tone="bad"
             active={stage === "stalled"}
             onSelect={() => setStage("stalled")}
           />
           <Metric
-            label="결정 완료"
+            label={t.stageDecided}
             value={summary.decided}
             tone="good"
             active={stage === "decided"}
@@ -243,15 +260,17 @@ export default function StaffHome() {
         */}
         {summary.stalled > 0 && (
           <p className="mt-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs leading-relaxed text-orange-900">
-            <strong>모형 서버 응답이 {summary.stalled}건 지연 중입니다.</strong> 접수 후
-            {" "}{STALE_PENDING_MINUTES}분이 지나도 결과가 오지 않은 건입니다 — 서버 상태를
-            확인해 주세요. 결과가 늦게라도 도착하면 자동으로 반영됩니다.
+            <strong>{t.stalledStrong(summary.stalled)}</strong>{" "}
+            {t.stalledRest(STALE_PENDING_MINUTES)}
           </p>
         )}
         {summary.decided > 0 && (
           <p className="mt-2 text-xs text-slate-500">
-            결정 내역 — 승인 {summary.byDecision.approved}건 · 거절{" "}
-            {summary.byDecision.rejected}건 · 보류 {summary.byDecision.held}건
+            {t.decisionSummary(
+              summary.byDecision.approved,
+              summary.byDecision.rejected,
+              summary.byDecision.held,
+            )}
           </p>
         )}
       </section>
@@ -261,17 +280,17 @@ export default function StaffHome() {
         <div className="border-b border-slate-100 px-5 py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-slate-800">
-              검토 리스트 <span className="text-slate-400">({filtered.length}건)</span>
+              {t.listTitle} <span className="text-slate-400">{t.countUnit(filtered.length)}</span>
             </h2>
             <div className="flex flex-wrap items-center gap-2">
               <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
                 {(
                   [
-                    ["all", `전체 ${summary.total}`],
-                    ["awaitingReview", `결정 대기 ${summary.awaitingReview}`],
-                    ["scoring", `심사 중 ${summary.scoring}`],
-                    ["stalled", `응답 지연 ${summary.stalled}`],
-                    ["decided", `결정 완료 ${summary.decided}`],
+                    ["all", t.chipAll(summary.total)],
+                    ["awaitingReview", t.chipAwaiting(summary.awaitingReview)],
+                    ["scoring", t.chipScoring(summary.scoring)],
+                    ["stalled", t.chipStalled(summary.stalled)],
+                    ["decided", t.chipDecided(summary.decided)],
                   ] as [StageFilter, string][]
                 ).map(([key, label]) => (
                   <button
@@ -291,7 +310,7 @@ export default function StaffHome() {
               <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-xs">
                 {(
                   [
-                    ["all", `트랙 전체 ${[...trackCounts.values()].reduce((a, b) => a + b, 0)}`],
+                    ["all", t.trackAll([...trackCounts.values()].reduce((a, b) => a + b, 0))],
                     ...(["자동승인", "담당자검토", "자동거절"] as Verdict[]).map(
                       (v) =>
                         [v, `${REVIEW_TRACK_STYLE[v].track} ${trackCounts.get(v) ?? 0}`] as [
@@ -325,13 +344,13 @@ export default function StaffHome() {
                   value={keyword}
                   onChange={(e) => setKeyword(e.target.value)}
                   onKeyDown={(e) => e.key === "Escape" && setKeyword("")}
-                  placeholder="업종·소재지·신청번호 필터"
+                  placeholder={t.filterPlaceholder}
                   className="w-full rounded-lg border border-slate-300 py-1.5 pl-3 pr-9 text-sm focus:border-slate-500 focus:outline-none"
                 />
                 {keyword !== "" && (
                   <button
                     type="button"
-                    aria-label="필터 지우기"
+                    aria-label={t.clearFilter}
                     onClick={() => setKeyword("")}
                     className="absolute right-0 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center text-slate-400 transition hover:text-slate-700"
                   >
@@ -350,13 +369,13 @@ export default function StaffHome() {
                 onClick={load}
                 className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
               >
-                새로고침
+                {t.refresh}
               </button>
               <button
                 onClick={exportCsv}
                 className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-medium text-slate-600 hover:bg-slate-50"
               >
-                CSV 내보내기
+                {t.exportCsv}
               </button>
             </div>
           </div>
@@ -365,21 +384,21 @@ export default function StaffHome() {
             (고지·면책 문구는 접지 않는다. 설계 §1.1-4)
           */}
           <p className="mt-1.5 text-xs text-slate-400">
-            이 리스트가 어떻게 채워지나요?
+            {t.listHelpLead}
             <InfoTip
-              label="검토 리스트 동작 설명"
-              content="신청자가 접수하면 이 리스트에 추가되고, 모형 심사가 끝나면 결과가 붙습니다. 담당자가 결정하면 결정 완료로 바뀝니다. 과거 실행 사례는 건 상세에서 비교군으로 보여드립니다."
+              label={t.listHelpLabel}
+              content={t.listHelpBody}
             />
           </p>
         </div>
 
         {loading ? (
-          <p className="p-5 text-slate-400">불러오는 중…</p>
+          <p className="p-5 text-slate-400">{t.loading}</p>
         ) : filtered.length === 0 ? (
           <p className="p-5 text-slate-400">
             {items.length === 0
-              ? "아직 접수된 건이 없습니다. 신청자 화면에서 조건을 입력하고 [실제 심사 받기]를 눌러보세요."
-              : "이 조건에 맞는 건이 없습니다."}
+              ? t.emptyNone
+              : t.emptyFiltered}
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -387,14 +406,14 @@ export default function StaffHome() {
               {/* 머리글도 nowrap — "심사 트랙"이 두 줄로 접히면 헤더 높이가 커진다 */}
               <thead className="bg-slate-50 text-left text-xs text-slate-500">
                 <tr className="whitespace-nowrap">
-                  <th className="px-4 py-2.5 font-medium">접수일시</th>
-                  <th className="px-4 py-2.5 font-medium">신청번호</th>
-                  <th className="min-w-[7rem] px-4 py-2.5 font-medium">업종</th>
-                  <th className="min-w-[7rem] px-4 py-2.5 font-medium">소재지</th>
-                  <th className="px-4 py-2.5 font-medium">금액</th>
-                  <th className="px-4 py-2.5 text-right font-medium">예측PD</th>
-                  <th className="px-4 py-2.5 font-medium">심사 트랙</th>
-                  <th className="px-4 py-2.5 font-medium">단계</th>
+                  <th className="px-4 py-2.5 font-medium">{t.thReceivedAt}</th>
+                  <th className="px-4 py-2.5 font-medium">{t.thLookupId}</th>
+                  <th className="min-w-[7rem] px-4 py-2.5 font-medium">{t.thIndustry}</th>
+                  <th className="min-w-[7rem] px-4 py-2.5 font-medium">{t.thRegion}</th>
+                  <th className="px-4 py-2.5 font-medium">{t.thAmount}</th>
+                  <th className="px-4 py-2.5 text-right font-medium">{t.thPd}</th>
+                  <th className="px-4 py-2.5 font-medium">{t.thTrack}</th>
+                  <th className="px-4 py-2.5 font-medium">{t.thStage}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -417,7 +436,7 @@ export default function StaffHome() {
                       <td className="min-w-[7rem] px-4 py-3 text-slate-700">
                         {d.industry}
                         {d.fromInput && (
-                          <span className="ml-1 text-xs text-slate-400">(입력값)</span>
+                          <span className="ml-1 text-xs text-slate-400">{t.inputValue}</span>
                         )}
                       </td>
                       <td className="min-w-[7rem] whitespace-nowrap px-4 py-3 text-slate-700">
@@ -468,8 +487,11 @@ export default function StaffHome() {
         {!loading && filtered.length > PAGE_SIZE && (
           <div className="flex items-center justify-between border-t border-slate-100 px-4 py-3 text-sm text-slate-500">
             <span>
-              {filtered.length.toLocaleString()}건 중 {(page - 1) * PAGE_SIZE + 1}–
-              {Math.min(page * PAGE_SIZE, filtered.length).toLocaleString()}
+              {t.pageOf(
+                filtered.length.toLocaleString(),
+                (page - 1) * PAGE_SIZE + 1,
+                Math.min(page * PAGE_SIZE, filtered.length).toLocaleString(),
+              )}
             </span>
             <div className="flex items-center gap-2">
               <button
@@ -478,7 +500,7 @@ export default function StaffHome() {
                 disabled={page <= 1}
                 className="rounded-md border border-slate-200 px-2.5 py-1 font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                이전
+                {t.prev}
               </button>
               <span className="tabular-nums">
                 {page} / {pageCount}
@@ -489,7 +511,7 @@ export default function StaffHome() {
                 disabled={page >= pageCount}
                 className="rounded-md border border-slate-200 px-2.5 py-1 font-medium text-slate-600 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                다음
+                {t.next}
               </button>
             </div>
           </div>
@@ -504,28 +526,27 @@ export default function StaffHome() {
       <section className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-5">
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-800">
-            비교 기준 — 과거 실행 사례
+            {t.pastTitle}
           </h2>
           <span className="text-xs text-slate-400">
-            client_results 전수 {stats?.total.toLocaleString()}건 (2023-01~)
+            {t.pastTotal(stats?.total.toLocaleString() ?? "")}
           </span>
         </div>
         <p className="mb-3 text-xs leading-relaxed text-slate-500">
-          <strong>전부 승인·실행된 건</strong>이라 판정 분포는 없습니다. 실행 후 실제로 어떻게
-          됐는지가 판단 근거입니다 — 건 상세에서 검토 중인 건을 이 집단의 평균·전례 한계와
-          비교해 보여드립니다.
+          <strong>{t.pastNoteStrong}</strong>
+          {t.pastNoteRest}
         </p>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          <MiniStat label="전체 실행" value={stats?.total} />
+          <MiniStat label={t.miniTotal} value={stats?.total} />
           <MiniStat
-            label="실제 부실"
+            label={t.miniDefault}
             value={stats?.actualDefault.count}
             pct={stats?.actualDefault.pct}
             tone="bad"
           />
           <MiniStat
-            label="폐업"
+            label={t.miniClosed}
             value={stats?.closedBusiness.count}
             pct={stats?.closedBusiness.pct}
           />
@@ -541,9 +562,9 @@ export default function StaffHome() {
         */}
         <div className="mt-4">
           <h3 className="mb-2 text-xs font-semibold text-slate-700">
-            심사 트랙별 실제 부실률{" "}
+            {t.trackDefaultTitle}{" "}
             <span className="font-normal text-slate-400">
-              (과거 건을 {PAST_TRACK_QUALIFIER}으로 환산)
+              {t.trackDefaultSub(pastTrackQualifier())}
             </span>
           </h3>
           <div className="overflow-hidden rounded-lg border border-slate-200 bg-white">
@@ -553,10 +574,10 @@ export default function StaffHome() {
                   {/* 여기엔 "지금 기준"을 다시 쓰지 않는다 — 바로 위 표 제목이 이미 같은
                       말을 한다. 설계가 요구하는 세 자리(표 제목·행 라벨·CSV 헤더)는
                       그대로 지킨다: 제목은 위 h3, 행 라벨은 아래 배지, CSV는 exportCsv */}
-                  <th className="px-3 py-2 font-medium">심사 트랙</th>
-                  <th className="px-3 py-2 text-right font-medium">건수</th>
-                  <th className="px-3 py-2 text-right font-medium">비중</th>
-                  <th className="px-3 py-2 text-right font-medium">실제 부실률</th>
+                  <th className="px-3 py-2 font-medium">{t.thTrack}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t.thCount}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t.thShare}</th>
+                  <th className="px-3 py-2 text-right font-medium">{t.thDefaultRate}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -566,7 +587,7 @@ export default function StaffHome() {
                       <span
                         className={`rounded px-1.5 py-0.5 text-xs font-semibold ${REVIEW_TRACK_STYLE[b.verdict].badge}`}
                       >
-                        {PAST_TRACK_QUALIFIER} {REVIEW_TRACK_STYLE[b.verdict].pastLabel}
+                        {pastTrackQualifier()} {REVIEW_TRACK_STYLE[b.verdict].pastLabel}
                       </span>
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums text-slate-600">
@@ -587,9 +608,9 @@ export default function StaffHome() {
           </div>
           {stats && (
             <p className="mt-2 text-xs leading-relaxed text-slate-600">
-              정밀심사 구간(상위 {stats.riskCapture.topBandPct}%)이 전체 부실의{" "}
-              <strong>{stats.riskCapture.defaultSharePct}%</strong>를 포함합니다 — 인력을 어디에
-              집중해야 하는지, 그리고 모형이 실제 부실을 얼마나 걸러내는지가 이 표에 드러납니다.
+              {t.captureLead(stats.riskCapture.topBandPct)}{" "}
+              <strong>{stats.riskCapture.defaultSharePct}%</strong>
+              {t.captureTail}
             </p>
           )}
         </div>
@@ -604,15 +625,12 @@ export default function StaffHome() {
         */}
         <div className="mt-4 border-t border-slate-200 pt-3 text-xs leading-relaxed text-slate-500">
           <p className="tabular-nums">
-            신속심사 비중 <strong className="text-slate-700">{fastTrackPct}</strong>{" "}
-            <span className="text-slate-400">(목표 70% 이상)</span> — 인력을 정밀심사{" "}
-            {precisePct}에 집중합니다.
+            {t.fastShareLabel} <strong className="text-slate-700">{fastTrackPct}</strong>{" "}
+            <span className="text-slate-400">{t.fastTarget}</span> {t.fastFocus(precisePct)}
           </p>
           <p className="mt-1 tabular-nums text-slate-400">
-            참고 · 경계 구간(일반심사) 밖 비중 {stats?.policyCutRate.toFixed(1)}% — 두 값 모두
-            허용 기준선을 어디에 두느냐로 정해지는 <strong>운영 정책 변수</strong>이며 모형 성능
-            지표가 아닙니다. 성능 근거는 위의 부실률 판별력과 등급별 예측·실측 일치도
-            (모니터링 통계)입니다.
+            {t.refLead(stats?.policyCutRate.toFixed(1) ?? "")} <strong>{t.refStrong}</strong>
+            {t.refTail}
           </p>
         </div>
       </section>
@@ -621,11 +639,16 @@ export default function StaffHome() {
 }
 
 function formatDateTime(iso: string): string {
+  const t = pick(staffDict);
   const d = new Date(iso);
-  return `${d.getMonth() + 1}. ${d.getDate()}. ${d.toLocaleTimeString("ko-KR", {
-    hour: "2-digit",
-    minute: "2-digit",
-  })}`;
+  return t.dateTimeFmt(
+    d.getMonth() + 1,
+    d.getDate(),
+    d.toLocaleTimeString(t.dateLocale, {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+  );
 }
 
 /**
@@ -683,6 +706,7 @@ function Metric({
  * `navigator.clipboard`는 HTTPS/localhost에서만 동작하므로 실패를 조용히 넘기지 않는다.
  */
 function CopyButton({ value }: { value: string }) {
+  const t = pick(staffDict);
   const [copied, setCopied] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -710,8 +734,8 @@ function CopyButton({ value }: { value: string }) {
   return (
     <button
       type="button"
-      aria-label="신청번호 복사"
-      title={failed ? "복사할 수 없습니다 — 번호를 직접 선택해 주세요" : "신청번호 복사"}
+      aria-label={t.copyLabel}
+      title={failed ? t.copyFailedTitle : t.copyLabel}
       onClick={copy}
       className={`ml-1.5 inline-flex h-6 w-6 items-center justify-center rounded align-middle transition hover:bg-slate-100 ${
         failed ? "text-rose-500" : "text-slate-400 hover:text-slate-700"
@@ -741,8 +765,8 @@ function CopyButton({ value }: { value: string }) {
           />
         </svg>
       )}
-      {copied && <span className="sr-only">복사됨</span>}
-      {failed && <span className="sr-only">복사 실패</span>}
+      {copied && <span className="sr-only">{t.copied}</span>}
+      {failed && <span className="sr-only">{t.copyFailed}</span>}
     </button>
   );
 }
