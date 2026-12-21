@@ -31,6 +31,8 @@ import {
 } from "../domain/bands";
 import { formatManwon, formatYears } from "../lib/format";
 import { loadDetailStats, resolveIndustryKey } from "./taxonomy";
+import { pick } from "../i18n/lang";
+import { domainDict } from "../i18n/dict/domain";
 
 /**
  * 평균 대비 ±10% 안이면 "비슷함"으로 본다.
@@ -44,9 +46,15 @@ export const NEAR_THRESHOLD_PCT = 10;
 const MAX_RECOMMENDATIONS = 2;
 
 const DIMENSION_LABEL: Record<DimensionKey, string> = {
-  bizAge: "업력",
-  sales: "연매출",
-  amount: "희망금액",
+  get bizAge() {
+    return pick(domainDict).detail.dimension.bizAge;
+  },
+  get sales() {
+    return pick(domainDict).detail.dimension.sales;
+  },
+  get amount() {
+    return pick(domainDict).detail.dimension.amount;
+  },
 };
 
 /** 방향: 클수록 유리한가(업력·연매출) 작을수록 유리한가(희망금액) */
@@ -159,10 +167,9 @@ function myValuePhrase(
   bandLabel: string,
   format: (v: number) => string,
 ): string {
-  if (d.myValue == null) return "이 건은 해당 정보가 원천에 없습니다";
-  return d.isFallback
-    ? `선택하신 구간은 '${bandLabel}'입니다`
-    : `귀하는 ${format(d.myValue)}입니다`;
+  const t = pick(domainDict).detail;
+  if (d.myValue == null) return t.noSource;
+  return d.isFallback ? t.selectedBand(bandLabel) : t.yourValue(format(d.myValue));
 }
 
 function buildRecommendations(
@@ -172,6 +179,7 @@ function buildRecommendations(
 ): LeverRecommendation[] {
   const byKey = new Map(dimensions.map((d) => [d.dimension, d]));
   const candidates: LeverRecommendation[] = [];
+  const t = pick(domainDict).detail;
 
   const age = byKey.get("bizAge");
   if (age && age.shortfallPct > 0) {
@@ -179,13 +187,12 @@ function buildRecommendations(
     // 그래서 업력 부족은 서류 준비 추천으로 흡수한다.
     candidates.push({
       kind: "documents",
-      title: "업력이 짧은 편입니다 — 안정성을 보여주는 서류를 꼼꼼히 준비하세요",
-      detail:
-        `같은 조건 신청자의 평균 업력은 ${formatYears(baseline.bizAgeYears.mean)}` +
-        `(중위값 ${formatYears(baseline.bizAgeYears.median)})인데 ` +
-        `${myValuePhrase(age, ageBandLabel(query.bizAgeBand), formatYears)}. ` +
-        `업력은 단기간에 늘릴 수 없으므로, 매출 증빙·거래처 계약서·임대차 계약서처럼 ` +
-        `사업의 지속성과 안정성을 보여주는 자료를 빠짐없이 준비하는 것이 도움이 됩니다.`,
+      title: t.ageTitle,
+      detail: t.ageDetail(
+        formatYears(baseline.bizAgeYears.mean),
+        formatYears(baseline.bizAgeYears.median),
+        myValuePhrase(age, ageBandLabel(query.bizAgeBand), formatYears),
+      ),
       shortfallPct: age.shortfallPct,
     });
   }
@@ -194,13 +201,12 @@ function buildRecommendations(
   if (sales && sales.shortfallPct > 0) {
     candidates.push({
       kind: "sales",
-      title: "연매출 규모가 평균보다 작습니다",
-      detail:
-        `같은 조건 신청자의 평균 연매출은 ${formatManwon(baseline.salesManwon.mean)}` +
-        `(중위값 ${formatManwon(baseline.salesManwon.median)})인데 ` +
-        `${myValuePhrase(sales, salesBandLabel(query.salesBand), formatManwon)}. ` +
-        `카드·현금·온라인 매출이 신고 매출에 모두 반영됐는지 먼저 확인해 보세요. ` +
-        `최근 매출이 늘고 있다면 그 추세를 함께 제출하는 것이 유리할 수 있습니다.`,
+      title: t.salesTitle,
+      detail: t.salesDetail(
+        formatManwon(baseline.salesManwon.mean),
+        formatManwon(baseline.salesManwon.median),
+        myValuePhrase(sales, salesBandLabel(query.salesBand), formatManwon),
+      ),
       shortfallPct: sales.shortfallPct,
     });
   }
@@ -223,21 +229,17 @@ function buildRecommendations(
     let ratioNote = "";
     if (myRatio != null && groupRatio != null) {
       ratioNote =
-        ` 매출 대비 신청금액 비율로 보면 귀하는 ${myRatio.toFixed(0)}%, ` +
-        `이 집단 평균은 ${groupRatio.toFixed(0)}%입니다.` +
-        (myRatio <= groupRatio
-          ? " 비율 자체는 평균보다 낮아 상환부담이 무리한 수준은 아닙니다."
-          : "");
+        t.ratioNote(myRatio.toFixed(0), groupRatio.toFixed(0)) + (myRatio <= groupRatio ? t.ratioLow : "");
     }
     candidates.push({
       kind: "amount",
-      title: "희망금액이 평균보다 큽니다",
-      detail:
-        `같은 조건 신청자의 평균 신청금액은 ${formatManwon(baseline.amountManwon.mean)}` +
-        `(중위값 ${formatManwon(baseline.amountManwon.median)})인데 ` +
-        `${myValuePhrase(amount, amountBandLabel(query.amountBand), formatManwon)}.` +
-        ratioNote +
-        ` 금액을 조정하면 상환부담이 줄어 심사에 유리할 수 있습니다.`,
+      title: t.amountTitle,
+      detail: t.amountDetail(
+        formatManwon(baseline.amountManwon.mean),
+        formatManwon(baseline.amountManwon.median),
+        myValuePhrase(amount, amountBandLabel(query.amountBand), formatManwon),
+        ratioNote,
+      ),
       shortfallPct: amount.shortfallPct,
     });
   }

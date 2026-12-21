@@ -29,7 +29,8 @@ import type {
   ScoringRequest,
 } from "./types";
 import { resolveAmount, resolveSales, resolveAge } from "./bands";
-import { eulReul, eunNeun, iGa } from "../lib/josa";
+import { pick } from "../i18n/lang";
+import { domainDict } from "../i18n/dict/domain";
 import type { ScoringExtras } from "./query";
 
 /** 폼 상태 — 입력칸이므로 전부 문자열로 들고, 제출 시점에 숫자로 바꾼다 */
@@ -53,19 +54,45 @@ export type ApplyField = keyof ApplyForm;
 
 /** 화면 표기용 라벨 — 오류 메시지와 근사 표기가 같은 이름을 쓰게 한다 */
 export const APPLY_LABEL: Record<ApplyField, string> = {
-  creditScore: "CB신용평점",
-  sohoScore: "SOHO신용평점",
-  industryCode: "표준산업분류코드",
-  fundType: "정책자금명",
-  principalWon: "총납입대상원금",
-  salesY1Won: "매출액 (작년)",
-  salesY2Won: "매출액 (재작년)",
-  salesY3Won: "매출액 (3년 전)",
-  openedYm: "개업일자",
-  region: "사업장소재지",
-  ownershipType: "사업장소유구분",
-  employeeCount: "상시근로자수",
-  priorFundHistory: "과거 정책자금 이력",
+  get creditScore() {
+    return pick(domainDict).applyLabel.creditScore;
+  },
+  get sohoScore() {
+    return pick(domainDict).applyLabel.sohoScore;
+  },
+  get industryCode() {
+    return pick(domainDict).applyLabel.industryCode;
+  },
+  get fundType() {
+    return pick(domainDict).applyLabel.fundType;
+  },
+  get principalWon() {
+    return pick(domainDict).applyLabel.principalWon;
+  },
+  get salesY1Won() {
+    return pick(domainDict).applyLabel.salesY1Won;
+  },
+  get salesY2Won() {
+    return pick(domainDict).applyLabel.salesY2Won;
+  },
+  get salesY3Won() {
+    return pick(domainDict).applyLabel.salesY3Won;
+  },
+  get openedYm() {
+    return pick(domainDict).applyLabel.openedYm;
+  },
+  get region() {
+    return pick(domainDict).applyLabel.region;
+  },
+  get ownershipType() {
+    return pick(domainDict).applyLabel.ownershipType;
+  },
+  get employeeCount() {
+    return pick(domainDict).applyLabel.employeeCount;
+  },
+  get priorFundHistory() {
+    return pick(domainDict).applyLabel.priorFundHistory;
+  },
 };
 
 /**
@@ -277,16 +304,17 @@ export type ApplyErrors = Partial<Record<ApplyField, string>>;
 /** 숫자 한 칸 검증 — 범위는 데이터(`fieldRanges`)에서 온다 */
 function checkNumber(raw: string, label: string, range: FieldRange): string | null {
   const v = parseNumberAllowZero(raw);
-  if (v == null) return `${eulReul(label)} 입력해 주세요.`;
-  if (!range.allowZero && v <= 0) return `${eunNeun(label)} 0보다 커야 합니다.`;
+  const m = pick(domainDict).validation;
+  if (v == null) return m.enterNumber(label);
+  if (!range.allowZero && v <= 0) return m.mustBePositive(label);
   // 하한은 0을 제외한 p1을 쓴다 — SOHO신용평점처럼 원천에 0이 섞인 필드에서
   // min을 하한으로 쓰면 명백한 오입력을 통과시킨다.
   const lo = range.allowZero ? range.min : Math.min(range.p1, range.min > 0 ? range.min : range.p1);
   if (v < lo) {
-    return `${iGa(label)} 너무 작습니다. (실제 사례 최소 ${Math.round(lo).toLocaleString()})`;
+    return m.tooSmall(label, Math.round(lo).toLocaleString());
   }
   if (v > range.max) {
-    return `${iGa(label)} 너무 큽니다. (실제 사례 최대 ${Math.round(range.max).toLocaleString()})`;
+    return m.tooLarge(label, Math.round(range.max).toLocaleString());
   }
   return null;
 }
@@ -294,14 +322,15 @@ function checkNumber(raw: string, label: string, range: FieldRange): string | nu
 /** 개업일자 YYYYMM — 형식과 "미래가 아닌가"만 본다 */
 function checkOpenedYm(raw: string, today: Date): string | null {
   const t = raw.trim();
-  if (t === "") return "개업일자를 입력해 주세요.";
-  if (!/^\d{6}$/.test(t)) return "개업일자는 YYYYMM 6자리로 입력해 주세요. (예: 202006)";
+  const m = pick(domainDict).validation;
+  if (t === "") return m.openedYmEmpty;
+  if (!/^\d{6}$/.test(t)) return m.openedYmFormat;
   const year = Number(t.slice(0, 4));
   const month = Number(t.slice(4, 6));
-  if (month < 1 || month > 12) return "월은 01~12 사이여야 합니다.";
-  if (year < 1900) return "개업 연도를 확인해 주세요.";
+  if (month < 1 || month > 12) return m.openedYmMonth;
+  if (year < 1900) return m.openedYmYear;
   const thisYm = today.getFullYear() * 100 + (today.getMonth() + 1);
-  if (year * 100 + month > thisYm) return "개업일자가 미래로 되어 있습니다.";
+  if (year * 100 + month > thisYm) return m.openedYmFuture;
   return null;
 }
 
@@ -318,6 +347,7 @@ export function validateApplyForm(
   today = new Date(),
 ): ApplyErrors {
   const e: ApplyErrors = {};
+  const m = pick(domainDict).validation;
 
   for (const [field, key] of Object.entries(RANGE_OF) as [ApplyField, FieldRangeKey][]) {
     // 선택 입력은 비워도 된다. 다만 **입력했다면 범위는 검증한다** —
@@ -333,19 +363,19 @@ export function validateApplyForm(
 
   // 표준산업분류코드는 5자리다. rollup 선택자는 검색으로 고르므로 여기서 빈 값이면 미선택.
   if (form.industryCode.trim() === "") {
-    e.industryCode = "표준산업분류코드가 필요합니다. 업종을 검색해 골라 주세요.";
+    e.industryCode = m.industryCodeEmpty;
   } else if (!/^\d{5}$/.test(form.industryCode.trim())) {
-    e.industryCode = "표준산업분류코드는 숫자 5자리입니다.";
+    e.industryCode = m.industryCodeFormat;
   }
 
-  if (form.fundType.trim() === "") e.fundType = "정책자금명을 선택해 주세요.";
-  if (form.region.trim() === "") e.region = "사업장소재지를 선택해 주세요.";
+  if (form.fundType.trim() === "") e.fundType = m.fundTypeEmpty;
+  if (form.region.trim() === "") e.region = m.regionEmpty;
 
   // 소유구분은 데이터에 있는 값만 받는다 — 임의 문자열이 모형 피처로 넘어가지 않게.
   if (form.ownershipType.trim() === "") {
-    e.ownershipType = "사업장소유구분을 선택해 주세요.";
+    e.ownershipType = m.ownershipEmpty;
   } else if (!ownershipTypes.some((o) => o.value === form.ownershipType)) {
-    e.ownershipType = "선택할 수 없는 값입니다.";
+    e.ownershipType = m.invalidChoice;
   }
 
   // 과거 정책자금 이력도 서버가 받지 않는다 — 고르지 않아도 통과시킨다.
@@ -353,7 +383,7 @@ export function validateApplyForm(
     form.priorFundHistory !== "" &&
     !["none", "onTime", "delinquent"].includes(form.priorFundHistory)
   ) {
-    e.priorFundHistory = "선택할 수 없는 값입니다.";
+    e.priorFundHistory = m.invalidChoice;
   }
 
   return e;
