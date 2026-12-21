@@ -8,6 +8,9 @@
  */
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { PIPELINE_STEPS } from "../domain/pipeline";
+import { pick } from "../i18n/lang";
+import { useLang } from "../i18n/LanguageProvider";
+import { shellDict } from "../i18n/dict/shell";
 
 interface NavItem {
   to: string;
@@ -16,11 +19,14 @@ interface NavItem {
   end?: boolean;
 }
 
-const STAFF_ITEMS: NavItem[] = [
-  // 신규 신청 목록은 /staff 통합 큐로 흡수됐다
-  { to: "/staff", label: "검토 리스트", end: true },
-  { to: "/staff/stats", label: "모니터링 통계" },
-];
+function staffItems(): NavItem[] {
+  const t = pick(shellDict);
+  return [
+    // 신규 신청 목록은 /staff 통합 큐로 흡수됐다
+    { to: "/staff", label: t.staffReviewList, end: true },
+    { to: "/staff/stats", label: t.staffStats },
+  ];
+}
 
 export default function SideNav({
   step,
@@ -33,6 +39,8 @@ export default function SideNav({
   onGoToStep: (n: number) => void;
   staffStepUnlocked: boolean;
 }) {
+  const t = pick(shellDict);
+  const { lang, setLang } = useLang();
   const { pathname } = useLocation();
   const isStaff = pathname.startsWith("/staff");
 
@@ -41,7 +49,7 @@ export default function SideNav({
       <div className="flex flex-col gap-4 p-4 lg:sticky lg:top-10 lg:h-[calc(100vh-2.5rem)] lg:overflow-y-auto lg:p-5">
         <Link
           to="/"
-          title="처음 화면(설명)으로"
+          title={t.homeTitle}
           className="hidden items-center gap-2 rounded-lg px-1 py-1 -mx-1 transition hover:bg-slate-100 lg:flex"
         >
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-700 text-white">
@@ -60,18 +68,26 @@ export default function SideNav({
             </svg>
           </span>
           <p className="text-sm font-bold leading-snug text-brand-700">
-            소상공인
+            {t.brand1}
             <br />
-            금융지원 체험
+            {t.brand2}
           </p>
         </Link>
 
         {/* 모드 전환 */}
         <div>
-          <p className="mb-1.5 hidden text-xs font-medium text-slate-400 lg:block">모드</p>
+          <p className="mb-1.5 hidden text-xs font-medium text-slate-400 lg:block">{t.modeLabel}</p>
           <div className="inline-flex w-full rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-sm">
-            <ModeLink to="/start" active={!isStaff} label="신청자" />
-            <ModeLink to="/staff" active={isStaff} label="담당자" />
+            <ModeLink to="/start" active={!isStaff} label={t.applicant} />
+            <ModeLink to="/staff" active={isStaff} label={t.staff} />
+          </div>
+          <div
+            className="mt-2 inline-flex w-full rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-sm"
+            role="group"
+            aria-label={t.languageLabel}
+          >
+            <LangButton active={lang === "ko"} onClick={() => setLang("ko")} label="KO" />
+            <LangButton active={lang === "en"} onClick={() => setLang("en")} label="EN" />
           </div>
         </div>
 
@@ -82,10 +98,10 @@ export default function SideNav({
           메우던 압축 "진행 상황" 박스는 중복이 되어 없앴다.
         */}
         <div className="min-w-0">
-          <p className="mb-1.5 hidden text-xs font-medium text-slate-400 lg:block">화면</p>
+          <p className="mb-1.5 hidden text-xs font-medium text-slate-400 lg:block">{t.screenLabel}</p>
           {isStaff ? (
             <ul className="flex flex-wrap gap-1 lg:flex-col">
-              {STAFF_ITEMS.map((it) => (
+              {staffItems().map((it) => (
                 <li key={it.to}>
                   <NavLink
                     to={it.to}
@@ -114,7 +130,7 @@ export default function SideNav({
         </div>
 
         <p className="mt-auto hidden text-xs leading-relaxed text-slate-400 lg:block">
-          로그인 없이 누구나 이용할 수 있는 체험 화면입니다.
+          {t.noLoginNote}
         </p>
       </div>
     </nav>
@@ -212,5 +228,20 @@ function ModeLink({ to, active, label }: { to: string; active: boolean; label: s
     >
       {label}
     </NavLink>
+  );
+}
+
+function LangButton({ active, onClick, label }: { active: boolean; onClick: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={`flex-1 rounded-md px-3 py-1.5 text-center font-medium transition ${
+        active ? "bg-brand-700 text-white" : "text-slate-500 hover:text-slate-700"
+      }`}
+    >
+      {label}
+    </button>
   );
 }

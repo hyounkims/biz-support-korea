@@ -11,6 +11,8 @@
  *   `staff`     — broker·result backend 상태까지. 지연 원인을 바로 봐야 한다
  */
 import { useEffect, useState } from "react";
+import { pick } from "../i18n/lang";
+import { shellDict } from "../i18n/dict/shell";
 import { getModelHealth, isMockMode, type ModelHealth } from "../adapters/modelHealth";
 
 export default function ModelModeBadge({
@@ -18,6 +20,7 @@ export default function ModelModeBadge({
 }: {
   variant?: "applicant" | "staff";
 }) {
+  const t = pick(shellDict);
   const [health, setHealth] = useState<ModelHealth | null>(null);
 
   useEffect(() => {
@@ -31,8 +34,8 @@ export default function ModelModeBadge({
     if (variant !== "staff") return null;
     return (
       <p className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs leading-relaxed text-orange-900">
-        <strong>모형 서버에 연결할 수 없습니다.</strong>{" "}
-        {health.configured ? health.reason : "서버 주소가 설정되지 않았습니다."}
+        <strong>{t.mmUnreachable}</strong>{" "}
+        {health.configured ? health.reason : t.mmNotConfigured}
       </p>
     );
   }
@@ -44,23 +47,22 @@ export default function ModelModeBadge({
     if (!problem) return null;
     return (
       <p className="rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-xs leading-relaxed text-orange-900">
-        <strong>모형 서버 구성요소에 문제가 있습니다.</strong> 대기열{" "}
-        {health.brokerReady === false ? "비정상" : "정상"} · 결과 저장소{" "}
-        {health.resultBackendReady === false ? "비정상" : "정상"} — 결과가 지연될 수 있습니다.
+        <strong>{t.mmComponentProblem}</strong> {t.mmQueue}{" "}
+        {health.brokerReady === false ? t.mmBad : t.mmOk} · {t.mmResultStore}{" "}
+        {health.resultBackendReady === false ? t.mmBad : t.mmOk} — {t.mmMayDelay}
       </p>
     );
   }
 
   return (
     <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900">
-      <strong>모형 서버가 시험(mock) 모드입니다.</strong> 표시된 예측은{" "}
-      <strong>실제 모형이 산출한 값이 아닙니다</strong> — 화면 흐름을 확인하기 위한 임시
-      값입니다.
+      <strong>{t.mmMockHead}</strong> {t.mmMockMid}{" "}
+      <strong>{t.mmMockNotReal}</strong> — {t.mmMockTail}
       {variant === "staff" && (
         <>
           {" "}
-          (대기열 {health.brokerReady ? "정상" : "비정상"} · 결과 저장소{" "}
-          {health.resultBackendReady ? "정상" : "비정상"})
+          ({t.mmQueue} {health.brokerReady ? t.mmOk : t.mmBad} · {t.mmResultStore}{" "}
+          {health.resultBackendReady ? t.mmOk : t.mmBad})
         </>
       )}
     </p>

@@ -24,6 +24,8 @@
  * 앱 전체는 라이트다. 이 패널만 어둡게 두어 "지금 진행 중인 구간"임을 시각적으로 분리한다.
  */
 import { MINUTES_PER_CASE, STALE_PENDING_MINUTES } from "../adapters/applications";
+import { pick } from "../i18n/lang";
+import { resultPartsDict } from "../i18n/dict/resultParts";
 
 /**
  * 이 시간을 넘기면 "평소보다 오래 걸린다"고 알린다.
@@ -57,6 +59,7 @@ export default function ScoringWaitPanel({
   /** 통계 탭으로 이동 — 탭으로 옮기면서 떨어진 발견성을 메운다 */
   onSeeStats: () => void;
 }) {
+  const t = pick(resultPartsDict).wait;
   const phase: WaitPhase = pollStopped
     ? "stalled"
     : queuePosition != null && queuePosition > 0
@@ -71,55 +74,55 @@ export default function ScoringWaitPanel({
           <Dot delay="150ms" />
           <Dot delay="300ms" />
         </span>
-        {phase === "stalled" ? "응답 지연" : "분석 중"}
+        {phase === "stalled" ? t.badgeStalled : t.badgeBusy}
       </span>
 
       <h2 className="mt-5 text-2xl font-bold text-white">
-        {phase === "stalled" ? "결과가 늦어지고 있어요" : "결과를 준비하고 있어요"}
+        {phase === "stalled" ? t.headStalled : t.headBusy}
       </h2>
       <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-slate-400">
         {phase === "queued" ? (
           <>
-            앞에 <strong className="text-slate-200">{queuePosition}건</strong>이 대기하고 있어요.
-            약 {MINUTES_PER_CASE}분에 1건씩 처리되고, 차례가 되면 자동으로 시작됩니다.
+            {t.queuedPre}
+            <strong className="text-slate-200">{t.queuedStrong(queuePosition ?? 0)}</strong>
+            {t.queuedPost(MINUTES_PER_CASE)}
           </>
         ) : phase === "computing" ? (
           <>
-            입력하신 정보를 <strong className="text-slate-200">5개의 예측 모델</strong>이 함께
-            살펴보고 있어요. 완료되면 아래 내용을 확인하실 수 있어요.
+            {t.computingPre}
+            <strong className="text-slate-200">{t.computingStrong}</strong>
+            {t.computingPost}
           </>
         ) : (
           <>
-            모형 서버 응답이 {STALE_PENDING_MINUTES}분을 넘겨 자동 새로고침을 멈췄어요.
-            결과가 도착하면 저장되므로 조회번호로 다시 확인하실 수 있습니다.
+            {t.stalledBody(STALE_PENDING_MINUTES)}
           </>
         )}
       </p>
 
       {/* 진행 3단계 — 모형 계산 구간 안에서의 위치 */}
       <ol className="mx-auto mt-7 flex max-w-md items-start justify-between">
-        <Step label="심사 대기" state={phase === "queued" ? "current" : "done"} />
+        <Step label={t.stepQueued} state={phase === "queued" ? "current" : "done"} />
         <Connector done={phase !== "queued"} />
         <Step
-          label="모델 분석 중"
+          label={t.stepComputing}
           state={phase === "queued" ? "todo" : phase === "computing" ? "current" : "stalled"}
         />
         <Connector done={false} />
-        <Step label="결과 정리" state="todo" />
+        <Step label={t.stepWrap} state="todo" />
       </ol>
 
       {/* 이미 일어난 사실만 — "예상 완료 N분"처럼 약속하지 않는다 */}
       {elapsedMin != null && (
         <p className="mt-4 text-xs tabular-nums text-slate-500">
-          경과 {elapsedMin < 1 ? "1분 미만" : `${elapsedMin}분`}
+          {t.elapsed(elapsedMin)}
         </p>
       )}
 
       {/* 30분 전에도 오래 걸리면 알린다 — 사용자가 창을 닫아도 되는지 판단할 근거 */}
       {!pollStopped && elapsedMin != null && elapsedMin >= SLOW_WAIT_MINUTES && (
         <p className="mx-auto mt-4 max-w-md rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs leading-relaxed text-amber-200">
-          평소보다 오래 걸리고 있습니다. 창을 닫아도 결과는 저장되니, 조회번호로 나중에 다시
-          확인하실 수 있습니다.
+          {t.slow}
         </p>
       )}
 
@@ -128,28 +131,28 @@ export default function ScoringWaitPanel({
           onClick={onRetry}
           className="mt-4 rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm font-semibold text-slate-100 transition hover:bg-slate-700"
         >
-          지금 다시 확인
+          {t.retry}
         </button>
       )}
 
       {/* 결과 예고 — 통계 탭과의 차이를 여기서 미리 구분해 준다 */}
       <div className="mt-9 border-t border-slate-800 pt-7">
-        <p className="text-xs font-medium text-slate-500">이 탭에서 보여드릴 내용</p>
+        <p className="text-xs font-medium text-slate-500">{t.previewHead}</p>
         <div className="mt-4 grid gap-3 text-left sm:grid-cols-3">
           <PreviewCard
             icon="🎯"
-            title="심사 트랙"
-            desc="신속·일반·정밀 심사 중 어디로 배정되는지 알려드려요. 수치보다 이 구간의 의미가 더 중요해요."
+            title={t.cardTrackTitle}
+            desc={t.cardTrackDesc}
           />
           <PreviewCard
             icon="📊"
-            title="예측 부실률"
-            desc="통계 비교 탭은 같은 조건 집단의 평균을 보여드려요. 여기서는 내 조건의 수치화된 예측을 알려드려요."
+            title={t.cardRateTitle}
+            desc={t.cardRateDesc}
           />
           <PreviewCard
             icon="🔍"
-            title="구체적 보완점"
-            desc="조건이 비슷한데 결과가 갈린 분들과 비교해, 어떤 요소가 크게 달랐는지 짚어드려요."
+            title={t.cardTipTitle}
+            desc={t.cardTipDesc}
           />
         </div>
       </div>
@@ -164,19 +167,20 @@ export default function ScoringWaitPanel({
       */}
       <div className="mt-8 rounded-xl border border-slate-800 bg-slate-950/40 px-4 py-4">
         <p className="text-sm text-slate-400">
-          기다리는 동안 <strong className="text-slate-200">다른 탭을 보실 수 있어요.</strong>{" "}
-          심사가 끝나면 이 탭으로 자동으로 돌아옵니다.
+          {t.otherTabPre}
+          <strong className="text-slate-200">{t.otherTabStrong}</strong>
+          {t.otherTabPost}
         </p>
         <button
           onClick={onSeeStats}
           className="mt-3 rounded-full bg-brand-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-brand-500"
         >
-          통계 비교 먼저 보기 →
+          {t.seeStats}
         </button>
       </div>
 
       <p className="mt-7 text-xs leading-relaxed text-slate-600">
-        GLM · Random Forest · LightGBM · XGBoost · CatBoost — 5개 모델의 예측을 함께 사용해요
+        {t.models}
       </p>
     </section>
   );

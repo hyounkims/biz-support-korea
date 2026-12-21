@@ -13,6 +13,8 @@
 import { useState, type ReactNode } from "react";
 import UiButton from "./ui/Button";
 import UiInput from "./ui/Input";
+import { pick } from "../i18n/lang";
+import { shellDict } from "../i18n/dict/shell";
 
 const PASSWORD = "9966";
 const SESSION_KEY = "gate-unlocked";
@@ -44,6 +46,7 @@ function isUnlocked(): boolean {
 }
 
 export default function PasswordGate({ children }: { children: ReactNode }) {
+  const t = pick(shellDict);
   const [unlocked, setUnlocked] = useState(isUnlocked);
   const [value, setValue] = useState("");
   const [error, setError] = useState(false);
@@ -72,12 +75,12 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
         className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
       >
         <p className="text-center text-base font-bold leading-snug text-brand-700">
-          소상공인
+          {t.brand1}
           <br />
-          금융지원 체험
+          {t.brand2}
         </p>
         <p className="mt-4 text-center text-sm text-slate-500">
-          비밀번호를 입력해 주세요.
+          {t.gatePrompt}
         </p>
         <UiInput
           type="password"
@@ -91,10 +94,10 @@ export default function PasswordGate({ children }: { children: ReactNode }) {
           className="mt-4 text-center"
         />
         {error && (
-          <p className="mt-2 text-center text-sm text-rose-600">비밀번호가 올바르지 않습니다.</p>
+          <p className="mt-2 text-center text-sm text-rose-600">{t.gateWrong}</p>
         )}
         <UiButton type="submit" fullWidth className="mt-4">
-          확인
+          {t.gateConfirm}
         </UiButton>
       </form>
     </div>

@@ -8,6 +8,10 @@
  * 밴드 경계·대표값은 `domain/bands.ts`에 있고, 아래 라벨은 그 경계와 짝이 맞아야 한다.
  */
 import type { Grade, Verdict } from "./types";
+import { pick } from "../i18n/lang";
+import { domainDict } from "../i18n/dict/domain";
+
+const d = () => pick(domainDict);
 
 export interface BandOption {
   key: string;
@@ -16,26 +20,26 @@ export interface BandOption {
 
 /** 업력 구간 — 경계 유지(실측 분포 12.4/30.7/35.2/21.7%로 이미 고름) */
 export const BIZ_AGE_BANDS: BandOption[] = [
-  { key: "lt1", label: "1년 미만" },
-  { key: "y1_3", label: "1~3년" },
-  { key: "y3_7", label: "3~7년" },
-  { key: "ge7", label: "7년 이상" },
+  { key: "lt1", get label() { return d().bands.bizAge.lt1; } },
+  { key: "y1_3", get label() { return d().bands.bizAge.y1_3; } },
+  { key: "y3_7", get label() { return d().bands.bizAge.y3_7; } },
+  { key: "ge7", get label() { return d().bands.bizAge.ge7; } },
 ];
 
 /** 연매출 구간 — 실데이터 스케일로 재조정(구 경계는 최상단에 50.7% 쏠림, 설계 §9.2 ③) */
 export const SALES_BANDS: BandOption[] = [
-  { key: "lt15k", label: "1.5억 미만" },
-  { key: "k15_30", label: "1.5억~3억" },
-  { key: "k30_70", label: "3억~7억" },
-  { key: "ge70", label: "7억 이상" },
+  { key: "lt15k", get label() { return d().bands.sales.lt15k; } },
+  { key: "k15_30", get label() { return d().bands.sales.k15_30; } },
+  { key: "k30_70", get label() { return d().bands.sales.k30_70; } },
+  { key: "ge70", get label() { return d().bands.sales.ge70; } },
 ];
 
 /** 희망금액 구간 — 구 최상단 `ge4k`에 59.3%가 몰려 4천만 이상을 둘로 쪼갰다 */
 export const AMOUNT_BANDS: BandOption[] = [
-  { key: "lt2k", label: "2천만원 미만" },
-  { key: "k2_4", label: "2천만~4천만" },
-  { key: "k4_6", label: "4천만~6천만" },
-  { key: "ge6k", label: "6천만원 이상" },
+  { key: "lt2k", get label() { return d().bands.amount.lt2k; } },
+  { key: "k2_4", get label() { return d().bands.amount.k2_4; } },
+  { key: "k4_6", get label() { return d().bands.amount.k4_6; } },
+  { key: "ge6k", get label() { return d().bands.amount.ge6k; } },
 ];
 
 /**
@@ -109,33 +113,33 @@ export const REVIEW_TRACK_STYLE: Record<
   }
 > = {
   자동승인: {
-    track: "신속심사",
-    newLabel: "신속심사 대상",
-    pastLabel: "신속심사 구간",
+    get track() { return d().track.자동승인.track; },
+    get newLabel() { return d().track.자동승인.newLabel; },
+    get pastLabel() { return d().track.자동승인.pastLabel; },
     banner: "bg-emerald-50 border-emerald-200",
     badge: "bg-emerald-100 text-emerald-700",
     text: "text-emerald-700",
-    hint: "모형이 위험도를 낮게 본 구간이라 서류 확인이 비교적 간단한 트랙입니다. 승인 여부는 담당자가 직접 확인한 뒤 결정합니다.",
+    get hint() { return d().track.자동승인.hint; },
   },
   담당자검토: {
-    track: "일반심사",
-    newLabel: "일반심사 대상",
-    pastLabel: "일반심사 구간",
+    get track() { return d().track.담당자검토.track; },
+    get newLabel() { return d().track.담당자검토.newLabel; },
+    get pastLabel() { return d().track.담당자검토.pastLabel; },
     banner: "bg-amber-50 border-amber-200",
     badge: "bg-amber-100 text-amber-700",
     text: "text-amber-700",
-    hint: "위험도가 경계 구간에 있어 담당자가 통상 절차로 살펴보는 트랙입니다.",
+    get hint() { return d().track.담당자검토.hint; },
   },
   자동거절: {
-    track: "정밀심사",
-    newLabel: "정밀심사 대상",
-    pastLabel: "정밀심사 구간",
+    get track() { return d().track.자동거절.track; },
+    get newLabel() { return d().track.자동거절.newLabel; },
+    get pastLabel() { return d().track.자동거절.pastLabel; },
     banner: "bg-rose-50 border-rose-200",
     badge: "bg-rose-100 text-rose-700",
     text: "text-rose-700",
     // 실제 부실률은 여기 적지 않는다 — 값이 하드코딩되면 데이터와 어긋난다.
     // 구체 수치는 stats.json에서 읽는 `composeTrackNotice`의 precedent가 말한다.
-    hint: "모형이 위험도를 높게 본 구간이라 담당자가 서류를 더 꼼꼼히 확인하는 트랙입니다. 거절이 아닙니다 — 과거 이 구간에서도 정상 상환한 사례가 상당수 있습니다.",
+    get hint() { return d().track.자동거절.hint; },
   },
 };
 
@@ -169,7 +173,9 @@ export const DECISION_STYLE: Record<
  * 표 행 라벨과 CSV 헤더에도 들어가야 한다 — 발표 자료에 붙여넣기 되는 것은 그 문자열이고,
  * "신속심사" 한 단어만 남으면 과거 42,655건이 그 절차로 처리된 것처럼 읽힌다(§9.3 ⑨).
  */
-export const PAST_TRACK_QUALIFIER = "지금 기준";
+export const PAST_TRACK_QUALIFIER = pick(domainDict).pastQualifier;
+/** 언어 전환 후에도 맞는 값을 주는 함수형 — 컴포넌트 본문에서 쓴다 */
+export const pastTrackQualifier = () => d().pastQualifier;
 
 /** 실제 결말 배지 — 과거 이력에만 붙는다 */
 export const OUTCOME_STYLE = {
@@ -180,16 +186,16 @@ export const OUTCOME_STYLE = {
 /**
  * 과거 이력 화면에 항상 붙이는 고지 — 이 데이터가 무엇인지 오해하지 않게.
  */
-export const PAST_CASE_NOTICE =
-  "이 건은 과거에 승인·실행된 대출입니다. 표시된 심사 트랙은 모형이 사후에 다시 평가해 지금 기준으로 환산한 구간이며, 당시 이 절차로 심사된 것이 아닙니다.";
+export const PAST_CASE_NOTICE = pick(domainDict).pastCaseNotice;
+export const pastCaseNotice = () => d().pastCaseNotice;
 
 /** 트랙 배지 호버 툴팁 — 어디에 표시되든 같은 문구를 쓴다 */
-export const HUMAN_REVIEW_TOOLTIP =
-  "이 표시는 담당자가 어느 정도로 자세히 볼지를 나타냅니다. 승인·거절 결정이 아니며, 모든 심사는 담당자가 직접 합니다.";
+export const HUMAN_REVIEW_TOOLTIP = pick(domainDict).humanReviewTooltip;
+export const humanReviewTooltip = () => d().humanReviewTooltip;
 
 /** 결과 화면 본문에 넣는 강조 문구 */
-export const HUMAN_REVIEW_NOTICE =
-  "이 결과는 최종 결정이 아닙니다. 모든 신청은 담당자가 서류와 사업 상황을 직접 확인한 뒤 심사하며, 모형이 배정한 심사 트랙은 담당자가 참고하는 자료 중 하나입니다.";
+export const HUMAN_REVIEW_NOTICE = pick(domainDict).humanReviewNotice;
+export const humanReviewNotice = () => d().humanReviewNotice;
 
 /** 등급별 색상 (스펙트럼 바) */
 export const GRADE_COLOR: Record<Grade, string> = {

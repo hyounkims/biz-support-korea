@@ -7,6 +7,9 @@
  * 재사용한다 — 이미 `risk_band`가 트랙 색을 정하는 데 쓰이므로 같은 개념에 같은 색을 쓰는 것이
  * 일관적이다.
  */
+import { pick } from "../i18n/lang";
+import { resultPartsDict } from "../i18n/dict/resultParts";
+
 export default function RiskThresholdBar({
   pdPct,
   cautionThresholdPct,
@@ -16,6 +19,7 @@ export default function RiskThresholdBar({
   cautionThresholdPct: number;
   riskThresholdPct: number;
 }) {
+  const t = pick(resultPartsDict).thresholdBar;
   const clampPct = (v: number) => Math.min(100, Math.max(0, v));
   const marker = clampPct(pdPct);
   const cautionPos = clampPct(cautionThresholdPct);
@@ -56,21 +60,21 @@ export default function RiskThresholdBar({
         같은 축을 "%"와 "점"으로 번갈아 쓰면 서로 다른 척도로 읽힌다 — 전부 %로 통일한다.
       */}
       <div className="flex justify-between text-[11px] text-slate-400">
-        <span>양호</span>
-        <span>주의 {cautionThresholdPct.toFixed(1)}%</span>
-        <span>위험 {riskThresholdPct.toFixed(1)}%</span>
+        <span>{t.good}</span>
+        <span>{t.caution(cautionThresholdPct.toFixed(1))}</span>
+        <span>{t.risk(riskThresholdPct.toFixed(1))}</span>
       </div>
       <p className="text-xs leading-relaxed text-slate-500">
-        예측 위험도{" "}
-        <span className="font-semibold text-slate-700">{pdPct.toFixed(2)}%</span> · 위험 구간이
-        시작되는 {riskThresholdPct.toFixed(1)}%보다{" "}
+        {t.lead}{" "}
+        <span className="font-semibold text-slate-700">{pdPct.toFixed(2)}%</span>
+        {t.mid(riskThresholdPct.toFixed(1))}{" "}
         <strong className={overRisk ? "text-rose-600" : "text-emerald-600"}>
-          {overRisk ? "높습니다" : "낮습니다"}
+          {overRisk ? t.higher : t.lower}
         </strong>
         {!overRisk && overCaution && (
           <>
             {" "}
-            (주의 구간 {cautionThresholdPct.toFixed(1)}%는 넘었습니다)
+            {t.overCaution(cautionThresholdPct.toFixed(1))}
           </>
         )}
       </p>

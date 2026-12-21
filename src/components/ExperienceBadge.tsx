@@ -6,10 +6,14 @@
  * 사실과 다른 고지는 공공성 요건에 오히려 어긋난다 — 정확히 "심사 결과가 실제가 아니다"만
  * 알린다.
  */
+import { pick } from "../i18n/lang";
+import { shellDict } from "../i18n/dict/shell";
+
 export default function ExperienceBadge() {
+  const t = pick(shellDict);
   return (
     <div className="sticky top-0 z-20 w-full bg-slate-900 px-4 py-2 text-center text-xs text-white sm:text-sm">
-      체험 모드 · 실제 심사 결과가 아닙니다
+      {t.experienceNotice}
     </div>
   );
 }

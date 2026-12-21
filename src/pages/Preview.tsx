@@ -14,7 +14,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import type { DetailMatchResult } from "../domain/types";
-import { HUMAN_REVIEW_NOTICE } from "../domain/constants";
+import { humanReviewNotice } from "../domain/constants";
 import {
   getIntakeGate,
   MINUTES_PER_CASE,
@@ -24,8 +24,11 @@ import type { ScoringExtras } from "../domain/query";
 import BaselineComparison from "../components/BaselineComparison";
 import { useGoToLandingHandler, useProgressStep } from "../components/AppShell";
 import UiButton from "../components/ui/Button";
+import { pick } from "../i18n/lang";
+import { applicantDict } from "../i18n/dict/applicant";
 
 export default function Preview() {
+  const t = pick(applicantDict);
   useProgressStep(2); // 우측 패널: 유사 집단 비교 단계 (아직 심사 전)
   const location = useLocation();
   const navigate = useNavigate();
@@ -66,9 +69,9 @@ export default function Preview() {
   if (!match) {
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center gap-2 text-center text-slate-500">
-        <p>표시할 조건이 없습니다. 조건을 먼저 입력해 주세요.</p>
+        <p>{t.noConditions}</p>
         <button onClick={() => navigate("/start")} className="text-sm underline">
-          조건 입력으로 →
+          {t.toConditions}
         </button>
       </div>
     );
@@ -94,19 +97,20 @@ export default function Preview() {
         onClick={handleEdit}
         className="mb-4 text-sm text-slate-400 hover:text-slate-600"
       >
-        ← 조건 수정
+        {t.editConditions}
       </button>
 
       <header className="rounded-2xl border border-indigo-200 bg-indigo-50 p-5">
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-full bg-indigo-100 px-3 py-1 text-sm font-bold text-indigo-700">
-            가상 결과
+            {t.virtualResult}
           </span>
-          <span className="text-xs text-indigo-600">아직 심사를 받지 않았습니다</span>
+          <span className="text-xs text-indigo-600">{t.notReviewedYet}</span>
         </div>
         <p className="mt-3 text-sm leading-relaxed text-slate-700">
-          입력하신 조건을 <strong>같은 업종·자금유형으로 대출받은 분들의 실제 평균</strong>과
-          비교한 결과입니다. 심사 결과가 아니므로 조건을 바꿔가며 자유롭게 확인해 보세요.
+          {t.previewIntro1}
+          <strong>{t.previewIntroStrong}</strong>
+          {t.previewIntro2}
         </p>
       </header>
 
@@ -114,16 +118,16 @@ export default function Preview() {
 
       {/* 다음 단계 */}
       <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
-        <h2 className="text-xl font-bold text-brand-700">다음 단계</h2>
+        <h2 className="text-xl font-bold text-brand-700">{t.nextStep}</h2>
         <p className="mt-1 text-xs leading-relaxed text-slate-500">
-          {HUMAN_REVIEW_NOTICE}
+          {humanReviewNotice()}
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           <button
             onClick={handleEdit}
             className="rounded-lg border border-slate-300 px-4 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-50"
           >
-            조건 바꿔서 다시 보기
+            {t.retry}
           </button>
           <UiButton
             onClick={goToApply}
@@ -131,37 +135,40 @@ export default function Preview() {
             size="lg"
             className="disabled:cursor-not-allowed"
           >
-            심층 가상 심사 받기
+            {t.applyDeep}
           </UiButton>
         </div>
         {gate && !gate.open ? (
           <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-center text-xs leading-relaxed text-amber-800">
-            지금은 심사 신청을 받지 않습니다
+            {t.gateClosed}
             {/* 대기 수가 0인데 닫혔다면 상한 설정 문제다 — "0건이 밀려 있어"라고 말하지 않는다 */}
             {gate.waiting > 0 && (
               <>
                 {" "}
-                — 앞에 <strong>{gate.waiting}건</strong>이 밀려 있어{" "}
-                <strong>약 {gate.etaMin}분</strong>이 걸립니다
+                {t.gateAhead1}
+                <strong>{t.gateAheadN(gate.waiting)}</strong>
+                {t.gateAhead2}
+                <strong>{t.gateEta(gate.etaMin)}</strong>
+                {t.gateAhead3}
               </>
             )}
-            . <strong>위 비교 결과는 그대로 확인하실 수 있습니다.</strong> 잠시 후 다시
-            시도해 주세요.
+            . <strong>{t.gateKeep}</strong>
+            {t.gateRetryLater}
           </p>
         ) : (
           <p className="mt-2 text-center text-xs text-slate-400">
             {gate && !gate.unknown && gate.waiting > 0
-              ? `지금 대기 ${gate.waiting}건 · 예상 ${gate.etaMin}분 (약 ${MINUTES_PER_CASE}분에 1건 처리 기준)`
-              : "심사는 건당 1분 정도 걸립니다."}{" "}
-            시작하면 취소할 수 없습니다.
+              ? t.gateQueueInfo(gate.waiting, gate.etaMin, MINUTES_PER_CASE)
+              : t.gateDefaultInfo}{" "}
+            {t.cannotCancel}
           </p>
         )}
       </section>
 
       <footer className="mt-8 rounded-lg bg-slate-100 px-4 py-4 text-xs leading-relaxed text-slate-500">
-        비교에 쓰인 통계는 <strong>실제로 승인·실행된 대출만 모은 것</strong>으로 거절된 신청은
-        포함되지 않습니다. 표시된 비교·추천은 통계적 경향을 보여주는 것이며 심사 결과를
-        예측·보장하지 않습니다.
+        {t.footer1}
+        <strong>{t.footerStrong}</strong>
+        {t.footer2}
       </footer>
 
     </div>

@@ -4,6 +4,8 @@
  */
 import { GRADE_ORDER, type Grade } from "../domain/types";
 import { GRADE_COLOR } from "../domain/constants";
+import { pick } from "../i18n/lang";
+import { resultPartsDict } from "../i18n/dict/resultParts";
 
 interface Props {
   grade: Grade;
@@ -12,13 +14,14 @@ interface Props {
 }
 
 export default function RiskSpectrum({ grade, pdPct, thresholdPct }: Props) {
+  const t = pick(resultPartsDict).spectrum;
   const myIndex = GRADE_ORDER.indexOf(grade);
 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between text-xs text-slate-500">
-        <span>저위험 (A)</span>
-        <span>고위험 (E)</span>
+        <span>{t.low}</span>
+        <span>{t.high}</span>
       </div>
       <div className="flex gap-1">
         {GRADE_ORDER.map((g, i) => (
@@ -39,8 +42,9 @@ export default function RiskSpectrum({ grade, pdPct, thresholdPct }: Props) {
         ))}
       </div>
       <p className="text-xs text-slate-500">
-        내 위치: <span className="font-semibold text-slate-700">{grade}등급</span>{" "}
-        (예측 위험도 {pdPct.toFixed(2)}% · 허용 기준선 {thresholdPct.toFixed(1)}%)
+        {t.mine}
+        <span className="font-semibold text-slate-700">{t.grade(grade)}</span>{" "}
+        {t.detail(pdPct.toFixed(2), thresholdPct.toFixed(1))}
       </p>
     </div>
   );

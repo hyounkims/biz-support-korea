@@ -17,8 +17,8 @@
  */
 import type { Verdict } from "../domain/types";
 import {
-  HUMAN_REVIEW_TOOLTIP,
-  PAST_TRACK_QUALIFIER,
+  humanReviewTooltip,
+  pastTrackQualifier,
   REVIEW_TRACK_STYLE,
 } from "../domain/constants";
 import Tooltip from "./ui/Tooltip";
@@ -48,14 +48,14 @@ export default function TrackBadge({
   const label = compact
     ? t.track
     : mode === "past"
-      ? `${PAST_TRACK_QUALIFIER}: ${t.pastLabel}`
+      ? `${pastTrackQualifier()}: ${t.pastLabel}`
       : t.newLabel;
 
   return (
     <Tooltip
       content={
         <>
-          {HUMAN_REVIEW_TOOLTIP}
+          {humanReviewTooltip()}
           {showHint && <span className="mt-1.5 block text-slate-300">{t.hint}</span>}
         </>
       }

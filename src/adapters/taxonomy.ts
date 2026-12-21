@@ -19,6 +19,9 @@ import type {
   OwnershipType,
   PopulationDefaults,
 } from "../domain/types";
+import { getLang, pick } from "../i18n/lang";
+import { tr } from "../i18n/glossary";
+import { adaptersDict } from "../i18n/dict/adapters";
 
 const DATA_BASE = "/data";
 
@@ -115,9 +118,10 @@ export async function getPopulationDefaults(): Promise<PopulationDefaults> {
 
 /** 밴드 표시 라벨 — 경계가 데이터에서 오므로 라벨도 여기서 만든다 */
 export function creditBandLabel(b: CreditBand): string {
-  if (b.min == null) return `${b.max}점 미만`;
-  if (b.max == null) return `${b.min}점 이상`;
-  return `${b.min}~${b.max}점`;
+  const t = pick(adaptersDict);
+  if (b.min == null) return t.creditBelow(b.max as number);
+  if (b.max == null) return t.creditAtLeast(b.min);
+  return t.creditRange(b.min, b.max);
 }
 
 /**
@@ -156,7 +160,16 @@ export function searchIndustryCodes(
 ): IndustryCode[] {
   const k = keyword.trim();
   if (k === "") return [];
-  return all.filter((c) => c.name.includes(k) || c.code.startsWith(k)).slice(0, limit);
+  const en = getLang() === "en";
+  const kl = k.toLowerCase();
+  return all
+    .filter(
+      (c) =>
+        c.name.includes(k) ||
+        c.code.startsWith(k) ||
+        (en && tr(c.name).toLowerCase().includes(kl)),
+    )
+    .slice(0, limit);
 }
 
 export async function getOwnershipTypes(): Promise<OwnershipType[]> {

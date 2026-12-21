@@ -27,6 +27,8 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { pick } from "../../i18n/lang";
+import { shellDict } from "../../i18n/dict/shell";
 
 /** 트리거와 툴팁 사이 간격 */
 const GAP = 6;
@@ -149,12 +151,13 @@ export default function Tooltip({
  * ⚠ 아무 문구나 이걸로 접으면 안 된다 — 고지·면책·표본 한계처럼 **항상 보여야 하는 문구**는
  * 본문에 남긴다(설계 §1.1-4). 여기 들어갈 것은 조작 설명·읽는 법 안내다.
  */
-export function InfoTip({ content, label = "설명 보기" }: { content: ReactNode; label?: string }) {
+export function InfoTip({ content, label }: { content: ReactNode; label?: string }) {
+  const aria = label ?? pick(shellDict).infoTipLabel;
   return (
     <Tooltip content={content} className="align-middle">
       <button
         type="button"
-        aria-label={label}
+        aria-label={aria}
         // 클릭으로 뭔가 일어나지 않는다 — hover/focus 트리거일 뿐이라 기본 동작을 막는다.
         onClick={(e) => e.preventDefault()}
         className="ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full border border-slate-300 text-[10px] font-bold leading-none text-slate-400 transition hover:border-slate-500 hover:text-slate-600 focus:outline-none focus:ring-2 focus:ring-slate-400"

@@ -4,6 +4,8 @@
  * - 양방향(bidirectional, 담당자용 §7.2): 중앙 축 기준 증가=오른쪽 / 감소=왼쪽
  */
 import type { Reason } from "../domain/types";
+import { pick } from "../i18n/lang";
+import { resultPartsDict } from "../i18n/dict/resultParts";
 
 interface Props {
   reasons: Reason[];
@@ -13,6 +15,7 @@ interface Props {
 }
 
 export default function ReasonBars({ reasons, bidirectional = false, unit = "%p" }: Props) {
+  const t = pick(resultPartsDict).bars;
   const maxAbs = Math.max(...reasons.map((r) => Math.abs(r.impactPp)), 0.01);
 
   if (bidirectional) {
@@ -54,8 +57,8 @@ export default function ReasonBars({ reasons, bidirectional = false, unit = "%p"
           );
         })}
         <li className="flex justify-center gap-4 pt-1 text-[11px] text-slate-400">
-          <span>← 위험 감소(파랑)</span>
-          <span>위험 증가(빨강) →</span>
+          <span>{t.decrease}</span>
+          <span>{t.increase}</span>
         </li>
       </ul>
     );

@@ -1,4 +1,5 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { LanguageProvider } from "./i18n/LanguageProvider";
 import AppShell from "./components/AppShell";
 import PasswordGate from "./components/PasswordGate";
 import Intro from "./pages/Intro";
@@ -15,6 +16,7 @@ export default function App() {
     <PasswordGate>
       <BrowserRouter>
         {/* 3단 셸(좌 내비 / 본문 / 우 컨텍스트)이 모든 화면을 감싼다 */}
+        <LanguageProvider>
         <AppShell>
           <Routes>
             {/* 비밀번호 게이트 다음 처음 보이는 설명 페이지 — 체험 과정·주의사항 안내 후 /start로 */}
@@ -34,6 +36,7 @@ export default function App() {
             <Route path="/staff/new/:lookupId" element={<StaffNewApplicationDetail />} />
           </Routes>
         </AppShell>
+        </LanguageProvider>
       </BrowserRouter>
     </PasswordGate>
   );

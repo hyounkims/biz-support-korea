@@ -28,6 +28,8 @@
 import type { RiskBandShare } from "./stats";
 import type { CaseResult, Verdict } from "./types";
 import { REVIEW_TRACK_STYLE } from "./constants";
+import { pick } from "../i18n/lang";
+import { domainDict } from "../i18n/dict/domain";
 
 export interface TrackNotice {
   /** "정밀심사 대상입니다" — verdict에서만 파생 */
@@ -41,14 +43,7 @@ export interface TrackNotice {
 }
 
 /** 트랙별 본문 — 배정 이유를 기준선 비교로 말하지 않는다 */
-const TRACK_BODY: Record<Verdict, string> = {
-  자동승인:
-    "모형이 위험 신호를 적게 본 구간이라, 담당자가 서류를 확인하는 절차가 비교적 간단합니다. 승인 여부는 담당자가 직접 확인한 뒤 결정합니다.",
-  담당자검토:
-    "모형이 본 위험도가 경계 구간에 있어, 담당자가 통상 절차로 서류와 사업 상황을 살펴봅니다.",
-  자동거절:
-    "모형이 위험 신호를 많이 본 구간이라, 담당자가 서류를 더 꼼꼼히 확인합니다. 다만 모형이 보지 못한 사정이 있을 수 있어 최종 판단은 담당자가 합니다.",
-};
+const trackBody = (v: Verdict) => pick(domainDict).notice.body[v];
 
 /**
  * 과거 같은 구간의 실제 결말.
@@ -61,7 +56,7 @@ function fractionHint(pct: number): string {
   // 2~10 사이의 정수 분모로 0.3%p 안에서 떨어질 때만 분수를 병기한다.
   // 33.3% → "3건 중 1건"은 정확하지만 7.3% → "14건 중 1건"은 반올림이 커진다.
   for (let d = 2; d <= 10; d += 1) {
-    if (Math.abs(100 / d - pct) <= 0.3) return `(${d}건 중 1건)`;
+    if (Math.abs(100 / d - pct) <= 0.3) return pick(domainDict).notice.fraction(d);
   }
   return "";
 }
@@ -72,27 +67,20 @@ function fractionHint(pct: number): string {
  * "위험이 낮게 나와도"라고 맺으면 본인 위험도를 잘못 말해 준다. 그 구간의 성격은
  * "낮다"가 아니라 "경계에 있어 갈린다"다.
  */
-const PRECEDENT_TAIL: Record<Verdict, string> = {
-  자동승인: "위험이 낮게 나와도 서류는 그대로 확인합니다.",
-  담당자검토:
-    "위험 요인과 상쇄 요인이 비슷해 결과가 갈리는 구간이라, 담당자가 통상 절차로 확인합니다.",
-  자동거절: "거절이 아니라 더 자세히 보는 단계입니다.",
-};
+const precedentTail = (v: Verdict) => pick(domainDict).notice.tail[v];
 
 function precedentOf(verdict: Verdict, bands: RiskBandShare[]): string | null {
   const band = bands.find((b) => b.verdict === verdict);
   if (!band) return null;
 
   const normalPct = Math.round((100 - band.defaultPct) * 10) / 10;
+  const t = pick(domainDict).notice;
   const normal =
     verdict === "자동거절"
-      ? `${normalPct}%${fractionHint(normalPct)}는 끝까지 정상 상환했습니다`
-      : `나머지 ${normalPct}%는 정상 상환했습니다`;
+      ? t.normalReject(normalPct, fractionHint(normalPct))
+      : t.normalOther(normalPct);
 
-  return (
-    `과거 이 구간에서 실행된 대출의 실제 부실률은 ${band.defaultPct}%였고, ` +
-    `${normal}. ${PRECEDENT_TAIL[verdict]}`
-  );
+  return t.precedent(band.defaultPct, normal, precedentTail(verdict));
 }
 
 /**
@@ -108,8 +96,8 @@ export function composeTrackNotice(
 ): TrackNotice {
   const track = REVIEW_TRACK_STYLE[result.verdict];
   return {
-    headline: `${track.newLabel}입니다`,
-    body: TRACK_BODY[result.verdict],
+    headline: pick(domainDict).notice.headline(track.newLabel),
+    body: trackBody(result.verdict),
     measure: measureOf(result),
     precedent: bands ? precedentOf(result.verdict, bands) : null,
   };
@@ -125,10 +113,11 @@ function measureOf(
   r: Pick<CaseResult, "pdPct"> &
     Partial<Pick<CaseResult, "grade" | "thresholdPct" | "riskPercentile">>,
 ): string {
-  const parts = [`예측 위험도 ${r.pdPct.toFixed(2)}%`];
-  if (r.grade) parts.push(`${r.grade}등급`);
-  if (r.riskPercentile != null) parts.push(`전체 상위 ${r.riskPercentile.toFixed(1)}%`);
-  if (r.thresholdPct != null) parts.push(`허용 기준선 ${r.thresholdPct.toFixed(1)}%`);
+  const t = pick(domainDict).notice;
+  const parts = [t.riskPd(r.pdPct.toFixed(2))];
+  if (r.grade) parts.push(t.grade(r.grade));
+  if (r.riskPercentile != null) parts.push(t.percentile(r.riskPercentile.toFixed(1)));
+  if (r.thresholdPct != null) parts.push(t.threshold(r.thresholdPct.toFixed(1)));
   return parts.join(" · ");
 }
 

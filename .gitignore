@@ -27,3 +27,11 @@ dist-ssr
 .supabase-db-password.txt
 
 .vercel
+
+# superlite: dependency, build and cache folders
+.superlite/
+Thumbs.db
+*.swp
+coverage/
+*.tsbuildinfo
+supabase/.temp/

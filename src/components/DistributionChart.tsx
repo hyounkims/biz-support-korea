@@ -4,18 +4,21 @@
  * 외부 차트 라이브러리 없이 경량 SVG로 그린다(기존 StaffStats 차트와 동일한 방식).
  */
 import type { PositionCompare } from "../domain/types";
+import { pick } from "../i18n/lang";
+import { resultPartsDict } from "../i18n/dict/resultParts";
 
 const LABEL_STYLE: Record<
   PositionCompare["label"],
-  { text: string; color: string; badge: string }
+  { color: string; badge: string }
 > = {
-  positive: { text: "긍정적", color: "#059669", badge: "bg-emerald-100 text-emerald-700" },
-  average: { text: "평균 수준", color: "#d97706", badge: "bg-amber-100 text-amber-700" },
-  caution: { text: "주의 필요", color: "#e11d48", badge: "bg-rose-100 text-rose-700" },
-  outlierWorse: { text: "관측 범위 밖", color: "#9f1239", badge: "bg-rose-200 text-rose-800" },
+  positive: { color: "#059669", badge: "bg-emerald-100 text-emerald-700" },
+  average: { color: "#d97706", badge: "bg-amber-100 text-amber-700" },
+  caution: { color: "#e11d48", badge: "bg-rose-100 text-rose-700" },
+  outlierWorse: { color: "#9f1239", badge: "bg-rose-200 text-rose-800" },
 };
 
 export default function DistributionChart({ compare }: { compare: PositionCompare }) {
+  const t = pick(resultPartsDict).dist;
   const { stat, currentValue, label } = compare;
   const W = 640;
   const H = 180;
@@ -52,7 +55,7 @@ export default function DistributionChart({ compare }: { compare: PositionCompar
                 fill="#cbd5e1"
                 rx={2}
               >
-                <title>{`${b.binStart}~${b.binEnd}% · ${b.count.toLocaleString()}건`}</title>
+                <title>{t.barTitle(b.binStart, b.binEnd, b.count.toLocaleString())}</title>
               </rect>
             );
           })}
@@ -75,7 +78,7 @@ export default function DistributionChart({ compare }: { compare: PositionCompar
             strokeDasharray="4 3"
           />
           <text x={xOf(stat.mean)} y={P - 10} fontSize="10" fill="#64748b" textAnchor="middle">
-            평균 {stat.mean.toFixed(1)}%
+            {t.meanLabel(stat.mean.toFixed(1))}
           </text>
 
           {/* 현재 값 마커 */}
@@ -96,19 +99,23 @@ export default function DistributionChart({ compare }: { compare: PositionCompar
             fill={style.color}
             textAnchor="middle"
           >
-            현재값 {currentValue.toFixed(1)}%
+            {t.currentLabel(currentValue.toFixed(1))}
           </text>
         </svg>
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-500">
         <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${style.badge}`}>
-          {style.text}
+          {t[label]}
         </span>
-        <span>표본 {stat.n.toLocaleString()}건</span>
+        <span>{t.sample(stat.n.toLocaleString())}</span>
         <span>
-          평균 {stat.mean.toFixed(1)}% · 표준편차 {stat.std.toFixed(1)}%p · 범위{" "}
-          {stat.min.toFixed(1)}~{stat.max.toFixed(1)}%
+          {t.stats(
+            stat.mean.toFixed(1),
+            stat.std.toFixed(1),
+            stat.min.toFixed(1),
+            stat.max.toFixed(1),
+          )}
         </span>
       </div>
       <p className="mt-2 text-sm text-slate-700">{compare.message}</p>

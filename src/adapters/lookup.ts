@@ -5,6 +5,26 @@
  * 유사사례 조회(세부업종 통계 비교)는 detailStats.ts 어댑터로 분리돼 있다.
  */
 import type { CaseResult, CuratedCase } from "../domain/types";
+import { getLang } from "../i18n/lang";
+import { CASES_EN } from "../i18n/cases.en";
+
+/** en 화면에서는 대표 사례의 표시 문구를 영문으로 덮어쓴다(데이터 값·키는 그대로) */
+function localizeCase(c: CuratedCase): CuratedCase {
+  if (getLang() !== "en") return c;
+  const en = CASES_EN[c.result.lookupId];
+  if (!en) return c;
+  return {
+    ...c,
+    storyLine: en.storyLine,
+    result: {
+      ...c.result,
+      maskedName: en.maskedName,
+      noticeText: en.noticeText,
+      reasons: c.result.reasons.map((r, i) => ({ ...r, text: en.reasons[i] ?? r.text })),
+    },
+    outcome: c.outcome ? { ...c.outcome, label: en.outcomeLabel } : c.outcome,
+  };
+}
 
 export interface LookupAdapter {
   /** 대표 사례 6건 */
@@ -35,17 +55,18 @@ async function loadCases(): Promise<CuratedCase[]> {
 
 export const staticLookupAdapter: LookupAdapter = {
   async getCuratedCases() {
-    return loadCases();
+    return (await loadCases()).map(localizeCase);
   },
 
   async getByLookupId(id) {
     const cases = await loadCases();
     const hit = cases.find((c) => c.result.lookupId === id);
-    return hit ? hit.result : null;
+    return hit ? localizeCase(hit).result : null;
   },
 
   async getCuratedByLookupId(id) {
     const cases = await loadCases();
-    return cases.find((c) => c.result.lookupId === id) ?? null;
+    const hit = cases.find((c) => c.result.lookupId === id);
+    return hit ? localizeCase(hit) : null;
   },
 };

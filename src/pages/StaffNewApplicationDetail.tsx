@@ -31,6 +31,9 @@ import CounterfactualCard from "../components/CounterfactualCard";
 import TrackBadge from "../components/TrackBadge";
 import ModelModeBadge from "../components/ModelModeBadge";
 import BaselineComparison from "../components/BaselineComparison";
+import { pick } from "../i18n/lang";
+import { tr } from "../i18n/glossary";
+import { staffDetailDict } from "../i18n/dict/staffDetail";
 import { surnameOnly } from "../lib/mask";
 import { matchQueryOf, matchQueryWithOverrides } from "../domain/query";
 import { bizAgeYearsFromOpenedYm, wonToManwon } from "../domain/applyForm";
@@ -48,10 +51,11 @@ function inputValueLabel(
   format: (v: number) => string,
 ): string {
   if (exact != null) return format(exact);
-  return band ? `${bandLabelOf(band)} (구간만 선택)` : "-";
+  return band ? pick(staffDetailDict).bandOnly(bandLabelOf(band)) : "-";
 }
 
 export default function StaffNewApplicationDetail() {
+  const t = pick(staffDetailDict);
   const { lookupId } = useParams<{ lookupId: string }>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -157,16 +161,16 @@ export default function StaffNewApplicationDetail() {
         안내문을 담을 컬럼 자체가 없다(saveDecision은 decision 하나만 쓴다).
       */
       setNotice(null);
-    } else setSaveError(res.message ?? "결정 저장에 실패했습니다.");
+    } else setSaveError(res.message ?? t.saveFailed);
   }
 
-  if (loading) return <Center>불러오는 중…</Center>;
+  if (loading) return <Center>{t.loading}</Center>;
   if (!row)
     return (
       <Center>
-        건을 찾을 수 없습니다.{" "}
+        {t.notFound}{" "}
         <button onClick={() => navigate("/staff")} className="underline">
-          리스트로 돌아가기
+          {t.backToListLink}
         </button>
       </Center>
     );
@@ -208,9 +212,9 @@ export default function StaffNewApplicationDetail() {
           onClick={backToList}
           className="text-sm text-slate-400 hover:text-slate-600"
         >
-          ← 검토 리스트
+          {t.backBtn}
         </button>
-        <h1 className="ml-1 text-lg font-bold text-slate-900">신규 신청 상세</h1>
+        <h1 className="ml-1 text-lg font-bold text-slate-900">{t.title}</h1>
         <span className="font-mono text-xs text-slate-400">{row.lookupId}</span>
         <span className="ml-auto">
           {row.decision ? (
@@ -232,7 +236,7 @@ export default function StaffNewApplicationDetail() {
                   : "bg-amber-100 text-amber-700"
               }`}
             >
-              {row.status === "error" ? "심사 오류" : "심사 중"}
+              {row.status === "error" ? t.statusError : t.statusPending}
             </span>
           )}
         </span>
@@ -243,8 +247,7 @@ export default function StaffNewApplicationDetail() {
       </div>
 
       <p className="mb-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
-        이 건은 체험 화면에서 사용자가 직접 접수한 신규 신청입니다. 접수일시는{" "}
-        {createdAt ? new Date(createdAt).toLocaleString("ko-KR") : "-"} 입니다.
+        {t.intro(createdAt ? new Date(createdAt).toLocaleString(t.locale) : "-")}
       </p>
 
       {/*
@@ -254,9 +257,10 @@ export default function StaffNewApplicationDetail() {
       */}
       {row.unknownBand && (
         <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
-          <strong>모형이 준 위험 구간을 심사 트랙으로 확정하지 못했습니다</strong> (서버 값:{" "}
-          <span className="font-mono">{row.unknownBand}</span>). 임의 배정을 피해 일반심사로
-          두었습니다 — 이 건은 트랙에 의존하지 말고 직접 판단해 주세요.
+          <strong>{t.unknownBandStrong}</strong>
+          {t.unknownBandPre}
+          <span className="font-mono">{row.unknownBand}</span>
+          {t.unknownBandPost}
         </p>
       )}
 
@@ -266,10 +270,11 @@ export default function StaffNewApplicationDetail() {
       */}
       {row.regionFallbackApplied && (
         <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-900">
-          <strong>사업장소재지({input?.region ?? "-"})로 모형 추론이 실패</strong>해
-          {row.fallbackRegion ?? "대체 소재지"}로 한 번 재조회했습니다. 아래 예측 결과는 신청자가
-          입력한 원래 소재지가 아니라 이 대체 소재지 기준입니다 — 소재지 관련 판단은 신청자
-          원본 입력({input?.region ?? "-"})을 참고해 주세요.
+          <strong>{t.fbStrong(tr(input?.region ?? "-"))}</strong>
+          {t.fbBody(
+            tr(row.fallbackRegion ?? t.fallbackRegionDefault),
+            tr(input?.region ?? "-"),
+          )}
         </p>
       )}
 
@@ -280,15 +285,15 @@ export default function StaffNewApplicationDetail() {
       {input && (
         <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <h2 className="mb-3 text-sm font-semibold text-slate-800">
-            신청자 입력 조건{" "}
-            <span className="font-normal text-slate-400">(체험 화면에서 제출된 값)</span>
+            {t.inputTitle}{" "}
+            <span className="font-normal text-slate-400">{t.inputSubtitle}</span>
           </h2>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm sm:grid-cols-4">
-            <Field label="세부업종" value={input.industryName ?? input.industryKey ?? "-"} />
-            <Field label="소재지" value={input.region ?? "-"} />
-            <Field label="자금유형" value={input.fundType ?? "-"} />
+            <Field label={t.fIndustryDetail} value={tr(input.industryName ?? input.industryKey ?? "-")} />
+            <Field label={t.fRegion} value={tr(input.region ?? "-")} />
+            <Field label={t.fFund} value={tr(input.fundType ?? "-")} />
             <Field
-              label="업력"
+              label={t.fAge}
               value={inputValueLabel(
                 input.bizAgeYears,
                 input.bizAgeBand,
@@ -297,7 +302,7 @@ export default function StaffNewApplicationDetail() {
               )}
             />
             <Field
-              label="연매출"
+              label={t.fSales}
               value={inputValueLabel(
                 input.salesManwon,
                 input.salesBand,
@@ -306,7 +311,7 @@ export default function StaffNewApplicationDetail() {
               )}
             />
             <Field
-              label="희망금액"
+              label={t.fWish}
               value={inputValueLabel(
                 input.amountManwon,
                 input.amountBand,
@@ -328,19 +333,19 @@ export default function StaffNewApplicationDetail() {
       <>
       {/* 신청정보 요약 (모델 결과 기준) */}
       <dl className="mt-4 grid grid-cols-2 gap-x-4 gap-y-2 rounded-2xl border border-slate-200 bg-white p-5 text-sm sm:grid-cols-3">
-        <Field label="신청자" value={surnameOnly(c.maskedName)} />
-        <Field label="업종" value={c.industryName} />
-        <Field label="소재지" value={c.region} />
-        <Field label="자금유형" value={c.fundType} />
-        <Field label="신청일" value={c.appliedDate} />
-        <Field label="신청금액" value={`${c.amountManwon.toLocaleString()}만원`} />
+        <Field label={t.fApplicant} value={surnameOnly(c.maskedName)} />
+        <Field label={t.fIndustry} value={tr(c.industryName)} />
+        <Field label={t.fRegion} value={tr(c.region)} />
+        <Field label={t.fFund} value={tr(c.fundType)} />
+        <Field label={t.fAppliedDate} value={c.appliedDate} />
+        <Field label={t.fAmount} value={t.amountManwon(c.amountManwon.toLocaleString())} />
       </dl>
 
       {/* 2열: PD 카드 | 사유 카드 */}
       <div className="mt-4 grid gap-4 md:grid-cols-2">
         <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <h2 className="mb-2 text-sm font-semibold text-slate-800">
-            예측 위험도 · 등급
+            {t.riskTitle}
           </h2>
           <div className="flex items-baseline gap-2">
             <span className={`text-3xl font-bold tabular-nums ${v.text}`}>
@@ -349,12 +354,12 @@ export default function StaffNewApplicationDetail() {
             {/* 등급은 과거 사례에만 있다 — 모델 서버는 대신 백분위를 준다 */}
             {c.grade ? (
               <span className="rounded bg-slate-100 px-2 py-0.5 text-sm font-semibold text-slate-600">
-                {c.grade}등급
+                {t.grade(c.grade)}
               </span>
             ) : (
               c.riskPercentile != null && (
                 <span className="rounded bg-slate-100 px-2 py-0.5 text-sm font-semibold text-slate-600">
-                  전체 상위 {c.riskPercentile.toFixed(1)}%
+                  {t.topPercent(c.riskPercentile.toFixed(1))}
                 </span>
               )
             )}
@@ -388,40 +393,39 @@ export default function StaffNewApplicationDetail() {
           <p className="mt-3 text-xs leading-relaxed text-slate-500">
             {hasThreshold && c.thresholdPct != null && (
               <>
-                허용 기준선({c.thresholdPct.toFixed(1)}%) 대비{" "}
+                {t.thresholdPre(c.thresholdPct.toFixed(1))}
                 <strong className={overLine ? "text-rose-600" : "text-emerald-600"}>
-                  {Math.abs(diffPp).toFixed(2)}%p {overLine ? "초과" : "이내"}
+                  {Math.abs(diffPp).toFixed(2)}%p {overLine ? t.over : t.within}
                 </strong>
-                입니다.{" "}
+                {t.thresholdPost}
               </>
             )}
-            배정된 트랙은 <strong>{v.track}</strong>이며 최종 결정은 담당자 확인 후입니다.
+            {t.trackPre}<strong>{v.track}</strong>{t.trackPost}
           </p>
         </section>
 
         <section className="rounded-2xl border border-slate-200 bg-white p-5">
           <h2 className="mb-3 text-sm font-semibold text-slate-800">
-            변수 기여도 (양방향)
+            {t.contribTitle}
             {/*
               무엇을 보고 있는지 배지로 밝힌다 — 예전에는 8요인일 때만 라벨이 붙고 Top3일
               때는 아무 표시가 없어 "설명이 있을 때와 없을 때"가 왜 갈리는지 화면에서
               읽히지 않았다. 두 경우 모두 이름을 붙인다.
             */}
             {c.contributions ? (
-              <span className="ml-1 font-normal text-slate-400">8개 요인 전체</span>
+              <span className="ml-1 font-normal text-slate-400">{t.allFactors}</span>
             ) : (
               bars.length > 0 && (
                 <span className="ml-1 font-normal text-slate-400">
-                  모형 제공 상위 {bars.length}건
+                  {t.topN(bars.length)}
                 </span>
               )
             )}
           </h2>
           {defaulted.length > 0 && (
             <p className="mb-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
-              이 건은 <strong>{defaulted.join(" · ")}</strong> 정보 없이 계산됐습니다 —
-              신청자가 선택 입력을 비웠고 모집단 중앙값이 쓰였습니다.{" "}
-              <strong>서류로 확인해 주세요.</strong>
+              {t.defPre}<strong>{defaulted.map((f) => tr(f)).join(" · ")}</strong>{t.defMid}
+              <strong>{t.defStrong}</strong>
             </p>
           )}
           {/*
@@ -433,26 +437,23 @@ export default function StaffNewApplicationDetail() {
           */}
           {bars.length > 0 ? (
             <>
-              <ReasonBars reasons={bars} bidirectional unit="점" />
+              <ReasonBars reasons={bars} bidirectional unit={t.unit} />
               <p className="mt-3 text-xs leading-relaxed text-slate-400">
                 {c.contributions ? (
                   <>
-                    0.00점은 정보 없음이 아니라 <strong>영향이 없었다</strong>는 뜻입니다
-                    (예: 정책자금 이력 없음, 씬파일러 미해당).
+                    {t.zeroPre}<strong>{t.zeroStrong}</strong>{t.zeroPost}
                   </>
                 ) : (
                   <>
-                    모형 서버가 영향이 큰 요인만 보내 <strong>8개 요인 전체는 아닙니다</strong>.
-                    <strong> 점</strong> = 그 요인이 예측 위험도를 올리거나 내린 폭(아래 Counterfactual
-                    카드와 같은 위험 점수 기준).
+                    {t.partialPre}<strong>{t.partialStrong}</strong>.
+                    <strong>{t.pointStrong}</strong>{t.pointPost}
                   </>
                 )}
               </p>
             </>
           ) : (
             <p className="text-xs leading-relaxed text-slate-500">
-              이 건은 모형 서버가 요인별 기여도를 함께 보내지 않아 표시할 항목이 없습니다.
-              좌측 예측 위험도와 아래 원문·비교 정보로 판단해 주세요.
+              {t.noContrib}
             </p>
           )}
         </section>
@@ -467,10 +468,10 @@ export default function StaffNewApplicationDetail() {
       */}
       <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
         <h2 className="mb-2 text-sm font-semibold text-slate-800">
-          신청자 안내문{" "}
-          <span className="font-normal text-slate-400">(트랙 기준 자동 작성 · 수정 가능)</span>
+          {t.noticeTitle}{" "}
+          <span className="font-normal text-slate-400">{t.noticeSub}</span>
           <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 text-xs font-semibold text-amber-800">
-            저장되지 않음
+            {t.notSaved}
           </span>
         </h2>
         {/*
@@ -480,9 +481,8 @@ export default function StaffNewApplicationDetail() {
           고지라 툴팁으로 접지 않는다.
         */}
         <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
-          신청자에게 읽어 줄 문안을 다듬어 보는 <strong>미리보기</strong>입니다.{" "}
-          <strong>승인·거절을 눌러도 이 내용은 저장되거나 신청자에게 발송되지 않습니다</strong>{" "}
-          — 서버에 남는 것은 결정 상태뿐입니다.
+          {t.previewPre}<strong>{t.previewStrong1}</strong>{t.previewMid}
+          <strong>{t.previewStrong2}</strong>{t.previewPost}
         </p>
         <textarea
           value={notice ?? composedNotice}
@@ -499,7 +499,7 @@ export default function StaffNewApplicationDetail() {
         {(c.noticeText || row.providerText) && (
           <details className="mt-3">
             <summary className="cursor-pointer text-xs text-slate-400 hover:text-slate-600">
-              모형이 생성한 원문 보기 (참고)
+              {t.rawSummary}
             </summary>
             <div className="mt-2 space-y-2 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-500">
               {c.noticeText && <p>{c.noticeText}</p>}
@@ -523,7 +523,7 @@ export default function StaffNewApplicationDetail() {
               )}
             </div>
             <p className="mt-1 text-xs text-slate-400">
-              원문은 승인·거절을 단정하는 표현을 쓸 수 있어 신청자 화면에는 내보내지 않습니다.
+              {t.rawNote}
             </p>
           </details>
         )}
@@ -533,16 +533,15 @@ export default function StaffNewApplicationDetail() {
 
       {/* 담당자 결정 */}
       <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
-        <h2 className="text-sm font-semibold text-slate-800">담당자 결정</h2>
+        <h2 className="text-sm font-semibold text-slate-800">{t.decisionTitle}</h2>
         {row.decision ? (
           <p className="mt-2 text-sm text-slate-700">
-            이 건은 <strong>{DECISION_LABEL[row.decision]}</strong>으로 결정되어 있습니다.
-            아래에서 다시 바꿀 수 있습니다.
+            {t.decPre}<strong>{DECISION_LABEL[row.decision]}</strong>{t.decPost}
           </p>
         ) : (
           <p className="mt-1 text-xs leading-relaxed text-slate-500">
-            모형이 배정한 심사 트랙과 위의 과거 사례 비교를 참고해 직접 결정합니다.
-            {!c && " 모형 결과가 아직 없어도 신청자 입력값과 비교군으로 판단할 수 있습니다."}
+            {t.decHint}
+            {!c && t.decHintNoResult}
           </p>
         )}
 
@@ -555,7 +554,7 @@ export default function StaffNewApplicationDetail() {
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {/* "결과 설명서"만으로는 인쇄 버튼인 줄 모른다는 피드백. 신청자 화면(Result.tsx)은
               이미 "인쇄/저장 →"이라 이쪽만 비대칭이었다. 이름 자체는 설계상 액션명이라 유지 */}
-          <GhostBtn onClick={() => window.print()}>결과 설명서 (인쇄)</GhostBtn>
+          <GhostBtn onClick={() => window.print()}>{t.printBtn}</GhostBtn>
           <div className="ml-auto flex flex-wrap gap-2">
             {(
               [
@@ -570,14 +569,13 @@ export default function StaffNewApplicationDetail() {
                 disabled={saving != null || row.decision === d}
                 onClick={() => handleDecide(d)}
               >
-                {saving === d ? "저장 중…" : DECISION_LABEL[d]}
+                {saving === d ? t.saving : DECISION_LABEL[d]}
               </ActionBtn>
             ))}
           </div>
         </div>
         <p className="mt-2 text-xs text-slate-400">
-          결정은 서버에 저장되어 검토 리스트에 반영됩니다. 결정 사유나 변경 이력은 남기지
-          않습니다(상태만 저장).
+          {t.decisionFooter}
         </p>
       </section>
     </div>
@@ -593,6 +591,7 @@ const SLOW_WAIT_MINUTES = 5;
  * 신청자 화면과 같은 정보를 쓴다(getQueuePosition 재사용).
  */
 function ScoringStatusCard({ row }: { row: ApplicationRow }) {
+  const t = pick(staffDetailDict);
   const [queuePosition, setQueuePosition] = useState<number | null>(null);
 
   useEffect(() => {
@@ -609,12 +608,12 @@ function ScoringStatusCard({ row }: { row: ApplicationRow }) {
   if (row.status === "error") {
     return (
       <section className="mt-4 rounded-2xl border border-rose-200 bg-rose-50 p-5 text-sm text-rose-700">
-        <h2 className="font-semibold">심사 중 오류가 발생했습니다</h2>
+        <h2 className="font-semibold">{t.errorTitle}</h2>
         <p className="mt-1 leading-relaxed">
-          {row.errorMessage ?? "사유가 기록되지 않았습니다."}
+          {row.errorMessage ?? t.errorNoReason}
         </p>
         <p className="mt-2 text-xs text-rose-600">
-          위 입력 조건은 그대로 확인하실 수 있습니다.
+          {t.errorFoot}
         </p>
       </section>
     );
@@ -629,24 +628,23 @@ function ScoringStatusCard({ row }: { row: ApplicationRow }) {
     <section className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-5">
       <div className="flex flex-wrap items-center gap-2">
         <div className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-slate-300 border-t-slate-700" />
-        <span className="text-sm font-semibold text-slate-700">모델 계산 대기 중</span>
+        <span className="text-sm font-semibold text-slate-700">{t.waiting}</span>
         {!stalled && queuePosition != null && (
           <span className="rounded-full bg-slate-200 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-700">
-            대기 {queuePosition}번째
+            {t.queue(queuePosition)}
           </span>
         )}
         <span className="text-xs tabular-nums text-slate-500">
-          경과 {elapsedMin < 1 ? "1분 미만" : `${elapsedMin}분`}
+          {t.elapsed(elapsedMin)}
         </span>
       </div>
       {stalled && (
         <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-700">
-          평소(건당 1분)보다 오래 걸리고 있습니다. 모델 서버가 응답하지 못하는 상태일 수 있습니다.
+          {t.slow}
         </p>
       )}
       <p className="mt-2 text-xs leading-relaxed text-slate-500">
-        예측 위험도·등급·위험 요인과 배정 트랙은 모델 서버가 결과를 보내오면 이 자리에 표시됩니다.
-        결과가 없어도 위의 <strong>신청자 입력 조건</strong>으로 건을 확인할 수 있습니다.
+        {t.waitPre}<strong>{t.waitStrong}</strong>{t.waitPost}
       </p>
     </section>
   );
