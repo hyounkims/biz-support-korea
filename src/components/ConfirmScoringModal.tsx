@@ -7,8 +7,9 @@
  */
 import { useEffect, useRef } from "react";
 import { MINUTES_PER_CASE, type IntakeGate } from "../adapters/applications";
-import { eulReul } from "../lib/josa";
 import UiButton from "./ui/Button";
+import { pick } from "../i18n/lang";
+import { applyDict } from "../i18n/dict/apply";
 
 export default function ConfirmScoringModal({
   open,
@@ -33,6 +34,7 @@ export default function ConfirmScoringModal({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const t = pick(applyDict);
   const confirmRef = useRef<HTMLButtonElement>(null);
 
   // Esc로 닫기 — 단, 제출이 시작된 뒤에는 닫히지 않게 한다(취소 불가가 사실이므로).
@@ -61,15 +63,14 @@ export default function ConfirmScoringModal({
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="confirm-scoring-title" className="text-base font-bold text-slate-900">
-          심층 가상 심사를 시작할까요?
+          {t.modalTitle}
         </h2>
 
         {missingFactors && missingFactors.length > 0 && (
           <p className="mt-4 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-sm leading-relaxed text-amber-900">
             <strong>{missingFactors.join(" · ")}</strong>
-            {eulReul(missingFactors[missingFactors.length - 1]).slice(-1)} 입력하지 않으셨습니다.
-            이 항목들은 심사 예측에 큰 영향을 주는 요인이라, 비워 두면 결과가 실제와 크게
-            달라질 수 있습니다. <strong>그래도 이대로 진행하시겠습니까?</strong>
+            {t.missingTail(missingFactors[missingFactors.length - 1])}
+            <strong>{t.missingStrong}</strong>
           </p>
         )}
 
@@ -83,14 +84,17 @@ export default function ConfirmScoringModal({
             <span>
               {gate && !gate.unknown && gate.waiting > 0 ? (
                 <>
-                  지금 앞에 <strong>{gate.waiting}건</strong>이 있어{" "}
-                  <strong>약 {gate.etaMin}분</strong> 걸립니다 (약 {MINUTES_PER_CASE}분에 1건
-                  처리 기준). 결과가 나오면 화면에 자동으로 표시됩니다.
+                  {t.waitPre}
+                  <strong>{t.waitCount(gate.waiting)}</strong>
+                  {t.waitMid}
+                  <strong>{t.waitEta(gate.etaMin)}</strong>
+                  {t.waitEnd(MINUTES_PER_CASE)}
                 </>
               ) : (
                 <>
-                  모형 심사는 <strong>건당 1분 정도</strong> 걸립니다. 결과가 나오면 화면에
-                  자동으로 표시됩니다.
+                  {t.fixedPre}
+                  <strong>{t.fixedStrong}</strong>
+                  {t.fixedEnd}
                 </>
               )}
             </span>
@@ -98,15 +102,17 @@ export default function ConfirmScoringModal({
           <li className="flex gap-2">
             <span aria-hidden>⚠️</span>
             <span>
-              한 번 시작하면 <strong>결과가 나오기까지 취소할 수 없습니다.</strong> 조건을 바꾸고
-              싶으시면 지금 취소하고 수정해 주세요.
+              {t.noCancelPre}
+              <strong>{t.noCancelStrong}</strong>
+              {t.noCancelEnd}
             </span>
           </li>
           <li className="flex gap-2">
             <span aria-hidden>👤</span>
             <span>
-              심사 결과는 참고용입니다. <strong>실제 지원 여부는 담당자가 직접 확인한 뒤</strong>
-              결정합니다.
+              {t.referencePre}
+              <strong>{t.referenceStrong}</strong>
+              {t.referenceEnd}
             </span>
           </li>
         </ul>
@@ -119,10 +125,10 @@ export default function ConfirmScoringModal({
 
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
           <UiButton type="button" variant="secondary" onClick={onCancel} disabled={submitting}>
-            취소
+            {t.cancel}
           </UiButton>
           <UiButton ref={confirmRef} type="button" onClick={onConfirm} disabled={submitting}>
-            {submitting ? "접수 중…" : "확인하고 심사 시작"}
+            {submitting ? t.submitting : t.confirmStart}
           </UiButton>
         </div>
       </div>

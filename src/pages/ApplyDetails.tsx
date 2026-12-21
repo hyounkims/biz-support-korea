@@ -45,7 +45,9 @@ import type {
 } from "../domain/types";
 import { REGIONS } from "../domain/constants";
 import { SIGUNGU_BY_PROVINCE, combineRegion, hasDistricts } from "../domain/sigunguRegions";
-import { eunNeun } from "../lib/josa";
+import { pick } from "../i18n/lang";
+import { tr } from "../i18n/glossary";
+import { applyDict } from "../i18n/dict/apply";
 import ConfirmScoringModal from "../components/ConfirmScoringModal";
 import {
   useGoToLandingHandler,
@@ -74,6 +76,7 @@ const EMPTY_FORM: ApplyForm = {
 };
 
 export default function ApplyDetails() {
+  const t = pick(applyDict);
   useProgressStep(3); // 심사 접수 단계
   const location = useLocation();
   const navigate = useNavigate();
@@ -243,7 +246,7 @@ export default function ApplyDetails() {
       navigate(`/result/${lookupId}`, { state: { match, applied: true, extras } });
     } catch (err) {
       setSubmitError(
-        err instanceof Error ? err.message : "접수에 실패했습니다. 잠시 후 다시 시도해 주세요.",
+        err instanceof Error ? err.message : t.submitFailed,
       );
     } finally {
       setSubmitting(false);
@@ -290,9 +293,9 @@ export default function ApplyDetails() {
   if (!match) {
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center gap-2 text-center text-slate-500">
-        <p>신청할 조건이 없습니다. 조건을 먼저 입력해 주세요.</p>
+        <p>{t.noConditions}</p>
         <button onClick={() => navigate("/start")} className="text-sm underline">
-          조건 입력으로 →
+          {t.toStart}
         </button>
       </div>
     );
@@ -306,21 +309,22 @@ export default function ApplyDetails() {
         onClick={() => navigate(-1)}
         className="mb-4 text-sm text-slate-400 hover:text-slate-600"
       >
-        ← 가상 결과로
+        {t.backToPreview}
       </button>
 
       <header className="rounded-2xl border border-slate-200 bg-white p-5">
-        <h1 className="text-lg font-bold text-slate-900">심사에 필요한 정보</h1>
+        <h1 className="text-lg font-bold text-slate-900">{t.title}</h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
-          <strong>별표(*) 항목은 필수</strong>이고, 표시가 없는 항목은 비워 두셔도 됩니다.
+          <strong>{t.requiredStrong}</strong>
+          {t.requiredRest}
         </p>
         {approxFields.length > 0 && (
           <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs leading-relaxed text-amber-800">
             {/* 조사를 받침에 맞춰 고른다 — "개업일자은(는)"이 읽기에 걸린다 */}
             <strong>{approxFields.map((f) => APPLY_LABEL[f]).join(" · ")}</strong>
-            {eunNeun(APPLY_LABEL[approxFields[approxFields.length - 1]]).slice(-1)} 앞에서
-            입력하신 값으로 <strong>계산한 근사값</strong>입니다 — 정확한 값으로 고쳐 주시면
-            예측이 더 정확해집니다.
+            {t.approxJosa(APPLY_LABEL[approxFields[approxFields.length - 1]])}
+            <strong>{t.approxStrong}</strong>
+            {t.approxRest}
           </p>
         )}
       </header>
@@ -332,10 +336,9 @@ export default function ApplyDetails() {
           비우면 null이 아니라 0점으로 보낸다 — null을 보내면 모형 서버가 치명적 오류를
           내기 때문이다(요청 확인).
         */}
-        <Card title="신용평점">
+        <Card title={t.cardCredit}>
           <p className="mb-3 text-xs leading-relaxed text-slate-500">
-            두 점수는 나이스평가정보·한국기업데이터 등 신용조회 서비스나 거래 은행에서 무료로
-            확인하실 수 있습니다.
+            {t.creditHint}
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
             <NumField
@@ -343,20 +346,20 @@ export default function ApplyDetails() {
               value={form.creditScore}
               onChange={set}
               error={errors.creditScore}
-              unit="점"
+              unit={t.unitPoint}
             />
             <NumField
               field="sohoScore"
               value={form.sohoScore}
               onChange={set}
               error={errors.sohoScore}
-              unit="점"
+              unit={t.unitPoint}
             />
           </div>
         </Card>
 
         {/* 사업 정보 */}
-        <Card title="사업 정보">
+        <Card title={t.cardBiz}>
           <div className="space-y-4">
             {/*
               rollup 업종을 고른 사용자(전체 16%)는 표준산업분류 코드가 없다.
@@ -368,8 +371,10 @@ export default function ApplyDetails() {
                   {APPLY_LABEL.industryCode} <span className="text-rose-500">*</span>
                 </label>
                 <p className="mb-2 text-xs leading-relaxed text-slate-500">
-                  고르신 업종(<strong>{match.query.industryName}</strong>)은 여러 업종을 묶은
-                  항목이라 코드가 없습니다. <strong>정확한 업종을 검색해 골라 주세요.</strong>
+                  {t.industryPre}
+                  <strong>{tr(match.query.industryName)}</strong>
+                  {t.industryMid}
+                  <strong>{t.industryStrong}</strong>
                 </p>
                 {form.industryCode ? (
                   <div className="flex items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm">
@@ -377,13 +382,13 @@ export default function ApplyDetails() {
                       {form.industryCode}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-slate-700">
-                      {industryCodes.find((c) => c.code === form.industryCode)?.name}
+                      {tr(industryCodes.find((c) => c.code === form.industryCode)?.name ?? "")}
                     </span>
                     <button
                       onClick={() => set("industryCode", "")}
                       className="shrink-0 text-xs text-slate-500 underline"
                     >
-                      다시 고르기
+                      {t.repick}
                     </button>
                   </div>
                 ) : (
@@ -391,7 +396,7 @@ export default function ApplyDetails() {
                     <UiInput
                       value={codeKeyword}
                       onChange={(e) => setCodeKeyword(e.target.value)}
-                      placeholder="업종명 또는 코드로 검색 (예: 김밥, 56194)"
+                      placeholder={t.searchPlaceholder}
                     />
                     {codeResults.length > 0 && (
                       <ul className="mt-1 max-h-56 overflow-y-auto rounded-lg border border-slate-200">
@@ -407,14 +412,14 @@ export default function ApplyDetails() {
                               <span className="shrink-0 font-mono text-xs text-slate-400">
                                 {c.code}
                               </span>
-                              <span className="min-w-0 truncate text-slate-700">{c.name}</span>
+                              <span className="min-w-0 truncate text-slate-700">{tr(c.name)}</span>
                             </button>
                           </li>
                         ))}
                       </ul>
                     )}
                     {codeKeyword.trim() !== "" && codeResults.length === 0 && (
-                      <p className="mt-1 text-xs text-slate-400">검색 결과가 없습니다.</p>
+                      <p className="mt-1 text-xs text-slate-400">{t.noResults}</p>
                     )}
                   </>
                 )}
@@ -423,16 +428,16 @@ export default function ApplyDetails() {
             ) : (
               <ReadonlyField
                 field="industryCode"
-                value={`${form.industryCode} · ${match.query.industryName}`}
-                note="앞에서 고르신 업종의 코드입니다."
+                value={`${form.industryCode} · ${tr(match.query.industryName)}`}
+                note={t.industryCodeNote}
               />
             )}
 
             <div className="grid gap-4 sm:grid-cols-2">
               <ReadonlyField
                 field="fundType"
-                value={form.fundType}
-                note="앞에서 고르신 자금유형입니다."
+                value={tr(form.fundType)}
+                note={t.fundTypeNote}
               />
               <div data-field="region">
                 <Label field="region" />
@@ -452,10 +457,10 @@ export default function ApplyDetails() {
                       set("region", hasDistricts(province) ? "" : province);
                     }}
                   >
-                    <option value="">광역 선택</option>
+                    <option value="">{t.provinceSelect}</option>
                     {REGIONS.map((r) => (
                       <option key={r} value={r}>
-                        {r}
+                        {tr(r)}
                       </option>
                     ))}
                   </UiSelect>
@@ -471,13 +476,13 @@ export default function ApplyDetails() {
                     <option value="">
                       {regionProvince
                         ? hasDistricts(regionProvince)
-                          ? "시·군·구 선택"
-                          : "(선택 불필요)"
-                        : "광역을 먼저 선택"}
+                          ? t.districtSelect
+                          : t.districtNone
+                        : t.provinceFirst}
                     </option>
                     {(SIGUNGU_BY_PROVINCE[regionProvince] ?? []).map((d) => (
                       <option key={d} value={d}>
-                        {d}
+                        {tr(d)}
                       </option>
                     ))}
                   </UiSelect>
@@ -498,8 +503,8 @@ export default function ApplyDetails() {
                 />
                 <p className="mt-1 text-xs text-slate-400">
                   {isApprox("openedYm")
-                    ? `입력하신 업력에서 계산한 값입니다 — 정확한 개업 연월로 고쳐 주세요.`
-                    : "YYYYMM 6자리"}
+                    ? t.openedApproxNote
+                    : t.openedFormat}
                 </p>
                 {errors.openedYm && <ErrorText>{errors.openedYm}</ErrorText>}
               </div>
@@ -509,10 +514,10 @@ export default function ApplyDetails() {
                   value={form.ownershipType}
                   onChange={(e) => set("ownershipType", e.target.value)}
                 >
-                  <option value="">선택해 주세요</option>
+                  <option value="">{t.pleaseSelect}</option>
                   {ownershipTypes.map((o) => (
                     <option key={o.value} value={o.value}>
-                      {o.value}
+                      {tr(o.value)}
                     </option>
                   ))}
                 </UiSelect>
@@ -525,46 +530,48 @@ export default function ApplyDetails() {
               value={form.employeeCount}
               onChange={set}
               error={errors.employeeCount}
-              unit="명"
-              hint="대표자 본인만 운영하시면 0명으로 입력해 주세요."
+              unit={t.unitPerson}
+              hint={t.employeeHint}
             />
           </div>
         </Card>
 
         {/* 금액 — 원 단위. 원천 컬럼이 원 단위라 사용자가 서류 숫자를 그대로 옮기기 쉽다 */}
-        <Card title="금액 (원)">
+        <Card title={t.cardAmount}>
           <div className="space-y-4">
             <NumField
               field="principalWon"
               value={form.principalWon}
               onChange={set}
               error={errors.principalWon}
-              unit="원"
+              unit={t.unitWon}
               grouped
               approx={isApprox("principalWon")}
               hint={
                 isApprox("principalWon")
-                  ? "앞에서 입력하신 희망금액으로 채웠습니다 — 실제 상환 예정 원금으로 고쳐 주세요."
+                  ? t.principalApproxHint
                   : undefined
               }
             />
             <div>
               <p className="mb-2 text-sm font-medium text-slate-700">
-                최근 3개년 매출액
+                {t.sales3Title}
               </p>
               {/* 작년만 필수다. 재작년·3년 전은 선택 입력이고, 입력하면 그대로 서버에 실려 간다 */}
               <p className="mb-3 text-xs leading-relaxed text-slate-500">
-                <strong>작년 매출만 필수</strong>입니다. 재작년·3년 전은 매출 흔들림(변동성)
-                분석에 쓰이는 <strong>선택 입력</strong>입니다 — 비워 두셔도 심사는 진행됩니다.
-                개업일자 기준으로 <strong>그 연도에 사업을 하지 않았으면 입력칸이 비활성화</strong>됩니다
-                (개업 1년 미만이면 재작년, 2년 미만이면 3년 전 칸이 비활성화).
+                <strong>{t.salesIntroStrong1}</strong>
+                {t.salesIntroMid1}
+                <strong>{t.salesIntroStrong2}</strong>
+                {t.salesIntroMid2}
+                <strong>{t.salesIntroStrong3}</strong>
+                {t.salesIntroEnd}
               </p>
               <div className="grid gap-3 sm:grid-cols-3">
                 {(
                   [
-                    ["salesY1Won", "작년", true],
-                    ["salesY2Won", "재작년", salesY2Enabled],
-                    ["salesY3Won", "3년 전", salesY3Enabled],
+                    ["salesY1Won", t.yearLast, true],
+                    ["salesY2Won", t.yearBefore, salesY2Enabled],
+                    ["salesY3Won", t.yearThree, salesY3Enabled],
                   ] as [ApplyField, string, boolean][]
                 ).map(([field, label, enabled]) => (
                   <div key={field} data-field={field}>
@@ -574,12 +581,12 @@ export default function ApplyDetails() {
                         <span className="ml-0.5 text-rose-500">*</span>
                       )}
                       {OPTIONAL_FIELDS.includes(field) && enabled && (
-                        <span className="ml-1 text-slate-400">선택</span>
+                        <span className="ml-1 text-slate-400">{t.optional}</span>
                       )}
                       {!enabled && (
-                        <span className="ml-1 text-slate-400">개업 후 데이터 없음</span>
+                        <span className="ml-1 text-slate-400">{t.noDataSinceOpen}</span>
                       )}
-                      {isApprox(field) && <span className="ml-1 text-amber-600">계산된 값</span>}
+                      {isApprox(field) && <span className="ml-1 text-amber-600">{t.computedValue}</span>}
                     </p>
                     {/* NumField와 같은 규칙: 숫자만 받고 천 단위로 끊어 보여준다.
                         (라벨 구조가 달라 NumField를 그대로 쓰지 못하는 자리다) */}
@@ -595,10 +602,9 @@ export default function ApplyDetails() {
               </div>
               {isApprox("salesY1Won") && (
                 <p className="mt-2 text-xs text-amber-700">
-                  작년 매출은 앞에서 입력하신 연매출로 채웠습니다 — 정확한 값으로 고쳐 주세요.
-                  재작년·3년 전을 넣으실 때는{" "}
-                  <strong>같은 값을 세 칸에 복사하지 마세요.</strong> 변동성이 0으로 계산되어
-                  실제보다 안정적으로 보입니다.
+                  {t.salesApproxPre}{" "}
+                  <strong>{t.salesApproxStrong}</strong>
+                  {t.salesApproxEnd}
                 </p>
               )}
             </div>
@@ -606,11 +612,11 @@ export default function ApplyDetails() {
         </Card>
 
         {/* 과거 이력 */}
-        <Card title="과거 정책자금 이력">
+        <Card title={t.cardPrior}>
           {/* 현재 모델 서버 입력 스키마에 없다 — 수집만 하고 보내지 않는다 */}
           <p className="mb-3 text-xs leading-relaxed text-slate-500">
-            <strong>현재 모형은 이 항목을 사용하지 않습니다</strong> — 나중에 반영될 수 있어
-            미리 받아 둡니다. 비워 두셔도 심사는 진행됩니다.
+            <strong>{t.priorStrong}</strong>
+            {t.priorRest}
           </p>
           <div data-field="priorFundHistory">
             <UiSelect
@@ -618,13 +624,15 @@ export default function ApplyDetails() {
               onChange={(e) => set("priorFundHistory", e.target.value)}
               className="sm:w-1/2"
             >
-              <option value="">선택 안 함</option>
-              <option value="none">받은 적 없음</option>
-              <option value="onTime">성실히 상환함</option>
-              <option value="delinquent">연체한 적 있음</option>
+              <option value="">{t.priorNone}</option>
+              <option value="none">{t.priorNever}</option>
+              <option value="onTime">{t.priorOnTime}</option>
+              <option value="delinquent">{t.priorDelinquent}</option>
             </UiSelect>
             <p className="mt-1 text-xs text-slate-400">
-              성실상환 이력은 <strong>위험을 낮추는</strong> 요인으로 반영됩니다.
+              {t.priorNotePre}
+              <strong>{t.priorNoteStrong}</strong>
+              {t.priorNoteEnd}
             </p>
             {errors.priorFundHistory && <ErrorText>{errors.priorFundHistory}</ErrorText>}
           </div>
@@ -633,7 +641,7 @@ export default function ApplyDetails() {
 
       {submitted && Object.keys(errors).length > 0 && (
         <p className="mt-4 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-700">
-          {Object.keys(errors).length}개 항목을 확인해 주세요.
+          {t.errorCount(Object.keys(errors).length)}
         </p>
       )}
       {submitError && !modalOpen && (
@@ -643,10 +651,10 @@ export default function ApplyDetails() {
       )}
 
       <UiButton onClick={handleReview} disabled={!ranges} fullWidth size="lg" className="mt-6">
-        입력 확인하고 심사 받기
+        {t.reviewButton}
       </UiButton>
       <p className="mt-2 text-center text-xs text-slate-400">
-        접수한 조건은 서버에 저장됩니다. 이름·연락처 등 개인정보는 받지 않습니다.
+        {t.privacyNote}
       </p>
 
       <ConfirmScoringModal
@@ -671,16 +679,17 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
 }
 
 function Label({ field, approx = false }: { field: ApplyField; approx?: boolean }) {
+  const t = pick(applyDict);
   const optional = OPTIONAL_FIELDS.includes(field);
   return (
     <label className="mb-1 block text-sm font-medium text-slate-700">
       {APPLY_LABEL[field]}{" "}
       {optional ? (
-        <span className="text-xs font-normal text-slate-400">선택</span>
+        <span className="text-xs font-normal text-slate-400">{t.optional}</span>
       ) : (
         <span className="text-rose-500">*</span>
       )}
-      {approx && <span className="ml-1 text-xs font-normal text-amber-600">계산된 값</span>}
+      {approx && <span className="ml-1 text-xs font-normal text-amber-600">{t.computedValue}</span>}
     </label>
   );
 }
