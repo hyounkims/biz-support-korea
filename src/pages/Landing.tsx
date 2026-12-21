@@ -47,22 +47,12 @@ import {
   placeholderSales,
 } from "../domain/bands";
 import { useProgressStep } from "../components/AppShell";
+import { pick } from "../i18n/lang";
+import { tr } from "../i18n/glossary";
+import { applicantDict } from "../i18n/dict/applicant";
 
 /** 대표 사례 그룹 순서 — 신속 → 일반 → 정밀 (위험도 순) */
 const TRACK_ORDER: Verdict[] = ["자동승인", "담당자검토", "자동거절"];
-
-/**
- * 그룹별 한 줄 설명. 6건의 실제 결말에서 나온 사실만 쓴다.
- * 정밀 그룹이 이 섹션의 핵심 메시지다 — 같은 구간인데 결말이 갈렸다.
- */
-const TRACK_GROUP_NOTE: Record<Verdict, string> = {
-  자동승인:
-    "모형이 위험 신호를 적게 본 구간입니다. 아래 3건은 모두 정상 상환했지만, 이 구간에서도 부실이 나오기 때문에 서류 확인은 그대로 진행합니다.",
-  담당자검토:
-    "위험도가 경계에 있어 판단이 갈리는 구간입니다. 아래 사례는 연체 이력이 많았지만 끝까지 정상 상환했습니다.",
-  자동거절:
-    "모형이 위험 신호를 많이 본 구간입니다. 아래 2건은 같은 구간인데 결말이 갈렸습니다 — 하나는 실제로 부실이 됐고 하나는 끝까지 정상 상환했습니다. 그래서 이 구간은 거절이 아니라 담당자가 가장 꼼꼼히 보는 트랙입니다.",
-};
 
 /** 빈 문자열·공백·음수는 "미입력"으로 본다 (밴드 대표값으로 폴백된다) */
 function parseNumber(raw: string): number | null {
@@ -86,6 +76,7 @@ function roundToStep(v: number | null, stepManwon: number): number | null {
 }
 
 export default function Landing() {
+  const t = pick(applicantDict);
   useProgressStep(1); // 우측 패널: 조건 입력 단계
   const navigate = useNavigate();
   const location = useLocation();
@@ -170,7 +161,7 @@ export default function Landing() {
         setIndustryGroup((cur) => cur || g[0]?.key || "");
         setFundType((cur) => cur || f[0] || "");
       })
-      .catch(() => setError("업종 정보를 불러오지 못했습니다. 페이지를 새로고침해 주세요."));
+      .catch(() => setError(t.industryLoadError));
   }, []);
 
   // 업종그룹이 바뀌면 세부업종 목록을 다시 받는다.
@@ -262,9 +253,7 @@ export default function Landing() {
       // 심사(모델 서버 제출·DB 저장)는 여기서 하지 않는다: /preview에서 사용자가 시작한다.
       const match = await getDetailMatch(query);
       if (!match) {
-        setError(
-          "입력하신 조건에 해당하는 통계를 찾지 못했습니다. 업종이나 자금유형을 바꿔 다시 시도해 주세요.",
-        );
+        setError(t.noMatchError);
         return;
       }
       navigate("/preview", { state: { match, region, extras } });
@@ -277,12 +266,12 @@ export default function Landing() {
     <div className="mx-auto max-w-5xl px-4 py-8 sm:py-12">
       <header className="mb-10 text-center">
         <h1 className="text-2xl font-bold text-slate-900 sm:text-3xl">
-          AI 소상공인 금융지원 의사결정 체험
+          {t.landingTitle}
         </h1>
         <p className="mt-3 text-sm text-slate-500 sm:text-base">
-          신용점수만으로는 보이지 않던 성실 상환 가능성과 매출 위험을 함께 반영한{" "}
+          {t.landingLead1}{" "}
           <br className="hidden sm:block" />
-          지원 심사 과정을 직접 체험해 보세요.
+          {t.landingLead2}
         </p>
       </header>
 
@@ -291,7 +280,7 @@ export default function Landing() {
         id="lookup"
         className="mb-8 flex flex-wrap items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-3"
       >
-        <span className="text-sm text-slate-600">이미 접수하셨나요?</span>
+        <span className="text-sm text-slate-600">{t.alreadyApplied}</span>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -303,8 +292,8 @@ export default function Landing() {
           <input
             value={lookupInput}
             onChange={(e) => setLookupInput(e.target.value)}
-            placeholder="조회번호 입력"
-            aria-label="조회번호"
+            placeholder={t.lookupPlaceholder}
+            aria-label={t.lookupAria}
             className="w-44 rounded-lg border border-slate-300 px-3 py-1.5 font-mono text-sm uppercase focus:border-slate-500 focus:outline-none"
           />
           <button
@@ -312,7 +301,7 @@ export default function Landing() {
             disabled={lookupInput.trim() === ""}
             className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-40"
           >
-            결과 보기
+            {t.lookupSubmit}
           </button>
         </form>
       </div>
@@ -320,7 +309,7 @@ export default function Landing() {
       {/* 경로 A: 대표 사례 카드 — 심사 트랙별로 묶는다 */}
       <section className="mb-12">
         <h2 className="mb-2 text-xl font-bold text-brand-700">
-          과거 사례로 살펴보기
+          {t.pastCases}
         </h2>
         {/*
           6건 모두 **과거에 승인·실행된 대출**이다. "거절된 사례"라고 쓰면 안 된다(설계 §9.3 ⑨).
@@ -331,8 +320,9 @@ export default function Landing() {
           "정밀심사는 거절이 아니다"를 스스로 증명한다.
         */}
         <p className="mb-3 text-sm leading-relaxed text-slate-500">
-          모두 <strong>실제로 승인·실행된 대출</strong>입니다. 지금 기준으로는 어느 심사 트랙에
-          해당하는지, 그리고 실행 후 실제로 어떻게 됐는지를 함께 보여드립니다.
+          {t.pastCasesNote1}
+          <strong>{t.pastCasesNoteStrong}</strong>
+          {t.pastCasesNote2}
         </p>
         <button
           type="button"
@@ -340,7 +330,7 @@ export default function Landing() {
           aria-expanded={casesExpanded}
           className="mb-5 inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 hover:text-brand-600"
         >
-          {casesExpanded ? "사례 접기" : "사례 펼쳐보기"}
+          {casesExpanded ? t.casesCollapse : t.casesExpand}
           <span
             aria-hidden
             className={`inline-block transition-transform ${casesExpanded ? "rotate-180" : ""}`}
@@ -350,13 +340,13 @@ export default function Landing() {
         </button>
         {casesExpanded &&
           (loadingCases ? (
-            <p className="text-slate-400">불러오는 중…</p>
+            <p className="text-slate-400">{t.loading}</p>
           ) : (
             <div className="space-y-6">
                 {TRACK_ORDER.map((verdict) => {
                   const group = cases.filter((c) => c.result.verdict === verdict);
                   if (group.length === 0) return null;
-                  const t = REVIEW_TRACK_STYLE[verdict];
+                  const ts = REVIEW_TRACK_STYLE[verdict];
                   const band = bands?.find((b) => b.verdict === verdict) ?? null;
                   return (
                     <div key={verdict}>
@@ -366,8 +356,8 @@ export default function Landing() {
                           "지금 기준으로는 어느 심사 트랙에 해당하는지...")이 이미 문장으로
                           명시하고 있어서 카드 제목 옆 괄호는 같은 뜻의 중복이었다.
                         */}
-                        <h3 className={`flex items-start text-sm font-bold ${t.text}`}>
-                          {t.pastLabel}
+                        <h3 className={`flex items-start text-sm font-bold ${ts.text}`}>
+                          {ts.pastLabel}
                           {/*
                             구간 설명을 제목 옆 문단으로 늘어놓으면 카드 목록보다 위쪽이 길어져
                             스크롤 없이 카드가 안 보였다. 첨자 아이콘 + 호버로 옮겨 필요할 때만
@@ -379,7 +369,7 @@ export default function Landing() {
                               i
                             </sup>
                             <span className="pointer-events-none absolute -top-2 left-1/2 z-10 w-64 -translate-x-1/2 -translate-y-full whitespace-normal rounded-md bg-slate-900 px-2.5 py-1.5 text-[11px] font-normal normal-case leading-relaxed text-white opacity-0 shadow-lg group-hover:opacity-100">
-                              {TRACK_GROUP_NOTE[verdict]}
+                              {t.trackNote[verdict]}
                               <span className="absolute left-1/2 top-full h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-slate-900" />
                             </span>
                           </span>
@@ -387,7 +377,7 @@ export default function Landing() {
                         {/* 부실률은 stats.json 실측 — 없으면 표시하지 않는다 */}
                         {band && (
                           <span className="text-xs text-slate-500">
-                            과거 이 구간의 실제 부실률{" "}
+                            {t.pastDefaultRate}{" "}
                             <strong className="tabular-nums">{band.defaultPct}%</strong>
                           </span>
                         )}
@@ -408,11 +398,12 @@ export default function Landing() {
                                       : OUTCOME_STYLE.normal.badge
                                   }`}
                                 >
-                                  실제: {c.outcome.label}
+                                  {t.actualPrefix}
+                                  {c.outcome.label}
                                 </span>
                               )}
                               <span className="text-xs tabular-nums text-slate-400">
-                                예측 위험도 {c.result.pdPct}%
+                                {t.predictedRisk} {c.result.pdPct}%
                               </span>
                             </div>
                             <Link
@@ -423,10 +414,10 @@ export default function Landing() {
                               <span className="mt-auto flex w-full items-center justify-between gap-2 text-xs text-slate-400">
                                 {/* 업종명이 길어 두 줄로 흘러 '자세히'와 어긋나 보이므로 한 줄로 자른다 */}
                                 <span className="min-w-0 truncate">
-                                  {c.result.industryName} ·{" "}
-                                  {c.result.amountManwon.toLocaleString()}만원
+                                  {tr(c.result.industryName)} ·{" "}
+                                  {t.amountLabel(c.result.amountManwon)}
                                 </span>
-                                <span className="shrink-0 font-semibold text-slate-600">자세히 →</span>
+                                <span className="shrink-0 font-semibold text-slate-600">{t.details}</span>
                               </span>
                             </Link>
                           </div>
@@ -441,21 +432,23 @@ export default function Landing() {
 
       {/* 경로 B: 조건 입력 폼 */}
       <section className="rounded-2xl border border-slate-200 bg-white p-6">
-        <h2 className="mb-2 text-xl font-bold text-brand-700">내 조건으로 체험하기</h2>
+        <h2 className="mb-2 text-xl font-bold text-brand-700">{t.tryMine}</h2>
         <p className="mb-5 text-sm text-slate-500">
-          조건을 입력하면 <strong>같은 업종·자금유형으로 대출받은 분들의 평균과 비교</strong>한
-          <strong> 가상 결과</strong>를 보여드립니다. 심사는 걸리지 않으니 조건을 바꿔가며 얼마든지
-          확인해 보세요. 실제 심사는 가상 결과 화면에서 따로 신청할 수 있습니다.
+          {t.tryMine1}
+          <strong>{t.tryMineStrong1}</strong>
+          {t.tryMine2}
+          {t.tryMineStrong2 && <strong>{t.tryMineStrong2}</strong>}
+          {t.tryMine3}
         </p>
 
         <form onSubmit={handleSubmit} className="space-y-5">
           <div className="grid gap-4 sm:grid-cols-2">
             <Select
-              label="업종"
+              label={t.fieldIndustry}
               value={industryGroup}
               options={groups.map((g) => ({
                 key: g.key,
-                label: `${g.label} (${g.n.toLocaleString()}건)`,
+                label: `${tr(g.label)} ${t.nCases(g.n.toLocaleString())}`,
               }))}
               onChange={(v) => {
                 // 사용자가 업종을 직접 바꾼 시점 = 복원 대상이 더 이상 유효하지 않은 시점
@@ -464,66 +457,66 @@ export default function Landing() {
               }}
             />
             <Select
-              label="세부 업종"
+              label={t.fieldSubIndustry}
               value={industryKey}
               options={industries.map((i) => ({
                 key: i.key,
-                label: `${i.name} (${i.n.toLocaleString()}건)`,
+                label: `${tr(i.name)} ${t.nCases(i.n.toLocaleString())}`,
               }))}
               onChange={setIndustryKey}
             />
             <Select
-              label="정책자금 유형"
+              label={t.fieldFundType}
               value={fundType}
-              options={fundTypes.map((f) => ({ key: f, label: f }))}
+              options={fundTypes.map((f) => ({ key: f, label: tr(f) }))}
               onChange={setFundType}
             />
             <Select
-              label="사업장 소재지"
+              label={t.fieldRegion}
               value={region}
-              options={REGIONS.map((r) => ({ key: r, label: r }))}
+              options={REGIONS.map((r) => ({ key: r, label: tr(r) }))}
               onChange={setRegion}
             />
           </div>
 
           <div className="space-y-4 rounded-lg border border-slate-100 bg-slate-50 p-4">
             <p className="text-xs text-slate-500">
-              아래 3개 항목은 구간을 고르거나 실제 수치를 입력할 수 있습니다.
-              <strong> 수치를 넣으면 그 값을 기준으로 비교</strong>하고, 비워두면 회색으로 보이는
-              구간 기본값이 그대로 쓰입니다.
+              {t.bandIntro1}
+              <strong>{t.bandIntroStrong}</strong>
+              {t.bandIntro2}
             </p>
             <BandWithNumber
-              label="업력"
+              label={t.fieldAge}
               bandValue={bizAgeBand}
               bandOptions={BIZ_AGE_BANDS}
               onBandChange={setBizAgeBand}
               numberValue={bizAgeInput}
               onNumberChange={setBizAgeInput}
-              unit="년"
+              unit={t.unitYear}
               step="0.1"
               placeholder={placeholderAge(bizAgeBand)}
               mismatch={bandMismatch(bizAgeRaw, bizAgeBand, bandOfAge)}
             />
             <BandWithNumber
-              label="연매출 규모"
+              label={t.fieldSales}
               bandValue={salesBand}
               bandOptions={SALES_BANDS}
               onBandChange={setSalesBand}
               numberValue={salesInput}
               onNumberChange={setSalesInput}
-              unit="만원"
+              unit={t.unitManwon}
               step="100"
               placeholder={placeholderSales(salesBand)}
               mismatch={bandMismatch(salesRaw, salesBand, bandOfSales)}
             />
             <BandWithNumber
-              label="희망 금액"
+              label={t.fieldAmount}
               bandValue={amountBand}
               bandOptions={AMOUNT_BANDS}
               onBandChange={setAmountBand}
               numberValue={amountInput}
               onNumberChange={setAmountInput}
-              unit="만원"
+              unit={t.unitManwon}
               step="100"
               placeholder={placeholderAmount(amountBand)}
               mismatch={bandMismatch(amountRaw, amountBand, bandOfAmount)}
@@ -543,15 +536,14 @@ export default function Landing() {
 
           <div>
             <UiButton type="submit" disabled={submitting || !ready} fullWidth size="lg">
-              {submitting ? "조회 중…" : "내 조건으로 가상 결과 보기"}
+              {submitting ? t.submitting : t.submit}
             </UiButton>
             {/*
               이 버튼은 저장·심사를 하지 않으므로 무보존이 사실이다. 저장 고지는 실제 심사를
               시작하는 지점(/preview의 확인 팝업)에서 한다 — 설계 §1.1-1.
             */}
             <p className="mt-2 text-center text-xs text-slate-400">
-              가상 결과는 저장되지 않고 심사도 접수되지 않습니다. 이름·연락처 등 개인정보는
-              받지 않습니다.
+              {t.noSaveNote}
             </p>
           </div>
         </form>
@@ -571,6 +563,7 @@ function Select({
   options: { key: string; label: string }[];
   onChange: (v: string) => void;
 }) {
+  const t = pick(applicantDict);
   return (
     <label className="block">
       <span className="mb-1 block text-sm font-medium text-slate-600">{label}</span>
@@ -580,7 +573,7 @@ function Select({
         disabled={options.length === 0}
         className="py-2.5"
       >
-        {options.length === 0 && <option value="">불러오는 중…</option>}
+        {options.length === 0 && <option value="">{t.loading}</option>}
         {options.map((o) => (
           <option key={o.key} value={o.key}>
             {o.label}
@@ -620,13 +613,14 @@ function BandWithNumber({
   placeholder: string;
   mismatch: boolean;
 }) {
+  const t = pick(applicantDict);
   return (
     <div>
       <div className="mb-1 flex items-center gap-2">
         <span className="text-sm font-medium text-slate-600">{label}</span>
         {mismatch && (
           <span className="rounded bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-700">
-            ⚠ 선택한 구간과 다름 — 입력한 수치로 비교합니다
+            {t.mismatch}
           </span>
         )}
       </div>
