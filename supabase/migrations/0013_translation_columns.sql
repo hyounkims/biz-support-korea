@@ -55,7 +55,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = public, extensions, vault, net
-as $
+as $$
 begin
   if NEW.translation_status = 'pending'
      and OLD.translation_status is distinct from 'pending' then

@@ -42,6 +42,12 @@ describe("migration 0013", () => {
     expect(sql).toContain("cron.schedule(\n  'translate-sweep'");
     expect(sql.indexOf("cron.unschedule('translate-sweep')")).toBeLessThan(sql.indexOf("cron.schedule("));
   });
+  it("dollar-quote delimiters are balanced and each function body is closed with $$", () => {
+    expect(sql).not.toMatch(/\bas \$\s*$/m);
+    const tags = sql.match(/\$\$/g) ?? [];
+    expect(tags.length % 2).toBe(0);
+    expect(sql.match(/\bas \$\$/g)?.length).toBe(2);
+  });
   it("grants nothing to anon", () => {
     expect(sql).not.toMatch(/grant/i);
   });
