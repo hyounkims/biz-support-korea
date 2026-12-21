@@ -42,3 +42,31 @@ export function applyTranslations(value: unknown, map: Record<string, string>): 
   }
   return value;
 }
+
+/**
+ * Groups strings so each chunk's URL-encoded `in.(...)` filter stays within budget.
+ * Cost per string = encodeURIComponent(s).length + 3 (quotes/comma). Strings whose
+ * encoded length exceeds budget are returned in `oversize` (not looked up).
+ */
+export function chunkByUrlBudget(strings: string[], budget: number): { chunks: string[][]; oversize: string[] } {
+  const chunks: string[][] = [];
+  const oversize: string[] = [];
+  let cur: string[] = [];
+  let used = 0;
+  for (const s of strings) {
+    const cost = encodeURIComponent(s).length + 3;
+    if (cost > budget) {
+      oversize.push(s);
+      continue;
+    }
+    if (cur.length && used + cost > budget) {
+      chunks.push(cur);
+      cur = [];
+      used = 0;
+    }
+    cur.push(s);
+    used += cost;
+  }
+  if (cur.length) chunks.push(cur);
+  return { chunks, oversize };
+}

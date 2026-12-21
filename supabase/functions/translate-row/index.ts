@@ -5,7 +5,7 @@
  */
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import Anthropic from "npm:@anthropic-ai/sdk";
-import { applyTranslations, collectStrings, hasHangul } from "../_shared/translate-core.ts";
+import { applyTranslations, chunkByUrlBudget, collectStrings, hasHangul } from "../_shared/translate-core.ts";
 import {
   buildTranslationRequest,
   parseTranslationResponse,
@@ -13,9 +13,13 @@ import {
 } from "../_shared/translate-llm.ts";
 
 const MAX_ATTEMPTS = 3;
-const SWEEP_LIMIT = 10;
-const CHUNK = 200;
+const SWEEP_LIMIT = 4;
+const URL_BUDGET = 3000;
+const PAGE = 1000;
 const SCHEMA_TAG = "tipa-v1";
+
+/** Supabase Edge Runtime global: keeps work running after the response is sent */
+declare const EdgeRuntime: { waitUntil: (promise: Promise<unknown>) => void };
 
 type Db = ReturnType<typeof createClient>;
 
@@ -28,11 +32,13 @@ interface Row {
 
 async function readMemory(db: Db, strings: string[]): Promise<Record<string, string>> {
   const found: Record<string, string> = {};
-  for (let i = 0; i < strings.length; i += CHUNK) {
+  // Oversize strings are skipped (treated as not found -> sent to Claude).
+  const { chunks } = chunkByUrlBudget(strings, URL_BUDGET);
+  for (const chunk of chunks) {
     const { data, error } = await db
       .from("translation_memory")
       .select("ko,en")
-      .in("ko", strings.slice(i, i + CHUNK));
+      .in("ko", chunk);
     if (error) throw new Error(`memory read: ${error.message}`);
     for (const r of (data ?? []) as { ko: string; en: string }[]) found[r.ko] = r.en;
   }
@@ -44,11 +50,9 @@ async function callClaude(strings: string[], glossary: Record<string, string>): 
   if (!apiKey) throw new Error("ANTHROPIC_API_KEY missing");
   const client = new Anthropic({ apiKey });
   const { system, userText } = buildTranslationRequest(strings, glossary);
-  const response = await client.beta.messages.create({
-    model: "claude-opus-5-5",
+  const response = await client.messages.create({
+    model: "claude-haiku-5-5",
     max_tokens: 16000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
     output_config: { effort: "low", format: { type: "json_schema", schema: TRANSLATION_SCHEMA } },
     system,
     messages: [{ role: "user", content: userText }],
@@ -71,9 +75,18 @@ async function translateRow(db: Db, row: Row): Promise<void> {
   const missing = strings.filter((s) => !(s in map));
   if (missing.length) {
     const glossary: Record<string, string> = {};
-    const { data, error } = await db.from("translation_memory").select("ko,en").eq("source", "glossary");
-    if (error) throw new Error(`glossary read: ${error.message}`);
-    for (const r of (data ?? []) as { ko: string; en: string }[]) glossary[r.ko] = r.en;
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await db
+        .from("translation_memory")
+        .select("ko,en")
+        .eq("source", "glossary")
+        .order("ko", { ascending: true })
+        .range(from, from + PAGE - 1);
+      if (error) throw new Error(`glossary read: ${error.message}`);
+      const page = (data ?? []) as { ko: string; en: string }[];
+      for (const r of page) glossary[r.ko] = r.en;
+      if (page.length < PAGE) break;
+    }
 
     const fresh = await callClaude(missing, glossary);
     const pairs = Object.entries(fresh).map(([ko, en]) => ({ ko, en, source: "llm" }));
@@ -125,6 +138,7 @@ Deno.serve(async (req) => {
     const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!url || !key) return json({ ok: false, error: "supabase env missing" });
     const db = createClient(url, key);
+    const sync = new URL(req.url).searchParams.get("sync") === "1";
 
     let lookupId: string | undefined;
     try {
@@ -142,7 +156,9 @@ Deno.serve(async (req) => {
         .from("new_applications")
         .select(COLS)
         .in("status", ["done", "error"])
-        .or("translation_status.is.null,translation_status.neq.done")
+        // Skips 'pending' (in flight via the trigger kick) and 'done'. Known simplification:
+        // a row left 'pending' by a crashed run is not recovered by the sweep.
+        .or("translation_status.is.null,translation_status.eq.error")
         .or(`translation_attempts.is.null,translation_attempts.lt.${MAX_ATTEMPTS}`)
         .order("created_at", { ascending: true })
         .limit(SWEEP_LIMIT);
@@ -150,13 +166,28 @@ Deno.serve(async (req) => {
       rows = (data ?? []) as Row[];
     }
 
-    let done = 0;
-    let failed = 0;
-    for (const row of rows) {
-      if ((await processRow(db, row)) === "done") done++;
-      else failed++;
+    // Concurrent; processRow catches its own errors, allSettled is a backstop.
+    const run = async (): Promise<{ done: number; failed: number }> => {
+      const results = await Promise.allSettled(rows.map((row) => processRow(db, row)));
+      let done = 0;
+      let failed = 0;
+      for (const r of results) {
+        if (r.status === "fulfilled" && r.value === "done") done++;
+        else failed++;
+      }
+      return { done, failed };
+    };
+
+    if (sync) {
+      const { done, failed } = await run();
+      return json({ ok: true, processed: rows.length, done, failed });
     }
-    return json({ ok: true, processed: rows.length, done, failed });
+
+    // Ack now: a Claude call takes ~36 s, longer than pg_net's 10 s timeout.
+    EdgeRuntime.waitUntil(
+      run().catch((e) => console.error("translate-row background failed", e instanceof Error ? e.message : e)),
+    );
+    return json({ accepted: true, mode: lookupId ? "row" : "sweep", rows: rows.length }, 202);
   } catch (e) {
     return json({ ok: false, error: e instanceof Error ? e.message : String(e) });
   }

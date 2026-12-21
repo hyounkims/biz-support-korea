@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { hasHangul, isTranslatableKey, collectStrings, applyTranslations } from "./translate-core";
+import { hasHangul, isTranslatableKey, collectStrings, applyTranslations, chunkByUrlBudget } from "./translate-core";
 
 describe("isTranslatableKey", () => {
   it("accepts translatable keys", () => {
@@ -51,5 +51,28 @@ describe("applyTranslations", () => {
   });
   it("leaves non-translatable and primitives", () => {
     expect(applyTranslations({ risk_label: "높음", n: 1, z: null }, { 높음: "High" })).toEqual({ risk_label: "높음", n: 1, z: null });
+  });
+});
+
+describe("chunkByUrlBudget", () => {
+  it("keeps small input in one chunk", () => {
+    expect(chunkByUrlBudget(["a", "b"], 100)).toEqual({ chunks: [["a", "b"]], oversize: [] });
+  });
+  it("empty input", () => {
+    expect(chunkByUrlBudget([], 100)).toEqual({ chunks: [], oversize: [] });
+  });
+  it("sends oversize Hangul string aside", () => {
+    const big = "가".repeat(2000);
+    expect(chunkByUrlBudget([big, "a"], 3000)).toEqual({ chunks: [["a"]], oversize: [big] });
+  });
+  it("splits by encoded length, preserves order, respects budget", () => {
+    const strs = Array.from({ length: 10 }, (_, i) => "가".repeat(10) + i); // 90+1+3 = 94 each
+    const { chunks, oversize } = chunkByUrlBudget(strs, 300);
+    expect(oversize).toEqual([]);
+    expect(chunks.flat()).toEqual(strs);
+    expect(chunks.length).toBeGreaterThan(1);
+    for (const c of chunks) {
+      expect(c.reduce((n, s) => n + encodeURIComponent(s).length + 3, 0)).toBeLessThanOrEqual(300);
+    }
   });
 });
