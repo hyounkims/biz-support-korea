@@ -23,6 +23,8 @@
  * 트랙을 배정하게 된다. 그럴 때는 경계 구간(일반심사)으로 두고 서버가 준 라벨 원문을 함께
  * 표기한다.
  */
+import { pick } from "../i18n/lang";
+import { adaptersDict } from "../i18n/dict/adapters";
 import type { CaseResult, CounterfactualInfo, Reason, Verdict } from "../domain/types";
 
 /** 저장 스키마 태그 — 없으면 옛 형식(`CaseResult` 직접 저장)으로 취급해 하위 호환한다 */
@@ -158,13 +160,16 @@ function mapShapTop3(raw: unknown): Reason[] {
     const e = el as Record<string, unknown>;
 
     // `factor_name`과 `feature`가 같은 값으로 함께 오지만, 한쪽만 오는 경우를 대비해 둘 다 본다.
+    // 영문 사본에서는 factor_name이 번역되므로 숨김 판정은 원본 키인 `feature`로 한다.
+    const featureKey = typeof e.feature === "string" ? e.feature : null;
     const name =
       typeof e.factor_name === "string"
         ? e.factor_name
         : typeof e.feature === "string"
           ? e.feature
           : null;
-    if (!name || HIDDEN_REASON_NAMES.has(name)) return [];
+    if (!name) return [];
+    if (HIDDEN_REASON_NAMES.has(featureKey ?? name) || HIDDEN_REASON_NAMES.has(name)) return [];
 
     const shap = typeof e.mean_shap_value === "number" ? e.mean_shap_value : null;
     if (shap == null) return [];
@@ -289,7 +294,7 @@ export function mapTipaResult(
   const verdict = RISK_BAND_TO_VERDICT[band] ?? RISK_LABEL_TO_VERDICT[label] ?? null;
 
   return {
-    unknownBand: verdict == null ? label || band || "(알 수 없음)" : null,
+    unknownBand: verdict == null ? label || band || pick(adaptersDict).unknownBand : null,
     providerText: {
       message: raw.message,
       explanation: raw.explanation,
@@ -297,7 +302,7 @@ export function mapTipaResult(
     },
     result: {
       lookupId: meta.lookupId,
-      maskedName: meta.fallback.maskedName ?? "신규신청",
+      maskedName: meta.fallback.maskedName ?? pick(adaptersDict).newApplication,
       industryName: meta.fallback.industryName ?? "-",
       region: meta.fallback.region ?? "-",
       fundType: meta.fallback.fundType ?? "-",

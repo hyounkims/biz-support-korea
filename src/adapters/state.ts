@@ -4,6 +4,8 @@
  * L2 전환: Supabase 상태 테이블(appeals, decisions) 구현으로 이 파일만 교체.
  * 화면의 이의제기·검토요청 버튼은 지금부터 이 어댑터를 호출한다.
  */
+import { pick } from "../i18n/lang";
+import { adaptersDict } from "../i18n/dict/adapters";
 import type { AppealRequest, CaseStatus } from "../domain/types";
 
 export interface StateAdapter {
@@ -15,8 +17,7 @@ export const stubStateAdapter: StateAdapter = {
   async submitAppeal(_req) {
     return {
       accepted: false,
-      message:
-        "이의제기 접수는 실서비스에서 제공되는 기능입니다. 체험판에서는 절차 안내만 제공됩니다.",
+      message: pick(adaptersDict).appealNotice,
     };
   },
   async getStatus(_lookupId) {

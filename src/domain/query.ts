@@ -9,6 +9,8 @@
  * 실제로 `industryKey`가 빠지면 결과 화면에서 비교를 복원할 수 없다.
  */
 import type { MatchQuery, ScoringRequest } from "./types";
+import { pick } from "../i18n/lang";
+import { adaptersDict } from "../i18n/dict/adapters";
 import { bandOfAge, bandOfAmount, bandOfSales } from "./bands";
 
 /**
@@ -120,7 +122,7 @@ export function matchQueryOf(input: ScoringRequest): MatchQuery | null {
   return {
     industryGroup: input.industryGroup,
     industryKey: input.industryKey ?? "",
-    industryName: input.industryName ?? input.industryKey ?? '(업종 미지정)',
+    industryName: input.industryName ?? input.industryKey ?? pick(adaptersDict).industryUnset,
     fundType: input.fundType,
     bizAgeBand: input.bizAgeBand,
     salesBand: input.salesBand,

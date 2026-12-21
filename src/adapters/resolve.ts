@@ -13,6 +13,8 @@ import type { CaseOutcome, CaseResult, ScoringRequest } from "../domain/types";
 import { staticLookupAdapter } from "./lookup";
 import { getApplicationRow, type StaffDecision } from "./applications";
 import { supabase } from "./supabaseClient";
+import { pick } from "../i18n/lang";
+import { adaptersDict } from "../i18n/dict/adapters";
 
 /**
  * 결과의 출처. 화면이 라벨을 고르는 기준이다 —
@@ -38,6 +40,8 @@ export type ResolveOutcome =
       inputQuery?: ScoringRequest;
       /** 소재지 폴백 재제출을 썼는가 — 신청자 화면은 이 값만 보고 "범위를 넓혔다"고 안내한다 */
       regionFallbackApplied?: boolean;
+      /** en 화면인데 영문 사본이 아직 없어 한국어 원문을 보여 주는 중 */
+      translationPending?: boolean;
     }
   /** createdAt: 접수 시각 — 화면이 "예상 N분"이 아니라 **실제 경과 시간**을 보여주기 위해 필요하다. */
   | {
@@ -66,6 +70,7 @@ export type ResolveOutcome =
       message: string;
       inputQuery?: ScoringRequest;
       regionFallbackApplied?: boolean;
+      translationPending?: boolean;
     }
   | { kind: "not_found" };
 
@@ -108,17 +113,19 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
   if (row.status === "error") {
     return {
       kind: "error",
-      message: row.errorMessage ?? "심사 중 오류가 발생했습니다.",
+      message: row.errorMessage ?? pick(adaptersDict).scoringError,
       inputQuery: row.inputQuery,
       regionFallbackApplied: row.regionFallbackApplied,
+      translationPending: row.translationPending,
     };
   }
   if (!row.result) {
     return {
       kind: "error",
-      message: "결과 데이터가 비어 있습니다.",
+      message: pick(adaptersDict).emptyResult,
       inputQuery: row.inputQuery,
       regionFallbackApplied: row.regionFallbackApplied,
+      translationPending: row.translationPending,
     };
   }
   // 모델 서버 응답엔 industryGroup이 없을 수 있어, 신청 당시 입력 조건에서 보충한다
@@ -127,6 +134,7 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
     kind: "ready",
     origin: "application",
     regionFallbackApplied: row.regionFallbackApplied,
+    translationPending: row.translationPending,
     result: {
       ...row.result,
       industryGroup: row.result.industryGroup ?? row.inputQuery.industryGroup,

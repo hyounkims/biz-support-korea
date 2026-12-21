@@ -17,6 +17,8 @@
  */
 import type { CaseResult, ScoringRequest } from "../domain/types";
 import { supabase } from "./supabaseClient";
+import { getLang, pick, type Lang } from "../i18n/lang";
+import { adaptersDict } from "../i18n/dict/adapters";
 import {
   isStoredTipaResult,
   mapTipaResult,
@@ -29,9 +31,15 @@ export type ApplicationStatus = "pending" | "done" | "error";
 export type StaffDecision = "approved" | "rejected" | "held";
 
 export const DECISION_LABEL: Record<StaffDecision, string> = {
-  approved: "승인 확정",
-  rejected: "거절 확정",
-  held: "보류",
+  get approved() {
+    return pick(adaptersDict).decisionApproved;
+  },
+  get rejected() {
+    return pick(adaptersDict).decisionRejected;
+  },
+  get held() {
+    return pick(adaptersDict).decisionHeld;
+  },
 };
 
 export interface ApplicationRow {
@@ -49,6 +57,8 @@ export interface ApplicationRow {
    */
   unknownBand: string | null;
   errorMessage: string | null;
+  /** en 화면에서 영문 사본이 아직 없어 한국어 원문을 보여 주는 중인가 */
+  translationPending: boolean;
   inputQuery: ScoringRequest;
   createdAt: string;
   /** null이면 담당자가 아직 결정하지 않았다 */
@@ -90,6 +100,27 @@ function isMissingDecisionColumn(message: string | undefined): boolean {
 }
 
 /**
+ * 언어에 맞는 result·오류 메시지를 고른다. en에서 result_en이 없으면 한국어 원문으로
+ * 폴백하되, 완료(done) 상태면 translationPending=true로 알린다.
+ */
+export function pickLocalizedRow(
+  d: Record<string, unknown>,
+  lang: Lang,
+): { result: unknown; errorMessage: string | null; translationPending: boolean } {
+  const ko = d.result ?? null;
+  const koErr = (d.error_message as string | null) ?? null;
+  if (lang !== "en") return { result: ko, errorMessage: koErr, translationPending: false };
+  const en = d.result_en ?? null;
+  const enErr = (d.error_message_en as string | null) ?? null;
+  const hasEn = en != null;
+  return {
+    result: hasEn ? en : ko,
+    errorMessage: enErr ?? koErr,
+    translationPending: !hasEn && d.status === "done",
+  };
+}
+
+/**
  * DB 행 → 화면 타입. **결과 파싱의 유일한 지점**이라 스키마 분기를 여기 둔다.
  *
  * `result`에 두 형태가 들어올 수 있다:
@@ -100,7 +131,8 @@ function isMissingDecisionColumn(message: string | undefined): boolean {
  * (배열 원소 형태를 아직 몰라 원본이 필요하다, 설계 §9.3 ⑰).
  */
 function toRow(d: Record<string, unknown>): ApplicationRow {
-  const rawResult = d.result ?? null;
+  const localized = pickLocalizedRow(d, getLang());
+  const rawResult = localized.result;
   const inputQuery = d.input_query as ScoringRequest;
   let result: CaseResult | null = null;
   let providerText: ProviderText | null = null;
@@ -146,7 +178,8 @@ function toRow(d: Record<string, unknown>): ApplicationRow {
     result,
     providerText,
     unknownBand,
-    errorMessage: (d.error_message as string | null) ?? null,
+    errorMessage: localized.errorMessage,
+    translationPending: localized.translationPending,
     inputQuery,
     createdAt: d.created_at as string,
     decision: (d.decision as StaffDecision | null) ?? null,
@@ -202,7 +235,7 @@ export async function submitApplication(req: ScoringRequest): Promise<{ lookupId
     result: null,
     status: "pending",
   });
-  if (error) throw new Error(`신청 접수에 실패했습니다: ${error.message}`);
+  if (error) throw new Error(pick(adaptersDict).submitFailed(error.message));
 
   // ② 그다음 제출한다 — await하지 않는다
   tryRemoteSubmit(lookupId, req);
@@ -327,11 +360,10 @@ export async function saveDecision(
   if (isMissingDecisionColumn(error.message)) {
     return {
       ok: false,
-      message:
-        "결정 저장용 컬럼이 아직 없습니다. supabase/migrations/0006_staff_decision.sql을 적용해 주세요.",
+      message: pick(adaptersDict).decisionColumnMissing,
     };
   }
-  return { ok: false, message: `결정 저장에 실패했습니다: ${error.message}` };
+  return { ok: false, message: pick(adaptersDict).decisionSaveFailed(error.message) };
 }
 
 /**
