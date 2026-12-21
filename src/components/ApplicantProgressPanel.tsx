@@ -8,6 +8,7 @@
 import { MODEL_FACTORS, PIPELINE_STEPS, type StepActor } from "../domain/pipeline";
 import Tooltip from "./ui/Tooltip";
 import { pick } from "../i18n/lang";
+import { tr } from "../i18n/glossary";
 import { resultPartsDict } from "../i18n/dict/resultParts";
 
 /**
@@ -116,7 +117,7 @@ export default function ApplicantProgressPanel({ step }: { step: number }) {
                   tabIndex={0}
                   className="cursor-help rounded-full border border-slate-200 bg-white px-2 py-0.5 text-xs font-medium text-slate-600 transition hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-400"
                 >
-                  {f.name}
+                  {tr(f.name)}
                 </span>
               </Tooltip>
             </li>
