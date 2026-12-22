@@ -114,6 +114,7 @@ export default function Result() {
   const [serverQueuePos, setServerQueuePos] = useState<number | null>(null);
   /** `model-poll`이 같은 5초 루프에서 계산해 둔 로컬 대기 순번 — `serverQueuePos`의 폴백 */
   const [queueRank, setQueueRank] = useState<number | null>(null);
+  const [mockReadyAt, setMockReadyAt] = useState<string | null>(null);
   // 어떤 요인이 기본값으로 계산됐는지 판단하는 폴백 근거(설계 §9.3 ⑭).
   // 모델 서버가 `appliedDefaults`를 실어 주면 그쪽이 정본이 된다.
   const [inputQuery, setInputQuery] = useState<ScoringRequest | null>(null);
@@ -258,6 +259,7 @@ export default function Result() {
         */
         setServerQueuePos(outcome.serverQueuePosition);
         setQueueRank(outcome.queueRank);
+        setMockReadyAt(outcome.mockReadyAt ?? null);
         setPendingSince(outcome.createdAt);
         setInputQuery(outcome.inputQuery ?? null);
         if (!navState.match) void restoreMatch(outcome.inputQuery);
@@ -790,6 +792,7 @@ export default function Result() {
         /* 서버가 실제 대기 순번을 줬을 때만 이 단계를 보여준다 */
         <ScoringWaitPanel
           queuePosition={displayQueue}
+          mockReadyAt={mockReadyAt}
           elapsedMin={elapsedMin}
           pollStopped={pollStopped}
           onRetry={() => setRetryTick((t) => t + 1)}
@@ -799,6 +802,7 @@ export default function Result() {
         /* 대기 순번이 없으면(대부분의 경우) 곧장 이 단계로 — 접수하면 바로 심사를 받는다 */
         <ScoringWaitPanel
           queuePosition={0}
+          mockReadyAt={mockReadyAt}
           elapsedMin={elapsedMin}
           pollStopped={false}
           onRetry={() => setRetryTick((t) => t + 1)}

@@ -54,6 +54,14 @@ export default function ModelModeBadge({
     );
   }
 
+  if (health.inferenceMode === "mock") {
+    return (
+      <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700">
+        {t.mmDemo}
+      </p>
+    );
+  }
+
   return (
     <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900">
       <strong>{t.mmMockHead}</strong> {t.mmMockMid}{" "}

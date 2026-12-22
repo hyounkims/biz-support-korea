@@ -63,6 +63,8 @@ export type ResolveOutcome =
        * 계산해 둔 값이다(정체 건은 null). `serverQueuePosition`이 없을 때 화면이 이걸 쓴다.
        */
       queueRank: number | null;
+      /** mock 모드 결과 예약 시각(ISO), 아니면 null */
+      mockReadyAt: string | null;
       createdAt: string;
     }
   | {
@@ -106,6 +108,7 @@ export async function resolveCase(lookupId: string): Promise<ResolveOutcome> {
       inputQuery: row.inputQuery,
       serverQueuePosition: row.serverQueuePosition,
       queueRank: row.queueRank,
+      mockReadyAt: row.mockReadyAt,
       createdAt: row.createdAt,
       regionFallbackApplied: row.regionFallbackApplied,
     };

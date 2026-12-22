@@ -75,6 +75,8 @@ export interface ApplicationRow {
    * 5초 루프 안에서 pending 목록 순서로 계산해 적어 둔다(설계 §5.2).
    */
   queueRank: number | null;
+  /** mock 모드: 결과가 나오기로 예약된 시각(ISO). mock이 아니면 null */
+  mockReadyAt: string | null;
   /**
    * 소재지로 인한 추론 실패에 `model-poll`이 폴백 재제출을 썼는가(0011 마이그레이션).
    * 신청자 화면에는 "소재지 범위를 전체로 넓혔다"고만 안내하고 `fallbackRegion` 실값은
@@ -235,6 +237,7 @@ function toRow(d: Record<string, unknown>): ApplicationRow {
     decision: (d.decision as StaffDecision | null) ?? null,
     serverQueuePosition: (d.server_queue_position as number | null) ?? null,
     queueRank: (d.queue_rank as number | null) ?? null,
+    mockReadyAt: (d.mock_ready_at as string | null) ?? null,
     regionFallbackApplied: Boolean(d.region_fallback_applied),
     fallbackRegion: (d.fallback_region as string | null) ?? null,
   };
