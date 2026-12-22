@@ -13,7 +13,7 @@ const ko = {
   homeTitle: "소상공인 금융지원 심사 운영",
   homeDept: "심사지원부",
   statusTitle: "처리 현황",
-  statusSub: "체험 화면에서 접수된 건 · 실시간 · 눌러서 리스트 거르기",
+  statusSub: "신청 화면에서 접수된 건 · 실시간 · 눌러서 리스트 거르기",
   stalledStrong: (n: number) => `모형 서버 응답이 ${n}건 지연 중입니다.`,
   stalledRest: (min: number) =>
     `접수 후 ${min}분이 지나도 결과가 오지 않은 건입니다 — 서버 상태를 확인해 주세요. 결과가 늦게라도 도착하면 자동으로 반영됩니다.`,
@@ -190,7 +190,7 @@ const en: typeof ko = {
   homeTitle: "Small Business Financial Support Review Operations",
   homeDept: "Review Support Dept.",
   statusTitle: "Processing status",
-  statusSub: "Cases submitted on the demo screen · live · click to filter the list",
+  statusSub: "Cases submitted on the application screen · live · click to filter the list",
   stalledStrong: (n: number) => `${n} case(s) are waiting on a delayed model server response.`,
   stalledRest: (min: number) =>
     `These cases have had no result more than ${min} minutes after submission. Please check the server status. If a result arrives late, it is applied automatically.`,
