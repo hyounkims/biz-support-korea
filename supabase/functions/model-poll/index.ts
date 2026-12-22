@@ -523,25 +523,88 @@ async function updateQueueRanks(
   await supabase.from("new_applications").upsert(rows, { onConflict: "lookup_id" });
 }
 
+/**
+ * 모의 모드(MODEL_MODE=mock) 확정 — `mock_ready_at`이 지난 pending을 done으로 바꾼다.
+ * supabase-js는 컬럼 간 복사 update를 못 해서, 도래한 행을 읽고 행마다 update한다.
+ * 행 단위 오류는 로그만 남기고 tick을 죽이지 않는다.
+ */
+async function finalizeMockDue(supabase: ReturnType<typeof createClient>): Promise<number> {
+  try {
+    const { data, error } = await supabase
+      .from("new_applications")
+      .select("lookup_id, mock_result, mock_result_en")
+      .eq("status", "pending")
+      .not("mock_ready_at", "is", null)
+      .lte("mock_ready_at", new Date().toISOString())
+      .limit(BATCH_LIMIT);
+    if (error || !data) return 0;
+    let n = 0;
+    for (const r of data) {
+      const { error: e } = await supabase
+        .from("new_applications")
+        .update({
+          status: "done",
+          result: r.mock_result,
+          result_en: r.mock_result_en,
+          server_queue_position: null,
+          queue_rank: null,
+        })
+        .eq("lookup_id", r.lookup_id as string)
+        .eq("status", "pending");
+      if (e) console.error("mock finalize failed", r.lookup_id, e.message);
+      else n += 1;
+    }
+    return n;
+  } catch (err) {
+    console.error("mock finalize error", err);
+    return 0;
+  }
+}
+
 /** 매 tick마다 새로 조회한다 — 그사이 새로 접수된 건도 다음 tick부터 폴링 대상에 들어온다 */
 async function pollOnce(
   supabase: ReturnType<typeof createClient>,
-  baseUrl: string,
-  token: string,
+  baseUrl: string | undefined,
+  token: string | undefined,
   appBaseUrl: string | undefined,
 ): Promise<{ checked: number; done: number; errored: number; pending: number }> {
+  const mockDone = await finalizeMockDue(supabase);
   const since = new Date(Date.now() - BATCH_WINDOW_HOURS * 3600_000).toISOString();
+
+  // 순번은 모의 행까지 포함한 모든 pending을 created_at 순으로 매긴다.
+  const { data: rankRows } = await supabase
+    .from("new_applications")
+    .select("lookup_id, created_at")
+    .eq("status", "pending")
+    .gte("created_at", since)
+    .order("created_at", { ascending: true })
+    .limit(200);
+  if (rankRows && rankRows.length > 0) {
+    await updateQueueRanks(
+      supabase,
+      rankRows.map((r) => ({
+        lookupId: r.lookup_id as string,
+        createdAt: r.created_at as string,
+        modelTaskId: r.lookup_id as string,
+        regionFallbackApplied: false,
+      })),
+    );
+  }
+
+  if (!baseUrl || !token) return { checked: 0, done: mockDone, errored: 0, pending: 0 };
+
   const { data, error } = await supabase
     .from("new_applications")
     .select(
       "lookup_id, created_at, model_task_id, region_fallback_applied, retried_at, input_query",
     )
     .eq("status", "pending")
+    .is("mock_ready_at", null)
     .gte("created_at", since)
     .order("created_at", { ascending: true })
     .limit(BATCH_LIMIT);
   if (error || !data || data.length === 0) {
-    return { checked: 0, done: 0, errored: 0, pending: 0 };
+    return { checked: 0, done: mockDone, errored: 0, pending: 0 };
   }
 
   const targets: PollTarget[] = data.map((r) => ({
@@ -552,11 +615,10 @@ async function pollOnce(
     retriedAt: (r.retried_at as string | null) ?? undefined,
     inputQuery: (r.input_query as Record<string, unknown> | null) ?? undefined,
   }));
-  await updateQueueRanks(supabase, targets);
   const results = await pollMany(supabase, baseUrl, token, targets, appBaseUrl);
   return {
     checked: targets.length,
-    done: results.filter((r) => r.written === "done").length,
+    done: mockDone + results.filter((r) => r.written === "done").length,
     errored: results.filter((r) => r.written === "error").length,
     pending: results.filter((r) => r.written === null).length,
   };
@@ -569,8 +631,8 @@ async function pollOnce(
  */
 async function runLoop(
   supabase: ReturnType<typeof createClient>,
-  baseUrl: string,
-  token: string,
+  baseUrl: string | undefined,
+  token: string | undefined,
   appBaseUrl: string | undefined,
 ): Promise<void> {
   try {
@@ -598,8 +660,9 @@ Deno.serve(async () => {
   const appBaseUrl = Deno.env.get("APP_BASE_URL");
 
   // MODEL_USER_ID는 더 이상 보지 않는다 — 서버가 봉투에서 거부한다(위 참조).
-  if (!baseUrl || !token || !supabaseUrl || !serviceKey) {
-    return Response.json({ error: "설정 누락: MODEL_API_URL / MODEL_API_KEY" }, { status: 503 });
+  // MODEL_API_URL/KEY가 없어도 모의 모드 확정·순번 계산은 돌아야 하므로 게이트에서 뺀다.
+  if (!supabaseUrl || !serviceKey) {
+    return Response.json({ error: "설정 누락: SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY" }, { status: 503 });
   }
 
   const supabase = createClient(supabaseUrl, serviceKey);
