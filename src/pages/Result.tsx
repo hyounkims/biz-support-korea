@@ -48,6 +48,7 @@ import CounterfactualCard from "../components/CounterfactualCard";
 import ReasonBars from "../components/ReasonBars";
 import DistributionChart from "../components/DistributionChart";
 import BaselineComparison from "../components/BaselineComparison";
+import { recommendationText } from "../adapters/detailStats";
 import TrackBadge from "../components/TrackBadge";
 import ScoringWaitPanel from "../components/ScoringWaitPanel";
 import ModelPredictionShell from "../components/ModelPredictionShell";
@@ -566,7 +567,7 @@ export default function Result() {
 
       {/* ── 탭 ① 모델링 예측 ── */}
       <div hidden={activeTab !== "model"}>
-      {/* mock 모드면 그 사실을 예측 위에 밝힌다 — 지어낸 값을 실제처럼 보여주지 않는다 */}
+      {/* 모형 서버 상태 배지(서버 미연결 등). MODEL_MODE=mock은 표시하지 않는다 */}
       {!isPastCase && (
         <div className="mb-4">
           <ModelModeBadge />
@@ -784,7 +785,16 @@ export default function Result() {
             )}
           </section>
 
-          <CounterfactualCard counterfactual={result.counterfactual} variant="applicant" />
+          <CounterfactualCard
+            counterfactual={result.counterfactual}
+            variant="applicant"
+            /* mock 결과에 한해 유사집단 비교의 보완점을 함께 보여준다 */
+            peerTips={
+              result.isMock && match
+                ? match.recommendations.map((r) => recommendationText(r, match)).filter((x) => x.detail)
+                : undefined
+            }
+          />
         </>
       ) : scoreError || notFound ? (
         <ScoringStatusBanner error={scoreError} notFound={notFound} />

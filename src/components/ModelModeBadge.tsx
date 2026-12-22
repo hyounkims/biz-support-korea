@@ -1,7 +1,8 @@
 /**
  * 모형 서버 상태 배지.
  *
- * **mock 모드일 때 그 사실을 숨기지 않는다.** 지금 서버가 `inference_mode: "mock"`,
+ * mock 모드(MODEL_MODE=mock)는 화면에 드러내지 않는다(내부에서만 구분). 아래 설명은 예전 RA mock 서버 기준이다.
+ * 예전 RA mock 서버: 지금 서버가 `inference_mode: "mock"`,
  * `model_pipeline_present: false` 상태다 — 화면에 나오는 예측은 지어낸 값이다.
  * 그걸 실제 예측처럼 보여주면 이 프로젝트에서 반복해 고쳐 온 문제(근거 없는 수치를
  * 근거처럼)를 그대로 되풀이한다.
@@ -54,13 +55,8 @@ export default function ModelModeBadge({
     );
   }
 
-  if (health.inferenceMode === "mock") {
-    return (
-      <p className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700">
-        {t.mmDemo}
-      </p>
-    );
-  }
+  // MODEL_MODE=mock — 화면에는 표시하지 않는다(내부에서만 안다).
+  if (health.inferenceMode === "mock") return null;
 
   return (
     <p className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs leading-relaxed text-amber-900">

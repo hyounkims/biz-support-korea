@@ -27,7 +27,6 @@ const ko = {
   mmMockMid: "표시된 예측은",
   mmMockNotReal: "실제 모형이 산출한 값이 아닙니다",
   mmMockTail: "화면 흐름을 확인하기 위한 임시 값입니다.",
-  mmDemo: "시연 모드 · 과거 사례로 만든 시뮬레이션 결과입니다",
 };
 
 const en: typeof ko = {
@@ -59,7 +58,6 @@ const en: typeof ko = {
   mmMockMid: "The predictions shown are",
   mmMockNotReal: "not values from the real model",
   mmMockTail: "They are placeholders to check the screen flow.",
-  mmDemo: "Demo mode · results are simulated from past cases",
 };
 
 export const shellDict = { ko, en };

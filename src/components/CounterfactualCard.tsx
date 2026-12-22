@@ -30,9 +30,12 @@ export function isImprovement(interpretationKo: string): boolean {
 export default function CounterfactualCard({
   counterfactual,
   variant = "applicant",
+  peerTips,
 }: {
   counterfactual: CounterfactualInfo | undefined;
   variant?: "applicant" | "staff";
+  /** 유사집단 비교에서 나온 보완점(제목·설명) — 함께 보여줄 때만 넘긴다 */
+  peerTips?: { title: string; detail: string }[];
 }) {
   const t = pick(resultPartsDict).cf;
   if (!counterfactual) return null;
@@ -42,7 +45,8 @@ export default function CounterfactualCard({
     ? counterfactual.factors
     : counterfactual.factors.filter((f) => isImprovement(f.interpretationKo));
 
-  if (factors.length === 0) return null;
+  const tips = peerTips ?? [];
+  if (factors.length === 0 && tips.length === 0) return null;
 
   return (
     <section className="mt-4 rounded-2xl border border-slate-200 bg-white p-5">
@@ -122,6 +126,21 @@ export default function CounterfactualCard({
           );
         })}
       </ul>
+
+      {tips.length > 0 && (
+        <div className="mt-4 border-t border-slate-100 pt-3">
+          <h3 className="text-sm font-semibold text-slate-800">{t.peerTitle}</h3>
+          <p className="mb-2 mt-0.5 text-xs text-slate-400">{t.peerNote}</p>
+          <ul className="space-y-2">
+            {tips.map((tip) => (
+              <li key={tip.title} className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <p className="text-sm font-semibold text-slate-800">{tip.title}</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600">{tip.detail}</p>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {isStaff && counterfactual.comparisonLabelKo && (
         <p className="mt-3 text-xs text-slate-400">

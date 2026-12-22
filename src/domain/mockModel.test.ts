@@ -189,7 +189,7 @@ describe("buildMockResult", () => {
       const r = buildMockResult({ ...q, creditScore: 500, salesManwon: 1000, bizAgeYears: 1 }, ID, "en", table) as Record<string, any>;
       const cf = r.opendata_CF;
       expect(cf.factor_1_interpretation_ko).toBe("Points to improve");
-      expect(cf.factor_1_explanation_ko).toMatch(/to about \d/);
+      expect(cf.factor_1_explanation_ko).toMatch(/is about \d/);
       for (const n of [1, 2, 3]) expect(cf[`factor_${n}_explanation_ko`]).not.toMatch(/No data|정보 없음/);
       const miss = buildMockResult({ ...q, creditScore: null, salesManwon: 1000, bizAgeYears: 1 }, ID, "en", table) as Record<string, any>;
       const texts = [1, 2, 3].map((n) => miss.opendata_CF[`factor_${n}_explanation_ko`] as string);
