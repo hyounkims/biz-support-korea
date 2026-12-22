@@ -467,10 +467,10 @@ export default function Result() {
     <div className="mx-auto max-w-2xl px-4 pb-8">
       {/*
         뒤로가기를 고정한다 — 결과 화면이 길어서 아래로 내려가면 되돌아갈 방법이 안 보였다.
-        `top-10`은 ExperienceBadge(2.5rem) 바로 아래이고 `z-10`은 그보다 낮다(z-20) —
+        `top-0`: 화면 맨 위에 붙는다(상단 배지는 제거됨) —
         공공성 고지를 덮으면 안 된다(설계 §1.1-4). 인쇄 시에는 흐름에 되돌린다.
       */}
-      <div className="sticky top-10 z-10 -mx-4 mb-4 border-b border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur print:static print:border-0 print:bg-transparent">
+      <div className="sticky top-0 z-10 -mx-4 mb-4 border-b border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur print:static print:border-0 print:bg-transparent">
         <button
           onClick={() => navigate("/start")}
           className="text-sm text-slate-400 hover:text-slate-600"

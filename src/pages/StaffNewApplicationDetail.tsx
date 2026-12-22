@@ -209,10 +209,10 @@ export default function StaffNewApplicationDetail() {
     <div className="mx-auto max-w-3xl px-4 pb-6">
       {/*
         상단바를 고정한다 — 상세가 길어서 아래에서 리스트로 돌아갈 방법이 안 보였다.
-        `top-10`은 ExperienceBadge(2.5rem) 아래, `z-10`은 그보다 낮게 — 공공성 고지를
+        `top-0`: 화면 맨 위에 붙는다(상단 배지는 제거됨) — 공공성 고지를
         덮지 않는다(설계 §1.1-4). 인쇄물에서는 흐름에 되돌린다.
       */}
-      <header className="sticky top-10 z-10 -mx-4 mb-4 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur print:static print:bg-transparent">
+      <header className="sticky top-0 z-10 -mx-4 mb-4 flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50/95 px-4 py-3 backdrop-blur print:static print:bg-transparent">
         <button
           onClick={backToList}
           className="text-sm text-slate-400 hover:text-slate-600"
