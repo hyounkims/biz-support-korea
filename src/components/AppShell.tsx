@@ -22,7 +22,9 @@ import {
   useState,
 } from "react";
 import { useLocation, useNavigationType } from "react-router-dom";
-import ExperienceBadge from "./ExperienceBadge";
+import { pick } from "../i18n/lang";
+import { useLang } from "../i18n/LanguageProvider";
+import { shellDict } from "../i18n/dict/shell";
 import SideNav from "./SideNav";
 import ApplicantProgressPanel from "./ApplicantProgressPanel";
 import StaffContextPanel from "./StaffContextPanel";
@@ -164,6 +166,7 @@ function useScrollToTopOnNavigate(pathname: string) {
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const { pathname } = useLocation();
+  const { lang, setLang } = useLang();
   const isStaff = pathname.startsWith("/staff");
   const [step, setStep] = useState(() => stepFromPath(pathname));
   const backHandlersRef = useRef<Partial<Record<number, () => void>>>({});
@@ -204,7 +207,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         필요하다.** 아래 셸(내비·보조 패널)만 인쇄에서 뺀다 — 결과 설명서를 뽑을 때
         사이드바까지 찍히면 종이 한 장이 셸로 채워진다.
       */}
-      <ExperienceBadge />
       <div className="mx-auto flex w-full max-w-[110rem] flex-col lg:flex-row">
         <SideNav
           step={step}
@@ -212,7 +214,20 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           onGoToStep={invokeGoToStep}
           staffStepUnlocked={staffStepUnlocked}
         />
-        <main className="min-w-0 flex-1">{children}</main>
+        <main className="min-w-0 flex-1">
+          <div className="flex justify-end px-4 pt-3 print:hidden">
+            <select
+              value={lang}
+              onChange={(e) => setLang(e.target.value === "en" ? "en" : "ko")}
+              aria-label={pick(shellDict).languageLabel}
+              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs text-slate-600"
+            >
+              <option value="ko">KO</option>
+              <option value="en">EN</option>
+            </select>
+          </div>
+          {children}
+        </main>
         <aside className="hidden w-72 shrink-0 border-l border-slate-200 bg-white/60 print:hidden xl:block">
           <div className="sticky top-10 max-h-[calc(100vh-2.5rem)] overflow-y-auto p-5">
             {isStaff ? <StaffContextPanel /> : <ApplicantProgressPanel step={step} />}

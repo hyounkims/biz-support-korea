@@ -9,7 +9,6 @@
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { PIPELINE_STEPS } from "../domain/pipeline";
 import { pick } from "../i18n/lang";
-import { useLang } from "../i18n/LanguageProvider";
 import { shellDict } from "../i18n/dict/shell";
 
 interface NavItem {
@@ -40,7 +39,6 @@ export default function SideNav({
   staffStepUnlocked: boolean;
 }) {
   const t = pick(shellDict);
-  const { lang, setLang } = useLang();
   const { pathname } = useLocation();
   const isStaff = pathname.startsWith("/staff");
 
@@ -80,14 +78,6 @@ export default function SideNav({
           <div className="inline-flex w-full rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-sm">
             <ModeLink to="/start" active={!isStaff} label={t.applicant} />
             <ModeLink to="/staff" active={isStaff} label={t.staff} />
-          </div>
-          <div
-            className="mt-2 inline-flex w-full rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-sm"
-            role="group"
-            aria-label={t.languageLabel}
-          >
-            <LangButton active={lang === "ko"} onClick={() => setLang("ko")} label="KO" />
-            <LangButton active={lang === "en"} onClick={() => setLang("en")} label="EN" />
           </div>
         </div>
 
@@ -228,20 +218,5 @@ function ModeLink({ to, active, label }: { to: string; active: boolean; label: s
     >
       {label}
     </NavLink>
-  );
-}
-
-function LangButton({ active, onClick, label }: { active: boolean; onClick: () => void; label: string }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={`flex-1 rounded-md px-3 py-1.5 text-center font-medium transition ${
-        active ? "bg-brand-700 text-white" : "text-slate-500 hover:text-slate-700"
-      }`}
-    >
-      {label}
-    </button>
   );
 }

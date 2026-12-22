@@ -9,13 +9,36 @@ import { useNavigate } from "react-router-dom";
 import UiButton from "../components/ui/Button";
 import { pick } from "../i18n/lang";
 import { applicantDict } from "../i18n/dict/applicant";
+import { useLang } from "../i18n/LanguageProvider";
 
 export default function Intro() {
   const t = pick(applicantDict);
   const navigate = useNavigate();
+  const { lang, setLang } = useLang();
 
   return (
     <div className="mx-auto max-w-4xl px-4 py-10 sm:py-14">
+      <section className="mb-8 text-center" aria-label={t.langPickTitle}>
+        <h2 className="text-base font-bold text-slate-700">{t.langPickTitle}</h2>
+        <div className="mt-3 flex justify-center gap-3">
+          {(["ko", "en"] as const).map((l) => (
+            <button
+              key={l}
+              type="button"
+              onClick={() => setLang(l)}
+              aria-pressed={lang === l}
+              className={`min-w-36 rounded-xl border px-8 py-3 text-lg font-bold transition ${
+                lang === l
+                  ? "border-brand-700 bg-brand-700 text-white"
+                  : "border-slate-300 bg-white text-slate-600 hover:border-brand-500"
+              }`}
+            >
+              {l === "ko" ? t.langNameKo : t.langNameEn}
+            </button>
+          ))}
+        </div>
+      </section>
+
       <header className="rounded-3xl bg-gradient-to-br from-brand-700 via-brand-600 to-brand-500 px-6 py-12 text-center text-white shadow-sm sm:px-10 sm:py-16">
         <p className="text-sm font-semibold uppercase tracking-wide text-brand-100">
           {t.introKicker}
