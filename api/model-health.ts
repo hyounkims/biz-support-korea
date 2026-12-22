@@ -18,6 +18,19 @@
  * mixed content로 차단된다. 프록시가 그 경계를 넘어 준다.
  */
 export default async function handler(req: any, res: any) {
+  if (process.env.MODEL_MODE === "mock") {
+    // 데모 mock 모드 — RA 서버를 부르지 않는다. 화면 배지가 mock임을 밝힌다.
+    res.status(200).json({
+      configured: true,
+      reachable: true,
+      inference_mode: "mock",
+      broker_ready: true,
+      result_backend_ready: true,
+      model_pipeline_present: false,
+      mode: "mock",
+    });
+    return;
+  }
   const baseUrl = process.env.MODEL_API_URL;
   if (!baseUrl) {
     res.status(200).json({ configured: false, reason: "MODEL_API_URL 미설정" });

@@ -63,6 +63,7 @@ import { createClient } from "@supabase/supabase-js";
   `src/` 안에서는 Vite가 확장자 없는 경로를 쓰므로 이 규칙은 api 쪽에만 해당한다.
 */
 import { buildModelInput } from "../src/domain/modelRequest.js";
+import { buildMockResult } from "../src/domain/mockModel.js";
 
 function serviceClient() {
   const url = process.env.VITE_SUPABASE_URL;
@@ -96,12 +97,13 @@ async function logModelApiError(entry: {
   httpStatus: number | null;
   responseBody: string | null;
   errorMessage: string;
+  endpoint?: string;
 }) {
   const supabase = serviceClient();
   if (!supabase) return;
   await supabase.from("model_api_error_log").insert({
     source: "api/score",
-    endpoint: "/model",
+    endpoint: entry.endpoint ?? "/model",
     task_ids: [entry.taskId],
     lookup_id: entry.lookupId,
     request_body: entry.requestBody,
@@ -117,10 +119,12 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
+  const mock = process.env.MODEL_MODE === "mock";
   const baseUrl = process.env.MODEL_API_URL;
   const token = process.env.MODEL_API_KEY;
   // MODEL_USER_ID는 쓰지 않는다 — `/model`도 `/results`도 봉투의 user_id를 거부한다(위 참조).
-  if (!baseUrl || !token) {
+  // mock 모드는 모델 서버를 부르지 않으므로 URL/KEY가 필요 없다.
+  if (!mock && (!baseUrl || !token)) {
     res.status(503).json({
       error: "모델 서버 설정이 없습니다.",
       detail: "MODEL_API_URL / MODEL_API_KEY 환경변수를 확인해 주세요.",
@@ -154,6 +158,46 @@ export default async function handler(req: any, res: any) {
     return;
   }
 
+  if (mock) {
+    // 모델 서버 없이 데모 결과를 만들어 공용 대기열(mock_enqueue)에 넣는다. model-poll이
+    // mock_ready_at이 지난 행을 done으로 확정한다. 저장 형태는 result와 같은 봉투다.
+    const supabase = serviceClient();
+    if (!supabase) {
+      res.status(503).json({
+        error: "Supabase 설정이 없습니다.",
+        detail: "VITE_SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 환경변수를 확인해 주세요.",
+      });
+      return;
+    }
+    const secs = Number(process.env.MOCK_SECONDS ?? 10);
+    const seconds = Number.isFinite(secs) && secs > 0 ? secs : 10;
+    const ko = buildMockResult(scoringReq as any, lookupId, "ko");
+    const en = buildMockResult(scoringReq as any, lookupId, "en");
+    const { data, error } = await supabase.rpc("mock_enqueue", {
+      p_lookup_id: lookupId,
+      p_result: { schema: "tipa-v1", raw: ko },
+      p_result_en: { schema: "tipa-v1", raw: en },
+      p_seconds: seconds,
+    });
+    if (error) {
+      const msg = `mock 대기열 등록 실패: ${error.message}`;
+      await record(lookupId, msg, false);
+      await logModelApiError({
+        lookupId,
+        taskId: effectiveTaskId,
+        requestBody: null,
+        httpStatus: null,
+        responseBody: null,
+        errorMessage: msg,
+        endpoint: "mock_enqueue",
+      });
+      res.status(503).json({ error: msg });
+      return;
+    }
+    res.status(202).json({ ok: true, mock: true, readyAt: data });
+    return;
+  }
+
   const envelope = {
     /*
       ⚠ **`user_id`를 넣지 않는다.** 받은 API 명세에는 body에 `user_id`가 있었지만
@@ -173,11 +217,11 @@ export default async function handler(req: any, res: any) {
   };
 
   try {
-    const upstream = await fetch(`${baseUrl}/model`, {
+    const upstream = await fetch(`${baseUrl!}/model`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${token!}`,
       },
       body: JSON.stringify(envelope),
     });
