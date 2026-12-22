@@ -299,7 +299,7 @@ function summary(c: Ctx): { message: string; explanation: string; disclaimer: st
     return {
       message: `예측 부실확률은 ${p}%로 ${bandWord(c.band, "ko")} 구간입니다.`,
       explanation: `${inputs ? `입력하신 ${inputs} 등을 종합해 ` : ""}${names}이(가) 결과에 가장 크게 작용했습니다.`,
-      disclaimer: "본 결과는 데모용 모의 모델이 산출한 참고값이며 실제 심사 결과가 아닙니다.",
+      disclaimer: "본 결과는 참고용 예측값이며, 최종 결정은 담당자 검토를 거쳐 이루어집니다.",
     };
   }
   const regionEn = glossaryEn(c.q.region);
@@ -314,7 +314,7 @@ function summary(c: Ctx): { message: string; explanation: string; disclaimer: st
   return {
     message: `The predicted default probability is ${p}%, in the ${bandWord(c.band, "en")} band.`,
     explanation: `${inputs ? `Based on your inputs (${inputs}) among others, ` : ""}${names} had the largest effect on the result.`,
-    disclaimer: "This result is a reference value from a demo mock model and is not an actual review outcome.",
+    disclaimer: "This result is a reference prediction; the final decision is made after a reviewer's check.",
   };
 }
 
@@ -433,6 +433,16 @@ export function buildMockResult(
   const others = withKind.filter((x) => x.kind === "ok" || x.kind === "ref");
   const cfPicked = [...improvable, ...enters, ...others].slice(0, 3);
 
+  const ACTION_KO: Partial<Record<Factor, string>> = {
+    신용점수: "연체 없이 카드·대출을 상환하고 단기간 여러 곳의 대출 조회를 피하면 점수 관리에 도움이 됩니다.",
+    매출변동성: "카드 매출·부가세 신고 등 매출 증빙을 꾸준히 남기면 매출이 더 정확히 반영됩니다.",
+    업력: "업력은 시간이 지나야 늘어나므로, 사업을 꾸준히 이어 온 근거(임대차 계약·거래 내역 등)를 준비해 두세요.",
+  };
+  const ACTION_EN: Partial<Record<Factor, string>> = {
+    신용점수: "Repaying cards and loans on time and avoiding many loan inquiries in a short period helps your score.",
+    매출변동성: "Keeping sales records such as card sales and VAT filings helps your sales be reflected accurately.",
+    업력: "Business age only grows with time, so prepare proof that you have run the business steadily (lease, transaction records).",
+  };
   const enterEn: Partial<Record<Factor, string>> = { 신용점수: "credit score", 매출변동성: "annual sales", 업력: "opening date" };
   const enterKo: Partial<Record<Factor, string>> = { 신용점수: "신용점수를", 매출변동성: "연 매출을", 업력: "개업일자를" };
 
@@ -441,13 +451,14 @@ export function buildMockResult(
     const n = idx + 1;
     const gt = kind === "improve" ? goodText(f) : null;
     const vt = inputValueText(f, q, lang);
-    const name = displayOf(f);
+    // 매출 요인은 금액(연 매출)을 비교하므로 보완점 문장에서는 "연 매출"이라고 부른다
+    const name = f === "매출변동성" ? (ko ? "연 매출" : "annual sales") : displayOf(f);
     const rising = pp >= 0;
     let explanation: string;
     if (kind === "improve") {
       explanation = ko
-        ? `${name}이(가) ${vt}에서 ${gt} 수준이 되면 위험 점수가 낮아질 수 있습니다.`
-        : `If ${name} moved from ${vt} to about ${gt}, the risk score could drop.`;
+        ? `같은 업종·자금유형에서 양호 판정을 받은 사업자의 ${name} 중앙값은 ${gt}입니다. 현재 ${vt}에서 그 수준까지 개선되면 위험 점수가 낮아질 수 있습니다. ${ACTION_KO[f] ?? ""}`.trim()
+        : `Among businesses rated good in the same industry and fund type, the median ${name} is about ${gt}. If yours moved from ${vt} toward that level, the risk score could drop. ${ACTION_EN[f] ?? ""}`.trim();
     } else if (kind === "enter") {
       explanation = ko
         ? `${enterKo[f]} 입력하면 양호 판정 사업자 중앙값(${goodText(f)})과 비교해 볼 수 있습니다.`

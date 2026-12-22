@@ -79,6 +79,8 @@ const ko = {
       "같은 업종·지역에서 양호 판정을 받은 회원과 비교했을 때, 바꿀 수 있는 항목 중 영향이 큰 순서입니다.",
     score: (x: string) => `${x}점`,
     compareTo: "비교 대상: ",
+    peerTitle: "유사집단 비교에서 찾은 보완점",
+    peerNote: "같은 업종·자금유형으로 대출받은 분들의 평균과 비교한 결과입니다.",
   },
   bars: {
     decrease: "← 위험 감소(파랑)",
@@ -280,6 +282,8 @@ const en: typeof ko = {
       "These are the items you can change, in order of impact, compared with members rated good in the same industry and region.",
     score: (x) => `${x} pts`,
     compareTo: "Compared with: ",
+    peerTitle: "Points to improve from the peer comparison",
+    peerNote: "Compared with the average of borrowers in the same industry and fund type.",
   },
   bars: {
     decrease: "← Lower risk (blue)",

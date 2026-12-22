@@ -86,6 +86,8 @@ export interface CaseResult {
    * 과거 사례(`client_results`)엔 없다 — 그쪽은 `grade`+`thresholdPct` 스펙트럼을 대신 쓴다.
    */
   cautionThresholdPct?: number;
+  /** 내부 전용 — mock 모드(MODEL_MODE=mock)가 만든 결과. 화면에 mock임을 표시하지 않는다 */
+  isMock?: boolean;
   riskThresholdPct?: number;
   /**
    * 서버 `shap_top3` 원본.

@@ -75,6 +75,8 @@ export interface TipaResult {
   opendata_SHAP?: unknown;
   /** counterfactual 비교(factor_1~3) — `mapOpendataCF`로 해석해 `CaseResult.counterfactual`에 넣는다 */
   opendata_CF?: unknown;
+  /** 내부 전용 — mock 모드 결과 표시(화면에는 드러내지 않는다) */
+  mock?: boolean;
   message?: string;
   explanation?: string;
   disclaimer?: string;
@@ -340,6 +342,7 @@ export function mapTipaResult(
         `cautionThresholdPct`/`riskThresholdPct`(경계값 막대 표시)로 대신 흘린다.
       */
       riskPercentile: typeof e.risk_percentile === "number" ? e.risk_percentile : undefined,
+      isMock: raw.mock === true ? true : undefined,
       riskLabel: label || undefined,
       cautionThresholdPct:
         typeof e.caution_threshold === "number" ? e.caution_threshold * 100 : undefined,
