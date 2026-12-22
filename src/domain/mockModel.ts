@@ -5,9 +5,9 @@
  * 요인명 맵을 이 파일 안에 둔다. 로직 필드(risk_label·feature·factor_N_key)는 두 언어 모두 한국어,
  * 표시 필드만 영어로 바꾼다.
  */
-import type { ScoringRequest } from "./types";
-import { MOCK_TABLE } from "./mockModelTable";
-import type { MockCell, MockTable } from "./mockModelTable";
+import type { ScoringRequest } from "./types.js";
+import { MOCK_TABLE } from "./mockModelTable.js";
+import type { MockCell, MockTable } from "./mockModelTable.js";
 
 type Lang = "ko" | "en";
 type Band = "good" | "caution" | "risk";
