@@ -4,6 +4,8 @@ const ko = {
   wait: {
     badgeStalled: "응답 지연",
     badgeBusy: "분석 중",
+    mockRemaining: (s: number) => `결과까지 약 ${s}초`,
+    mockAlmost: "곧 결과가 나옵니다",
     headStalled: "결과가 늦어지고 있어요",
     headBusy: "결과를 준비하고 있어요",
     queuedPre: "앞에 ",
@@ -199,6 +201,8 @@ const en: typeof ko = {
   wait: {
     badgeStalled: "Delayed",
     badgeBusy: "Analyzing",
+    mockRemaining: (s) => `About ${s} s until your result`,
+    mockAlmost: "Your result is almost ready",
     headStalled: "Your result is taking longer",
     headBusy: "Preparing your result",
     queuedPre: "There ",

@@ -23,6 +23,7 @@
  *
  * 앱 전체는 라이트다. 이 패널만 어둡게 두어 "지금 진행 중인 구간"임을 시각적으로 분리한다.
  */
+import { useEffect, useState } from "react";
 import { MINUTES_PER_CASE, STALE_PENDING_MINUTES } from "../adapters/applications";
 import { pick } from "../i18n/lang";
 import { resultPartsDict } from "../i18n/dict/resultParts";
@@ -41,10 +42,18 @@ const SLOW_WAIT_MINUTES = 5;
  * 대부분의 제출은 이 값이 없거나 0이라 곧장 "computing"으로 시작한다. 큐가 실제로
  * 밀렸을 때만(서버가 순번 > 0을 줄 때) "queued" 단계가 잠깐 보인다.
  */
+/** mock 결과까지 남은 초(올림, 음수 없음). 잘못된 시각이면 0 */
+export function remainingSeconds(readyAt: string, now: number): number {
+  const ms = Date.parse(readyAt) - now;
+  if (!Number.isFinite(ms)) return 0;
+  return Math.max(0, Math.ceil(ms / 1000));
+}
+
 type WaitPhase = "queued" | "computing" | "stalled";
 
 export default function ScoringWaitPanel({
   queuePosition,
+  mockReadyAt,
   elapsedMin,
   pollStopped,
   onRetry,
@@ -52,6 +61,8 @@ export default function ScoringWaitPanel({
 }: {
   /** 서버가 준 실제 대기 순번. null이면 순번 정보가 없다(큐 단계를 표시하지 않는다) */
   queuePosition: number | null;
+  /** mock 모드 결과 예약 시각(ISO) — 있으면 남은 초를 보여준다 */
+  mockReadyAt?: string | null;
   elapsedMin: number | null;
   /** 정체로 자동 새로고침을 멈춘 상태 */
   pollStopped: boolean;
@@ -60,6 +71,14 @@ export default function ScoringWaitPanel({
   onSeeStats: () => void;
 }) {
   const t = pick(resultPartsDict).wait;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!mockReadyAt) return;
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [mockReadyAt]);
+  const mockLeft = mockReadyAt ? remainingSeconds(mockReadyAt, now) : null;
   const phase: WaitPhase = pollStopped
     ? "stalled"
     : queuePosition != null && queuePosition > 0
@@ -99,6 +118,12 @@ export default function ScoringWaitPanel({
           </>
         )}
       </p>
+
+      {mockLeft != null && !pollStopped && (
+        <p className="mt-3 text-sm font-semibold tabular-nums text-brand-300">
+          {mockLeft > 0 ? t.mockRemaining(mockLeft) : t.mockAlmost}
+        </p>
+      )}
 
       {/* 진행 3단계 — 모형 계산 구간 안에서의 위치 */}
       <ol className="mx-auto mt-7 flex max-w-md items-start justify-between">
