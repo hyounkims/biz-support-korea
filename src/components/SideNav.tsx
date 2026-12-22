@@ -44,7 +44,7 @@ export default function SideNav({
 
   return (
     <nav className="shrink-0 border-b border-slate-200 bg-white print:hidden lg:w-56 lg:border-b-0 lg:border-r">
-      <div className="flex flex-col gap-4 p-4 lg:sticky lg:top-10 lg:h-[calc(100vh-2.5rem)] lg:overflow-y-auto lg:p-5">
+      <div className="flex flex-col gap-4 p-4 lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto lg:p-5">
         <Link
           to="/"
           title={t.homeTitle}
