@@ -14,7 +14,7 @@ const ko = {
   creditAtLeast: (min: number) => `${min}점 이상`,
   creditRange: (min: number, max: number) => `${min}~${max}점`,
   appealNotice:
-    "이의제기 접수는 실서비스에서 제공되는 기능입니다. 체험판에서는 절차 안내만 제공됩니다.",
+    "이의제기 접수는 실서비스에서 제공되는 기능입니다. 현재 화면에서는 절차 안내만 제공됩니다.",
   industryUnset: "(업종 미지정)",
   errMissingInfo: (fields: string) =>
     `추가 정보 없이 접수된 건입니다. 다시 신청해 주세요.${fields ? ` (없는 항목: ${fields})` : ""}`,
@@ -48,7 +48,7 @@ const en: typeof ko = {
   creditAtLeast: (min) => `${min} or above`,
   creditRange: (min, max) => `${min}-${max}`,
   appealNotice:
-    "Filing an appeal is available in the live service. The demo only shows the procedure.",
+    "Filing an appeal is available in the live service. This screen only shows the procedure.",
   industryUnset: "(industry not set)",
   errMissingInfo: (fields) =>
     `The application was received without required information. Please apply again.${fields ? ` (missing: ${fields})` : ""}`,

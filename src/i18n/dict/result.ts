@@ -7,7 +7,7 @@ const ko = {
   toStart: "처음으로",
   backToStart: "← 처음으로",
   translationPending: "원문(한국어)을 보여 드리는 중입니다.",
-  appealReason: "(체험판) 이의제기 절차 안내 요청",
+  appealReason: "이의제기 절차 안내 요청",
   measure: {
     pd: (v: string) => `예측 위험도 ${v}%`,
     grade: (g: string) => `${g}등급`,
@@ -16,7 +16,7 @@ const ko = {
     sep: " · ",
   },
   appliedNoticePre: "신규 신청이 접수되었습니다. 조회번호",
-  appliedNoticePost: "로 언제든 이 결과를 다시 확인할 수 있습니다. (체험판 심사입니다)",
+  appliedNoticePost: "로 언제든 이 결과를 다시 확인할 수 있습니다.",
   regionFallback: "입력하신 사업장소재지로는 예측이 어려워 소재지 범위를 전체로 넓혀 다시 조회했습니다.",
   field: {
     industry: "업종",
@@ -100,7 +100,7 @@ const ko = {
   footerModelStrong: "모형은 지원 여부를 결정하지 않습니다.",
   footerModel:
     " 모형이 하는 일은 담당자가 어느 정도로 자세히 볼지를 나누는 것(신속 / 일반 / 정밀 심사)이고, 승인·거절은 담당자가 서류를 직접 확인한 뒤 결정합니다. 정밀심사는 거절이 아니며, 신속심사도 승인 확정이 아닙니다.",
-  footerCommonPre: "본 화면은 체험용이며 실제 심사 결과가 아닙니다. 비교에 쓰인 통계는 ",
+  footerCommonPre: "본 화면의 결과는 참고용이며 실제 심사 결과가 아닙니다. 비교에 쓰인 통계는 ",
   footerCommonStrong: "실제로 승인·실행된 대출만 모은 것",
   footerCommonPost:
     "으로 거절된 신청은 포함되지 않으며, 표시된 비교·추천은 통계적 경향을 보여주는 것이라 심사 결과를 예측·보장하지 않습니다. 신청인은 심사 결과에 대해 설명을 요구하고 이의를 제기할 권리가 있습니다.",
@@ -119,7 +119,7 @@ const en: typeof ko = {
   toStart: "Back to start",
   backToStart: "← Back to start",
   translationPending: "Showing the original Korean while the English translation is prepared.",
-  appealReason: "(Demo) Request for appeal procedure information",
+  appealReason: "Request for appeal procedure information",
   measure: {
     pd: (v) => `Predicted risk ${v}%`,
     grade: (g) => `Grade ${g}`,
@@ -128,7 +128,7 @@ const en: typeof ko = {
     sep: " · ",
   },
   appliedNoticePre: "Your new application was received. Use Reference No.",
-  appliedNoticePost: " to check this result again at any time. (This is a demo review.)",
+  appliedNoticePost: " to check this result again at any time.",
   regionFallback:
     "A prediction was hard to make for the business location you entered, so we widened the location to all regions and searched again.",
   field: {
@@ -215,7 +215,7 @@ const en: typeof ko = {
   footerModel:
     " The model only sorts how closely a reviewer should look (Fast-track / Standard / In-depth review). Approval or rejection is decided by the reviewer after checking your documents. In-depth review is not a rejection, and fast-track review is not a confirmed approval.",
   footerCommonPre:
-    "This screen is for demonstration and is not an actual review result. The statistics used for comparison include ",
+    "Results on this screen are for reference only and are not an actual review result. The statistics used for comparison include ",
   footerCommonStrong: "only loans that were actually approved and paid out",
   footerCommonPost:
     ", so rejected applications are not included. The comparisons and recommendations shown only show statistical trends and do not predict or guarantee a review result. Applicants have the right to ask for an explanation of the review result and to object to it.",

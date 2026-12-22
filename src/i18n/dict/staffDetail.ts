@@ -11,7 +11,7 @@ const ko = {
   statusError: "심사 오류",
   statusPending: "심사 중",
   intro: (date: string) =>
-    `이 건은 체험 화면에서 사용자가 직접 접수한 신규 신청입니다. 접수일시는 ${date} 입니다.`,
+    `이 건은 신청 화면에서 사용자가 직접 접수한 신규 신청입니다. 접수일시는 ${date} 입니다.`,
   translationPending: "영문 번역을 준비하는 동안 한국어 원문을 보여 드립니다.",
   unknownBandStrong: "모형이 준 위험 구간을 심사 트랙으로 확정하지 못했습니다",
   unknownBandPre: " (서버 값: ",
@@ -22,7 +22,7 @@ const ko = {
   fbBody: (fallback: string, region: string) =>
     `해${fallback}로 한 번 재조회했습니다. 아래 예측 결과는 신청자가 입력한 원래 소재지가 아니라 이 대체 소재지 기준입니다 — 소재지 관련 판단은 신청자 원본 입력(${region})을 참고해 주세요.`,
   inputTitle: "신청자 입력 조건",
-  inputSubtitle: "(체험 화면에서 제출된 값)",
+  inputSubtitle: "(신청 화면에서 제출된 값)",
   fIndustryDetail: "세부업종",
   fRegion: "소재지",
   fFund: "자금유형",
@@ -106,7 +106,7 @@ const en: typeof ko = {
   statusError: "Review error",
   statusPending: "Under review",
   intro: (date: string) =>
-    `This is a new application submitted by a user on the demo screen. It was received on ${date}.`,
+    `This is a new application submitted by a user on the application screen. It was received on ${date}.`,
   translationPending: "Showing the original Korean while the English translation is prepared.",
   unknownBandStrong: "The model's risk band could not be matched to a review track",
   unknownBandPre: " (server value: ",
@@ -117,7 +117,7 @@ const en: typeof ko = {
   fbBody: (fallback: string, region: string) =>
     `, so it was retried once with ${fallback}. The prediction below is based on this fallback region, not the region the applicant entered. For region-related judgment, see the applicant's original input (${region}).`,
   inputTitle: "Applicant input",
-  inputSubtitle: "(values submitted on the demo screen)",
+  inputSubtitle: "(values submitted on the application screen)",
   fIndustryDetail: "Industry (detail)",
   fRegion: "Region",
   fFund: "Fund type",
