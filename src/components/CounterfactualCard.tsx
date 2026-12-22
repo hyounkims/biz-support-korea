@@ -18,13 +18,13 @@ import { tr } from "../i18n/glossary";
 import { resultPartsDict } from "../i18n/dict/resultParts";
 
 /** 방향 문구가 위험 감소인지. 영어 결과(result_en)는 번역문이므로 영어 표현도 받는다 */
-function directionTone(directionKo: string): "up" | "down" {
+export function directionTone(directionKo: string): "up" | "down" {
   return /낮|lower|decreas|reduc/i.test(directionKo) ? "down" : "up";
 }
 
 /** "보완점" 판정 — 로직 값은 한국어, 영어 결과에서는 번역문("Improvement point")이 온다 */
-function isImprovement(interpretationKo: string): boolean {
-  return interpretationKo === "보완점" || /improvement/i.test(interpretationKo);
+export function isImprovement(interpretationKo: string): boolean {
+  return interpretationKo === "보완점" || /improv/i.test(interpretationKo);
 }
 
 export default function CounterfactualCard({
