@@ -15,7 +15,14 @@ const WHOLE_FILE_ALLOW = new Set([
   "src/i18n/cases.en.ts",
   "src/lib/josa.ts",
   "src/lib/format.ts",
+  // 한국어 mock 결과를 만드는 한국어 템플릿(영어 템플릿도 있음) — UI 언어와 무관하게 서버 함수에서 실행
+  "src/domain/mockModel.ts",
+  // 생성된 데이터 표 — 키가 한국어 요인·펀드 이름(로직 키)
+  "src/domain/mockModelTable.ts",
 ]);
+
+/** 언어 선택기는 "한국어"를 그 언어 글자로, 제목은 두 언어를 함께 보여준다 — en 객체의 이 두 키만 허용 */
+const APPLICANT_EN_ALLOWED_KEYS = /^\s*(langPickTitle|langNameKo)\s*:/;
 
 /** 로직 값 — 화면에 그대로 보이지 않고 키·판정값·서버 전송값으로 쓰인다 */
 const LOGIC_LITERALS = [
@@ -138,6 +145,7 @@ function offenders(relPath: string, raw: string): string[] {
     if (!HANGUL.test(line)) return;
     if (inKo || wasRegions) return;
     if (/\bko\s*:\s*["'`]/.test(line)) return;
+    if (relPath === "src/i18n/dict/applicant.ts" && APPLICANT_EN_ALLOWED_KEYS.test(line)) return;
     let rest = line;
     for (const lit of LOGIC_LITERALS) {
       rest = rest.replace(new RegExp(`(["'\`])${lit}\\1`, "g"), "");
