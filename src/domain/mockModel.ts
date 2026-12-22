@@ -8,6 +8,9 @@
 import type { ScoringRequest } from "./types.js";
 import { MOCK_TABLE } from "./mockModelTable.js";
 import type { MockCell, MockTable } from "./mockModelTable.js";
+import miscGlossary from "../i18n/glossary/misc.json" with { type: "json" };
+import industriesGlossary1 from "../i18n/glossary/industries-1.json" with { type: "json" };
+import industriesGlossary2 from "../i18n/glossary/industries-2.json" with { type: "json" };
 
 type Lang = "ko" | "en";
 type Band = "good" | "caution" | "risk";
@@ -49,6 +52,28 @@ const GROUP_KO: Record<string, string> = {
   mfg: "제조업",
   etc: "기타",
 };
+
+// ---------- 용어집(영문 표시) ----------
+// src/i18n/glossary.ts와 같은 규칙(전체 일치 → 공백 토큰이 전부 있을 때만 토큰 번역)이지만,
+// UI 언어 런타임에 의존하지 않도록 여기서 따로 구현한다.
+
+const GLOSSARY: Record<string, string> = Object.assign(
+  {},
+  miscGlossary as Record<string, string>,
+  industriesGlossary1 as Record<string, string>,
+  industriesGlossary2 as Record<string, string>,
+);
+const hasKey = (k: string) => Object.prototype.hasOwnProperty.call(GLOSSARY, k);
+
+/** 사전에 있으면 영어, 없으면 null */
+function glossaryEn(ko: string | undefined | null): string | null {
+  const s = (ko ?? "").trim();
+  if (!s) return null;
+  if (hasKey(s)) return GLOSSARY[s];
+  const tokens = s.split(/\s+/).filter(Boolean);
+  if (tokens.length < 2 || !tokens.every(hasKey)) return null;
+  return tokens.map((t) => GLOSSARY[t]).join(" ");
+}
 
 const MODELS = [
   { name: "glm", display: "ML · GLM" },
@@ -168,26 +193,55 @@ function pointsText(n: number, lang: Lang): string {
   return lang === "ko" ? `${Math.round(n)}점` : `${Math.round(n)} pts`;
 }
 
+/** 업력(년): bizAgeYears 우선, 없으면 개업일자(YYYYMM)부터 지금까지 */
+function yearsInBusiness(q: ScoringRequest, now: Date = new Date()): number | null {
+  if (typeof q.bizAgeYears === "number" && Number.isFinite(q.bizAgeYears)) return q.bizAgeYears;
+  const m = /^(\d{4})(0[1-9]|1[0-2])$/.exec(String(q.openedYm ?? "").trim());
+  if (!m) return null;
+  const months = now.getFullYear() * 12 + now.getMonth() - (Number(m[1]) * 12 + Number(m[2]) - 1);
+  return months < 0 ? 0 : months / 12;
+}
+const salesOf = (q: ScoringRequest): number | null =>
+  typeof q.salesManwon === "number" ? q.salesManwon : typeof q.salesY1Manwon === "number" ? q.salesY1Manwon : null;
+const amountOf = (q: ScoringRequest): number | null =>
+  typeof q.amountManwon === "number"
+    ? q.amountManwon
+    : typeof q.principalWon === "number"
+      ? q.principalWon / 10000
+      : null;
+
+function industryLabel(q: ScoringRequest, lang: Lang): string {
+  if (lang === "ko") return q.industryName ?? GROUP_KO[q.industryGroup] ?? "선택 업종";
+  return glossaryEn(q.industryName) ?? GROUP_EN[q.industryGroup] ?? "Selected industry";
+}
+function fundLabel(q: ScoringRequest, lang: Lang): string {
+  if (lang === "ko") return q.fundType ?? "선택 자금";
+  return glossaryEn(q.fundType) ?? "Selected fund type";
+}
+
 function inputValueText(f: Factor, q: ScoringRequest, lang: Lang): string {
   const ko = lang === "ko";
   switch (f) {
     case "신용점수":
       return typeof q.creditScore === "number" ? pointsText(q.creditScore, lang) : ko ? "미입력" : "Not provided";
     case "매출변동성": {
+      const sales = salesOf(q);
+      if (sales != null) return salesText(sales, lang);
       const cv = salesCv(q);
-      if (cv != null) return `${round(cv, 1)}%`;
-      return typeof q.salesManwon === "number" ? salesText(q.salesManwon, lang) : ko ? "정보 없음" : "No data";
+      return cv != null ? `${round(cv, 1)}%` : ko ? "정보 없음" : "No data";
     }
-    case "상환부담":
-      return typeof q.amountManwon === "number" ? salesText(q.amountManwon, lang) : ko ? "정보 없음" : "No data";
-    case "업력":
-      return typeof q.bizAgeYears === "number" ? yearsText(q.bizAgeYears, lang) : ko ? "정보 없음" : "No data";
+    case "상환부담": {
+      const amt = amountOf(q);
+      return amt != null ? salesText(amt, lang) : ko ? "정보 없음" : "No data";
+    }
+    case "업력": {
+      const y = yearsInBusiness(q);
+      return y != null ? yearsText(y, lang) : ko ? "정보 없음" : "No data";
+    }
     case "업종":
-      return ko
-        ? (q.industryName ?? GROUP_KO[q.industryGroup] ?? "선택 업종")
-        : (GROUP_EN[q.industryGroup] ?? "Selected industry");
+      return industryLabel(q, lang);
     case "자금유형":
-      return ko ? (q.fundType ?? "선택 자금") : "Selected fund type";
+      return fundLabel(q, lang);
     case "기존이력": {
       const h = q.priorFundHistory;
       if (ko) return h === "onTime" ? "성실상환" : h === "delinquent" ? "연체이력" : "이력없음";
@@ -232,12 +286,14 @@ function shapNarrative(
 
 function summary(c: Ctx): { message: string; explanation: string; disclaimer: string } {
   const p = round(c.pdPct, 2).toFixed(2);
-  const sales = typeof c.q.salesManwon === "number" ? salesText(c.q.salesManwon, c.lang) : null;
-  const years = typeof c.q.bizAgeYears === "number" ? yearsText(c.q.bizAgeYears, c.lang) : null;
+  const salesV = salesOf(c.q);
+  const sales = salesV != null ? salesText(salesV, c.lang) : null;
+  const yearsV = yearsInBusiness(c.q);
+  const years = yearsV != null ? yearsText(yearsV, c.lang) : null;
   const credit = typeof c.q.creditScore === "number" ? pointsText(c.q.creditScore, c.lang) : null;
   const names = c.topNames.join(", ");
   if (c.lang === "ko") {
-    const inputs = [credit && `신용점수 ${credit}`, sales && `매출 ${sales}`, years && `업력 ${years}`]
+    const inputs = [credit && `신용점수 ${credit}`, sales && `매출 ${sales}`, years && `업력 ${years}`, c.q.region && `지역 ${c.q.region}`]
       .filter(Boolean)
       .join(", ");
     return {
@@ -246,7 +302,13 @@ function summary(c: Ctx): { message: string; explanation: string; disclaimer: st
       disclaimer: "본 결과는 데모용 모의 모델이 산출한 참고값이며 실제 심사 결과가 아닙니다.",
     };
   }
-  const inputs = [credit && `credit score ${credit}`, sales && `sales ${sales}`, years && `business age ${years}`]
+  const regionEn = glossaryEn(c.q.region);
+  const inputs = [
+    credit && `credit score ${credit}`,
+    sales && `sales ${sales}`,
+    years && `business age ${years}`,
+    regionEn && `region ${regionEn}`,
+  ]
     .filter(Boolean)
     .join(", ");
   return {
@@ -254,6 +316,26 @@ function summary(c: Ctx): { message: string; explanation: string; disclaimer: st
     explanation: `${inputs ? `Based on your inputs (${inputs}) among others, ` : ""}${names} had the largest effect on the result.`,
     disclaimer: "This result is a reference value from a demo mock model and is not an actual review outcome.",
   };
+}
+
+// ---------- 사람별 영향 ----------
+
+/** 신용점수 영향(%p) = 본인 CB 3분위 PD − 셀 p50. 점수가 없거나 3분위 PD가 없으면 셀 기여도 */
+function creditImpact(table: MockTable, cell: MockCell, q: ScoringRequest): number {
+  const fallback = cell.contrib["신용점수"] ?? 0;
+  if (typeof q.creditScore !== "number") return fallback;
+  const by = cell.pdByCredit ?? table.cells["all"]?.pdByCredit;
+  if (!by) return fallback;
+  const [lo, hi] = table.creditCuts;
+  const pd = q.creditScore < lo ? by.low : q.creditScore < hi ? by.mid : by.high;
+  return round(pd - cell.pd.p50, 4);
+}
+
+/** good 중앙값 대비 부족 비율 × max(|기여도|, 1.5%p), ±6%p 상한. 입력·기준이 없으면 셀 기여도 */
+function shortfallImpact(input: number | null, goodMedian: number | null, contrib: number): number {
+  if (input == null || goodMedian == null || goodMedian <= 0) return contrib;
+  const ratio = clamp((goodMedian - input) / goodMedian, -1, 1);
+  return round(clamp(ratio * Math.max(Math.abs(contrib), 1.5), -6, 6), 4);
 }
 
 // ---------- 본체 ----------
@@ -287,11 +369,21 @@ export function buildMockResult(
     };
   });
 
-  // SHAP 상위 3 — contrib 절댓값 기준
+  // 사람별 부호 있는 영향(%p) — 신용점수는 본인 CB 3분위 PD − 셀 p50, 매출·업력은 good 중앙값 대비 부족분
+  const years = yearsInBusiness(q);
+  const sales = salesOf(q);
+  const impacts = {} as Record<Factor, number>;
+  for (const f of FACTORS) impacts[f] = cell.contrib[f] ?? 0;
+  impacts["신용점수"] = creditImpact(table, cell, q);
+  impacts["매출변동성"] = shortfallImpact(sales, cell.good.salesManwon, cell.contrib["매출변동성"] ?? 0);
+  impacts["업력"] = shortfallImpact(years, cell.good.bizAgeYears, cell.contrib["업력"] ?? 0);
+  const byImpact = FACTORS.map((f) => ({ f, pp: impacts[f] })).sort(
+    (a, b) => Math.abs(b.pp) - Math.abs(a.pp),
+  );
+
+  // SHAP 상위 3 — 사람별 영향 절댓값 기준
   const sr = prng(hashSeed(`${lookupId}:shap`));
-  const ranked = FACTORS.map((f) => ({ f, pp: cell.contrib[f] ?? 0 }))
-    .sort((a, b) => Math.abs(b.pp) - Math.abs(a.pp))
-    .slice(0, 3);
+  const ranked = byImpact.slice(0, 3);
   const displayOf = (f: Factor) => (ko ? f : FACTOR_EN[f]);
   const shap = ranked.map(({ f, pp }, i) => {
     const rising = pp >= 0 ? 5 : 0;
@@ -314,42 +406,71 @@ export function buildMockResult(
     };
   });
 
-  // counterfactual — 위험을 높이는 요인 중 good 값이 있는 것은 보완점, 나머지는 참고 요인
-  const goodText = (f: Factor): string | null => {
-    const g = cell.good;
-    if (f === "신용점수") return g.creditScore != null ? pointsText(g.creditScore, lang) : null;
-    if (f === "매출변동성") return g.salesManwon != null ? salesText(g.salesManwon, lang) : null;
-    if (f === "업력") return g.bizAgeYears != null ? yearsText(g.bizAgeYears, lang) : null;
-    return null;
+  // counterfactual — 입력값이 있고 good 중앙값보다 나쁜 요인만 보완점(구체 목표 포함).
+  // 입력이 없는 요인은 "입력하면 비교할 수 있다"는 참고 요인, 나머지는 참고 요인.
+  const good = cell.good;
+  const compare: Partial<Record<Factor, { input: number | null; good: number | null }>> = {
+    신용점수: { input: typeof q.creditScore === "number" ? q.creditScore : null, good: good.creditScore },
+    매출변동성: { input: sales, good: good.salesManwon },
+    업력: { input: years, good: good.bizAgeYears },
   };
-  const byContrib = FACTORS.map((f) => ({ f, pp: cell.contrib[f] ?? 0 })).sort((a, b) => b.pp - a.pp);
-  const improvable = byContrib.filter((x) => x.pp > 0 && goodText(x.f) != null);
-  const others = byContrib
-    .filter((x) => !improvable.includes(x))
-    .sort((a, b) => Math.abs(b.pp) - Math.abs(a.pp));
-  const cfPicked = [...improvable, ...others].slice(0, 3);
+  const goodText = (f: Factor): string | null => {
+    const g = compare[f]?.good;
+    if (g == null) return null;
+    if (f === "신용점수") return pointsText(g, lang);
+    if (f === "매출변동성") return salesText(g, lang);
+    return yearsText(g, lang);
+  };
+  const kindOf = (f: Factor): "improve" | "enter" | "ok" | "ref" => {
+    const c = compare[f];
+    if (!c || c.good == null) return "ref";
+    if (c.input == null) return "enter";
+    return c.input < c.good ? "improve" : "ok";
+  };
+  const withKind = byImpact.map((x) => ({ ...x, kind: kindOf(x.f) }));
+  const improvable = withKind.filter((x) => x.kind === "improve").sort((a, b) => b.pp - a.pp);
+  const enters = withKind.filter((x) => x.kind === "enter");
+  const others = withKind.filter((x) => x.kind === "ok" || x.kind === "ref");
+  const cfPicked = [...improvable, ...enters, ...others].slice(0, 3);
+
+  const enterEn: Partial<Record<Factor, string>> = { 신용점수: "credit score", 매출변동성: "annual sales", 업력: "opening date" };
+  const enterKo: Partial<Record<Factor, string>> = { 신용점수: "신용점수를", 매출변동성: "연 매출을", 업력: "개업일자를" };
 
   const cf: Record<string, unknown> = {};
-  cfPicked.forEach(({ f, pp }, idx) => {
+  cfPicked.forEach(({ f, pp, kind }, idx) => {
     const n = idx + 1;
-    const gt = improvable.some((x) => x.f === f) ? goodText(f) : null;
+    const gt = kind === "improve" ? goodText(f) : null;
     const vt = inputValueText(f, q, lang);
     const name = displayOf(f);
     const rising = pp >= 0;
+    let explanation: string;
+    if (kind === "improve") {
+      explanation = ko
+        ? `${name}이(가) ${vt}에서 ${gt} 수준이 되면 위험 점수가 낮아질 수 있습니다.`
+        : `If ${name} moved from ${vt} to about ${gt}, the risk score could drop.`;
+    } else if (kind === "enter") {
+      explanation = ko
+        ? `${enterKo[f]} 입력하면 양호 판정 사업자 중앙값(${goodText(f)})과 비교해 볼 수 있습니다.`
+        : `Enter your ${enterEn[f]} to compare it with the median of businesses rated good (about ${goodText(f)}).`;
+    } else if (kind === "ok") {
+      explanation = ko
+        ? `${name}(${vt})은(는) 양호 판정 사업자 중앙값 이상이라 따로 보완할 필요가 없습니다.`
+        : `${name} (${vt}) is at or above the median of businesses rated good, so no improvement is needed.`;
+    } else {
+      explanation = ko
+        ? `${name}(${vt})은(는) 바꾸기 어려운 정보라 참고용으로만 표시합니다.`
+        : `${name} (${vt}) is hard to change, so it is shown for reference only.`;
+    }
     cf[`factor_${n}_key`] = f;
     cf[`factor_${n}_name_ko`] = name;
     cf[`factor_${n}_direction_ko`] = ko ? (rising ? "위험을 높임" : "위험을 낮춤") : rising ? "Raises risk" : "Lowers risk";
     cf[`factor_${n}_effect_score`] = round(pp, 2);
     cf[`factor_${n}_input_value_text`] = vt;
     cf[`factor_${n}_cf_value_text`] = gt ?? vt;
-    cf[`factor_${n}_interpretation_ko`] = ko ? (gt ? "보완점" : "참고 요인") : gt ? "Points to improve" : "Reference factor";
-    cf[`factor_${n}_explanation_ko`] = gt
-      ? ko
-        ? `${name}이(가) ${vt}에서 ${gt} 수준이 되면 위험 점수가 낮아질 수 있습니다.`
-        : `If ${name} moved from ${vt} to about ${gt}, the risk score could drop.`
-      : ko
-        ? `${name}(${vt})은(는) 바꾸기 어려운 정보라 참고용으로만 표시합니다.`
-        : `${name} (${vt}) is hard to change, so it is shown for reference only.`;
+    cf[`factor_${n}_interpretation_ko`] = ko
+      ? kind === "improve" ? "보완점" : "참고 요인"
+      : kind === "improve" ? "Points to improve" : "Reference factor";
+    cf[`factor_${n}_explanation_ko`] = explanation;
   });
 
   const text = summary({ lang, band, pdPct, q, topNames: ranked.map((r) => displayOf(r.f)) });

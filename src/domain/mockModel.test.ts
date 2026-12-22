@@ -128,4 +128,75 @@ describe("buildMockResult", () => {
       expect(m!.unknownBand).toBeNull();
     });
   }
+
+  describe("input-driven factors", () => {
+    const yearsAgoYm = (months: number) => {
+      const d = new Date();
+      const t = d.getFullYear() * 12 + d.getMonth() - months;
+      return `${Math.floor(t / 12)}${String((t % 12) + 1).padStart(2, "0")}`;
+    };
+    const top = (r: Record<string, any>) => r.shap_top3 as Array<Record<string, any>>;
+
+    it("low credit score shows 신용점수 in top 3 with positive impact; high one does not raise risk", () => {
+      const low = top(buildMockResult({ ...q, creditScore: 500 }, ID, "ko", table));
+      const hit = low.find((s) => s.feature === "신용점수");
+      expect(hit).toBeTruthy();
+      expect(hit!.mean_shap_value).toBeGreaterThan(0);
+      expect(hit!.risk_increasing_model_count).toBeGreaterThanOrEqual(4);
+      const high = top(buildMockResult({ ...q, creditScore: 950 }, ID, "ko", table));
+      for (const s of high.filter((x) => x.feature === "신용점수")) expect(s.mean_shap_value).toBeLessThan(0);
+    });
+
+    it("years in business derive from openedYm", () => {
+      const r = buildMockResult(
+        { ...q, bizAgeYears: undefined, openedYm: yearsAgoYm(27), creditScore: 700, salesManwon: 1000 },
+        ID, "ko", table,
+      ) as Record<string, any>;
+      const cf = Object.values(r.opendata_CF).join("|");
+      const y = (top(r).find((s) => s.feature === "업력")?.input_value_text ?? cf) as string;
+      expect(y).toContain("2.3년");
+      const en = buildMockResult(
+        { ...q, bizAgeYears: undefined, openedYm: yearsAgoYm(27), salesManwon: 1000, creditScore: 700 },
+        ID, "en", table,
+      ) as Record<string, any>;
+      expect(JSON.stringify(en)).toContain("2.3 yrs");
+      expect(JSON.stringify(en.opendata_CF)).not.toContain("No data");
+    });
+
+    it("en output uses glossary names for fund type and industry", () => {
+      const loud: MockTable = {
+        ...table,
+        cells: { ...table.cells, all: { ...mkCell(8), contrib: { ...contrib, 자금유형: 9, 업종: -8 } } },
+      };
+      const r = buildMockResult(
+        { ...q, industryKey: "x", industryGroup: "zz", creditScore: 700, industryName: "한식 일반 음식점업" },
+        ID, "en", loud,
+      ) as Record<string, any>;
+      const all = JSON.stringify(r);
+      expect(all).toContain("Innovation Growth Fund (working capital)");
+      expect(all).not.toContain("Selected fund type");
+      expect(all).toContain("General Korean restaurants");
+      const u = buildMockResult(
+        { ...q, industryKey: "x", industryGroup: "zz", fundType: "없는자금", industryName: "없는업종", creditScore: 700 },
+        ID, "en", loud,
+      ) as Record<string, any>;
+      const shown = u.shap_top3.flatMap((x: any) => [x.input_value_text, x.narrative]);
+      expect(shown.join("|")).toContain("Selected fund type");
+      for (const t of shown) expect(t).not.toMatch(HANGUL);
+    });
+
+    it("counterfactual: worse known inputs get a target, missing ones ask for input", () => {
+      const r = buildMockResult({ ...q, creditScore: 500, salesManwon: 1000, bizAgeYears: 1 }, ID, "en", table) as Record<string, any>;
+      const cf = r.opendata_CF;
+      expect(cf.factor_1_interpretation_ko).toBe("Points to improve");
+      expect(cf.factor_1_explanation_ko).toMatch(/to about \d/);
+      for (const n of [1, 2, 3]) expect(cf[`factor_${n}_explanation_ko`]).not.toMatch(/No data|정보 없음/);
+      const miss = buildMockResult({ ...q, creditScore: null, salesManwon: 1000, bizAgeYears: 1 }, ID, "en", table) as Record<string, any>;
+      const texts = [1, 2, 3].map((n) => miss.opendata_CF[`factor_${n}_explanation_ko`] as string);
+      expect(texts.some((t) => t.startsWith("Enter your credit score"))).toBe(true);
+      for (const t of texts) expect(t).not.toMatch(/from (Not provided|No data)/);
+      const ko = buildMockResult({ ...q, creditScore: null }, ID, "ko", table) as Record<string, any>;
+      expect(Object.values(ko.opendata_CF).join("|")).toContain("신용점수를 입력하면");
+    });
+  });
 });
